@@ -2,43 +2,186 @@ export type QuestionId =
   | "gender"
   | "birth_date"
   | "height"
-  | "primary_goal"
   | "current_weight"
+  | "primary_goal"
   | "target_weight"
-  | "weight_loss_pace"
-  | "muscle_focus"
   | "maintain_focus"
   | "fitness_objective"
-  | "activity_level"
-  | "goal_timeline"
-  | "goal_realism"
-  | "weight_challenges"
-  | "nutrition_challenges"
-  | "lifestyle_challenges"
+  | "weight_loss_pace"
   | "workout_frequency"
-  | "planning_to_start_exercise"
-  | "starter_activity_type"
+  | "activity_level"
   | "workout_type"
-  | "workout_duration"
-  | "workout_intensity"
-  | "rest_recovery_days"
-  | "gym_access"
   | "diet_preference"
   | "protein_sources"
   | "has_allergies"
   | "allergy_details"
   | "dietitian_consultation"
-  | "following_diet_plan"
-  | "share_existing_targets"
-  | "want_personalized_guidance"
-  | "desired_outcomes"
+  | "preferred_meal_times"
   | "summary_targets"
-  | "reminders_preference"
-  | "rollover_preference"
   | "completion_ready";
 
+export const MAX_ONBOARDING_QUESTIONS = 15;
+
+export interface QuestionDefinition {
+  id: QuestionId;
+  title: string;
+  description?: string;
+  inputType:
+    | "single_cards"
+    | "date"
+    | "height_input"
+    | "weight_input"
+    | "multi_chips"
+    | "yes_no_conditional"
+    | "summary"
+    | "completion";
+  required: boolean;
+}
+
+export const QUESTION_DEFINITIONS: Record<QuestionId, QuestionDefinition> = {
+  gender: {
+    id: "gender",
+    title: "What is your gender?",
+    description: "Used to select the most accurate metabolic baseline formula.",
+    inputType: "single_cards",
+    required: true,
+  },
+  birth_date: {
+    id: "birth_date",
+    title: "When were you born?",
+    description: "Age refines your daily energy expenditure. You may skip this if preferred.",
+    inputType: "date",
+    required: false,
+  },
+  height: {
+    id: "height",
+    title: "What is your height?",
+    description: "Enter your height in centimetres or feet & inches.",
+    inputType: "height_input",
+    required: false,
+  },
+  current_weight: {
+    id: "current_weight",
+    title: "What is your current weight?",
+    description: "Used to calculate your daily calorie and protein targets.",
+    inputType: "weight_input",
+    required: true,
+  },
+  primary_goal: {
+    id: "primary_goal",
+    title: "What is your primary fitness goal?",
+    description: "Your calorie budget, macro split, and meal recommendations adapt to this.",
+    inputType: "single_cards",
+    required: true,
+  },
+  target_weight: {
+    id: "target_weight",
+    title: "What is your target weight?",
+    description: "Helps calibrate a realistic weekly calorie target.",
+    inputType: "weight_input",
+    required: true,
+  },
+  maintain_focus: {
+    id: "maintain_focus",
+    title: "What is your maintenance focus?",
+    description: "Choose how you want to optimize your daily nutrition.",
+    inputType: "single_cards",
+    required: true,
+  },
+  fitness_objective: {
+    id: "fitness_objective",
+    title: "What is your primary fitness objective?",
+    description: "Tailors macro balance for performance, stamina, or body composition.",
+    inputType: "single_cards",
+    required: true,
+  },
+  weight_loss_pace: {
+    id: "weight_loss_pace",
+    title: "Choose your preferred pace",
+    description: "Steady progress is easier to sustain and preserves lean muscle.",
+    inputType: "single_cards",
+    required: true,
+  },
+  workout_frequency: {
+    id: "workout_frequency",
+    title: "How often do you work out per week?",
+    description: "Adjusts your activity multiplier and protein target.",
+    inputType: "single_cards",
+    required: true,
+  },
+  activity_level: {
+    id: "activity_level",
+    title: "How active is your daily routine?",
+    description: "Helps estimate daily energy burn outside structured workouts.",
+    inputType: "single_cards",
+    required: true,
+  },
+  workout_type: {
+    id: "workout_type",
+    title: "What type of training do you mostly do?",
+    description: "Helps match recovery nutrition to your training style.",
+    inputType: "single_cards",
+    required: true,
+  },
+  diet_preference: {
+    id: "diet_preference",
+    title: "What is your dietary preference?",
+    description: "We strictly filter menu recommendations and food suggestions to match.",
+    inputType: "single_cards",
+    required: true,
+  },
+  protein_sources: {
+    id: "protein_sources",
+    title: "Which protein sources do you prefer?",
+    description: "Select all that you enjoy so meal recommendations fit your taste.",
+    inputType: "multi_chips",
+    required: true,
+  },
+  has_allergies: {
+    id: "has_allergies",
+    title: "Do you have any food allergies or restrictions?",
+    description: "We exclude restricted ingredients from personalized recommendations.",
+    inputType: "single_cards",
+    required: true,
+  },
+  allergy_details: {
+    id: "allergy_details",
+    title: "Select your food allergies or restrictions",
+    description: "Choose all applicable allergens or add a custom note.",
+    inputType: "multi_chips",
+    required: true,
+  },
+  dietitian_consultation: {
+    id: "dietitian_consultation",
+    title: "Are you following a dietitian-approved plan?",
+    description: "Lets us respect existing clinical guidance or offer NutriFlexs targets.",
+    inputType: "single_cards",
+    required: true,
+  },
+  preferred_meal_times: {
+    id: "preferred_meal_times",
+    title: "When do you usually eat or refuel?",
+    description: "Select your regular meal periods for timely fuel recommendations.",
+    inputType: "multi_chips",
+    required: true,
+  },
+  summary_targets: {
+    id: "summary_targets",
+    title: "Your Personalized Nutrition Plan",
+    description: "Review or fine-tune your calculated daily targets before launching.",
+    inputType: "summary",
+    required: false,
+  },
+  completion_ready: {
+    id: "completion_ready",
+    title: "You're All Set!",
+    description: "Your food diary, macro targets, and Fuel recommendations are ready.",
+    inputType: "completion",
+    required: false,
+  },
+};
+
 export interface OnboardingData {
-  // Stable node tracking for resuming
   currentNodeId?: QuestionId | null;
 
   // Baseline demographics
@@ -87,18 +230,8 @@ export interface OnboardingData {
     | "moderately_active"
     | "very_active"
     | null;
-  gymAccess?:
-    | "commercial_gym"
-    | "home_gym"
-    | "bodyweight_minimal"
-    | "both"
-    | null;
 
-  // Challenges (goal-branched)
-  challenges?: string[];
-  challengesOther?: string | null;
-
-  // Conditional Workout fields
+  // Workout fields
   workoutFrequency?:
     | "0_sessions"
     | "1_2_sessions"
@@ -110,20 +243,18 @@ export interface OnboardingData {
     | "7_plus_days"
     | "none"
     | null;
-  planningToStartExercise?: "yes_soon" | "maybe_later" | "not_right_now" | null;
-  starterActivityType?:
-    | "walking_cardio"
-    | "home_workouts"
-    | "gym_strength"
-    | "yoga_mobility"
+  workoutType?:
+    | "gym"
+    | "home_workout"
     | "sports"
+    | "mixed"
+    | "other"
+    | "strength_training"
+    | "cardio"
+    | "combination"
     | null;
-  workoutType?: "strength_training" | "cardio" | "sports" | "combination" | null;
-  workoutDuration?: "under_30" | "30_45" | "45_60" | "60_plus" | null;
-  workoutIntensity?: "moderate" | "high" | "very_high_athlete" | null;
-  restRecoveryDays?: "yes_regularly" | "occasionally" | "no_rarely" | null;
 
-  // Conditional Dietary fields
+  // Dietary fields
   dietPreference?:
     | "vegetarian"
     | "vegan"
@@ -137,13 +268,17 @@ export interface OnboardingData {
   allergyDetails?: string[];
   allergyOtherText?: string | null;
 
-  // Conditional Lifestyle / Dietitian fields
+  // Dietitian & Meal Timing
   dietitianConsultation?: "yes" | "no" | "currently" | "prefer_not_to_say" | null;
   followingDietPlan?: "yes" | "no" | null;
   shareExistingTargets?: "yes" | "no" | null;
   existingCalorieTarget?: number | null;
   existingProteinTarget?: number | null;
-  wantPersonalizedGuidance?: "yes" | "not_now" | null;
+  preferredMealTimes?: string[];
+
+  // Legacy optional workout fields (preserved for backwards-compatible calculation)
+  workoutIntensity?: "moderate" | "high" | "very_high_athlete" | null;
+  workoutDuration?: "under_30" | "30_45" | "45_60" | "60_plus" | null;
 
   // Editable custom overrides on Summary screen
   customCalorieTarget?: number | null;
@@ -151,15 +286,11 @@ export interface OnboardingData {
   customCarbsTarget?: number | null;
   customFatTarget?: number | null;
 
-  // Outcomes & Preferences
-  desiredOutcomes?: string[];
+  // Preferences
   calorieRolloverEnabled?: boolean;
   notificationsEnabled?: boolean;
 }
 
-/**
- * Normalizes legacy goal values to the 4 canonical goals.
- */
 export function normalizeGoal(
   goal?: OnboardingData["primaryGoal"]
 ): "lose_weight" | "gain_weight_build_muscle" | "maintain" | "improve_fitness" | null {
@@ -175,9 +306,6 @@ export function normalizeGoal(
   return null;
 }
 
-/**
- * Normalizes legacy workout frequency values to canonical session counts.
- */
 export function normalizeWorkoutFrequency(
   freq?: OnboardingData["workoutFrequency"]
 ): "0_sessions" | "1_2_sessions" | "3_4_sessions" | "5_6_sessions" | "7_plus_sessions" | null {
@@ -191,102 +319,61 @@ export function normalizeWorkoutFrequency(
 }
 
 /**
- * Pure deterministic engine: computes the active sequence of QuestionIds
- * based on the user's current answers.
- * Irrelevant questions are never included.
+ * Pure deterministic adaptive engine: computes the active sequence of QuestionIds
+ * capped strictly at MAX_ONBOARDING_QUESTIONS (15) questions before summary_targets.
  */
 export function getActiveFlow(data: OnboardingData): QuestionId[] {
-  const flow: QuestionId[] = ["gender", "birth_date", "height", "primary_goal"];
+  const questions: QuestionId[] = [
+    "gender",
+    "birth_date",
+    "height",
+    "current_weight",
+    "primary_goal",
+  ];
+
   const goal = normalizeGoal(data.primaryGoal);
 
-  // 1. Goal-specific initial questions
-  if (goal === "lose_weight") {
-    flow.push(
-      "current_weight",
-      "target_weight",
-      "weight_loss_pace",
-      "goal_timeline",
-      "goal_realism",
-      "weight_challenges"
-    );
-  } else if (goal === "gain_weight_build_muscle") {
-    flow.push(
-      "current_weight",
-      "target_weight",
-      "muscle_focus",
-      "goal_timeline",
-      "goal_realism"
-    );
+  // Goal-specific follow-up (max 1) + pace (only for weight loss / gain)
+  if (goal === "lose_weight" || goal === "gain_weight_build_muscle") {
+    questions.push("target_weight", "weight_loss_pace");
   } else if (goal === "maintain") {
-    flow.push("current_weight", "maintain_focus");
+    questions.push("maintain_focus");
   } else if (goal === "improve_fitness") {
-    flow.push("fitness_objective", "current_weight", "activity_level");
+    questions.push("fitness_objective");
   }
 
-  // 2. Conditional Workout Questions
-  flow.push("workout_frequency");
+  // Workout frequency + 1 conditional follow-up
+  questions.push("workout_frequency");
   const freq = normalizeWorkoutFrequency(data.workoutFrequency);
-
   if (freq === "0_sessions") {
-    flow.push("planning_to_start_exercise");
-    if (
-      data.planningToStartExercise === "yes_soon" ||
-      data.planningToStartExercise === "maybe_later"
-    ) {
-      flow.push("starter_activity_type");
-    }
-  } else if (freq === "1_2_sessions" || freq === "3_4_sessions") {
-    flow.push("workout_type", "workout_duration");
-  } else if (freq === "5_6_sessions" || freq === "7_plus_sessions") {
-    flow.push("workout_intensity", "rest_recovery_days", "workout_type");
+    questions.push("activity_level");
+  } else if (freq) {
+    questions.push("workout_type");
   }
 
-  // Gym access is specifically asked in the Gain Weight & Build Muscle branch
-  if (goal === "gain_weight_build_muscle") {
-    flow.push("gym_access");
-  }
-
-  // Goal-specific challenges for Maintain and Improve Fitness
-  if (goal === "maintain") {
-    flow.push("nutrition_challenges");
-  } else if (goal === "improve_fitness") {
-    flow.push("lifestyle_challenges");
-  }
-
-  // 3. Conditional Dietary Questions
-  flow.push("diet_preference");
+  // Dietary preference + protein sources
+  questions.push("diet_preference");
   if (
     data.dietPreference === "vegetarian" ||
     data.dietPreference === "vegan" ||
     data.dietPreference === "eggetarian" ||
     data.dietPreference === "non_vegetarian"
   ) {
-    flow.push("protein_sources");
+    questions.push("protein_sources");
   }
 
-  flow.push("has_allergies");
+  // Allergies + conditional details
+  questions.push("has_allergies");
   if (data.hasAllergies === "yes") {
-    flow.push("allergy_details");
+    questions.push("allergy_details");
   }
 
-  // 4. Conditional Lifestyle / Dietitian Questions
-  flow.push("dietitian_consultation");
-  if (data.dietitianConsultation === "yes" || data.dietitianConsultation === "currently") {
-    flow.push("following_diet_plan", "share_existing_targets");
-  } else if (data.dietitianConsultation === "no") {
-    flow.push("want_personalized_guidance");
-  }
+  // Dietitian guidance + meal timing
+  questions.push("dietitian_consultation", "preferred_meal_times");
 
-  // 5. Outcomes & Finalization Screens
-  flow.push(
-    "desired_outcomes",
-    "summary_targets",
-    "reminders_preference",
-    "rollover_preference",
-    "completion_ready"
-  );
-
-  return flow;
+  // Hard cap: never exceed 15 questions before summary_targets
+  const cappedQuestions = questions.slice(0, MAX_ONBOARDING_QUESTIONS);
+  return [...cappedQuestions, "summary_targets", "completion_ready"];
 }
 
 /**
@@ -306,12 +393,6 @@ export function pruneIrrelevantAnswers(
   if (!activeSet.has("weight_loss_pace")) {
     next.preferredPace = null;
   }
-  if (!activeSet.has("goal_timeline")) {
-    next.desiredTimelineWeeks = null;
-  }
-  if (!activeSet.has("muscle_focus")) {
-    next.muscleFocus = null;
-  }
   if (!activeSet.has("maintain_focus")) {
     next.maintainFocus = null;
   }
@@ -321,58 +402,15 @@ export function pruneIrrelevantAnswers(
   if (!activeSet.has("activity_level")) {
     next.activityLevel = null;
   }
-  if (!activeSet.has("gym_access")) {
-    next.gymAccess = null;
-  }
-  if (
-    !activeSet.has("weight_challenges") &&
-    !activeSet.has("nutrition_challenges") &&
-    !activeSet.has("lifestyle_challenges")
-  ) {
-    next.challenges = [];
-    next.challengesOther = null;
-  }
-
-  // Workout branch cleanup
-  if (!activeSet.has("planning_to_start_exercise")) {
-    next.planningToStartExercise = null;
-  }
-  if (!activeSet.has("starter_activity_type")) {
-    next.starterActivityType = null;
-  }
   if (!activeSet.has("workout_type")) {
     next.workoutType = null;
   }
-  if (!activeSet.has("workout_duration")) {
-    next.workoutDuration = null;
-  }
-  if (!activeSet.has("workout_intensity")) {
-    next.workoutIntensity = null;
-  }
-  if (!activeSet.has("rest_recovery_days")) {
-    next.restRecoveryDays = null;
-  }
-
-  // Dietary branch cleanup
   if (!activeSet.has("protein_sources")) {
     next.proteinSources = [];
   }
   if (!activeSet.has("allergy_details")) {
     next.allergyDetails = [];
     next.allergyOtherText = null;
-  }
-
-  // Dietitian branch cleanup
-  if (!activeSet.has("following_diet_plan")) {
-    next.followingDietPlan = null;
-  }
-  if (!activeSet.has("share_existing_targets")) {
-    next.shareExistingTargets = null;
-    next.existingCalorieTarget = null;
-    next.existingProteinTarget = null;
-  }
-  if (!activeSet.has("want_personalized_guidance")) {
-    next.wantPersonalizedGuidance = null;
   }
 
   return next;
@@ -396,7 +434,7 @@ export function validateQuestionNode(
     case "birth_date":
       if (data.birthDateSkipped) return null;
       if (!data.birthDate) {
-        return "Please enter your birth date or choose 'Prefer not to say'.";
+        return "Please enter your birth date or choose 'Skip / Prefer not to say'.";
       }
       {
         const b = new Date(data.birthDate);
@@ -414,19 +452,19 @@ export function validateQuestionNode(
     case "height":
       if (data.heightSkipped) return null;
       if (!data.heightCm || data.heightCm < 90 || data.heightCm > 250) {
-        return "Please enter a valid height (90–250 cm) or choose 'Prefer not to say'.";
-      }
-      return null;
-
-    case "primary_goal":
-      if (!data.primaryGoal) {
-        return "Please select your primary goal to personalize your plan.";
+        return "Please enter a valid height (90–250 cm) or choose 'Skip / Prefer not to say'.";
       }
       return null;
 
     case "current_weight":
       if (!data.weightKg || data.weightKg < 25 || data.weightKg > 350) {
         return "Please enter your current weight between 25 kg and 350 kg.";
+      }
+      return null;
+
+    case "primary_goal":
+      if (!data.primaryGoal) {
+        return "Please select your primary goal to personalize your plan.";
       }
       return null;
 
@@ -449,21 +487,9 @@ export function validateQuestionNode(
       return null;
     }
 
-    case "weight_loss_pace":
-      if (!data.preferredPace) {
-        return "Please select your preferred pace.";
-      }
-      return null;
-
-    case "muscle_focus":
-      if (!data.muscleFocus) {
-        return "Please choose your primary muscle/strength focus.";
-      }
-      return null;
-
     case "maintain_focus":
       if (!data.maintainFocus) {
-        return "Please choose whether you want to maintain weight or improve body composition.";
+        return "Please choose your maintenance focus.";
       }
       return null;
 
@@ -473,15 +499,9 @@ export function validateQuestionNode(
       }
       return null;
 
-    case "activity_level":
-      if (!data.activityLevel) {
-        return "Please select your daily activity level.";
-      }
-      return null;
-
-    case "goal_timeline":
-      if (!data.desiredTimelineWeeks || data.desiredTimelineWeeks < 1) {
-        return "Please select or enter a timeline of at least 1 week.";
+    case "weight_loss_pace":
+      if (!data.preferredPace) {
+        return "Please select your preferred pace.";
       }
       return null;
 
@@ -491,45 +511,15 @@ export function validateQuestionNode(
       }
       return null;
 
-    case "planning_to_start_exercise":
-      if (!data.planningToStartExercise) {
-        return "Please let us know if you plan to start exercising.";
-      }
-      return null;
-
-    case "starter_activity_type":
-      if (!data.starterActivityType) {
-        return "Please choose an activity you would like to begin with.";
+    case "activity_level":
+      if (!data.activityLevel) {
+        return "Please select your daily activity level.";
       }
       return null;
 
     case "workout_type":
       if (!data.workoutType) {
         return "Please select the type of workouts you usually perform.";
-      }
-      return null;
-
-    case "workout_duration":
-      if (!data.workoutDuration) {
-        return "Please select your average workout duration.";
-      }
-      return null;
-
-    case "workout_intensity":
-      if (!data.workoutIntensity) {
-        return "Please select your typical workout intensity.";
-      }
-      return null;
-
-    case "rest_recovery_days":
-      if (!data.restRecoveryDays) {
-        return "Please let us know whether you include rest or recovery days.";
-      }
-      return null;
-
-    case "gym_access":
-      if (!data.gymAccess) {
-        return "Please select your workout environment.";
       }
       return null;
 
@@ -547,7 +537,7 @@ export function validateQuestionNode(
 
     case "has_allergies":
       if (!data.hasAllergies) {
-        return "Please indicate whether you have any food allergies or dietary restrictions.";
+        return "Please indicate whether you have any food allergies or restrictions.";
       }
       return null;
 
@@ -566,21 +556,9 @@ export function validateQuestionNode(
       }
       return null;
 
-    case "following_diet_plan":
-      if (!data.followingDietPlan) {
-        return "Please let us know if you are currently following a diet plan.";
-      }
-      return null;
-
-    case "share_existing_targets":
-      if (!data.shareExistingTargets) {
-        return "Please choose whether you'd like to share existing targets.";
-      }
-      return null;
-
-    case "want_personalized_guidance":
-      if (!data.wantPersonalizedGuidance) {
-        return "Please let us know if you would like personalised nutrition guidance.";
+    case "preferred_meal_times":
+      if (!data.preferredMealTimes || data.preferredMealTimes.length === 0) {
+        return "Please select at least one preferred meal period.";
       }
       return null;
 
@@ -589,9 +567,6 @@ export function validateQuestionNode(
   }
 }
 
-/**
- * Returns the number of question nodes (before the summary screen) for progress bar calculation.
- */
 export function getQuestionCountBeforeSummary(activeFlow: QuestionId[]): number {
   const summaryIdx = activeFlow.indexOf("summary_targets");
   return summaryIdx > 0 ? summaryIdx : activeFlow.length;

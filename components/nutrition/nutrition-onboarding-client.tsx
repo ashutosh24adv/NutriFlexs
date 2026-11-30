@@ -3,7 +3,7 @@
 import React from "react";
 import { useRouter } from "next/navigation";
 import { NutritionOnboarding } from "@/components/nutrition/nutrition-onboarding";
-import { OnboardingData } from "@/services/nutrition-onboarding.service";
+import { OnboardingData } from "@/lib/onboarding-engine";
 
 interface NutritionOnboardingClientProps {
   initialStep: number;
@@ -14,13 +14,12 @@ interface NutritionOnboardingClientProps {
 export function NutritionOnboardingClient({
   initialStep,
   initialData,
-  isRetake = false,
 }: NutritionOnboardingClientProps) {
   const router = useRouter();
 
   return (
-    <div className="h-full w-full flex items-center justify-center p-2 sm:p-4 md:p-6 bg-nutri-bg overflow-hidden">
-      <div className="w-full max-w-3xl h-full max-h-[720px] sm:max-h-[750px] md:max-h-[780px] flex flex-col">
+    <div className="min-h-screen w-full flex items-center justify-center p-3 sm:p-6 bg-[#FCFDFC]">
+      <div className="w-full max-w-2xl">
         <NutritionOnboarding
           initialStep={initialStep}
           initialData={initialData}
@@ -36,4 +35,3 @@ export function NutritionOnboardingClient({
     </div>
   );
 }
-
