@@ -202,7 +202,7 @@ const styles = StyleSheet.create({
     borderColor: '#EBECE8',
     padding: spacing.lg,
     marginHorizontal: spacing.lg,
-    marginBottom: spacing.md,
+    marginBottom: spacing.lg,
   },
   cardHeader: {
     flexDirection: 'row',

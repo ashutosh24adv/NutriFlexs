@@ -1,11 +1,17 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, KeyboardAvoidingView, Platform } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { typography } from '../theme/typography';
 import { spacing } from '../theme/spacing';
 import { radii } from '../theme/radii';
 
-export type DiarySlot = 'Breakfast' | 'Lunch' | 'Snacks' | 'Dinner';
+export type DiarySlot =
+  | 'Breakfast'
+  | 'Morning Snack'
+  | 'Lunch'
+  | 'Evening Snack'
+  | 'Dinner'
+  | 'Snacks';
 
 export interface MealMacro {
   protein: number;
@@ -19,6 +25,9 @@ export interface MealHistoryItem {
   categoryLabel?: string;
   time?: string;
   title: string;
+  subtitle?: string;
+  servingDesc?: string;
+  portion?: string;
   calories: number;
   macros: MealMacro;
   autoLoggedFromOrder?: boolean;
@@ -36,6 +45,9 @@ export interface MealDiarySectionProps {
   onPressMeal?: (meal: MealHistoryItem) => void;
   onAddMeal?: (slot: DiarySlot | string) => void;
   onLogMeal?: (slot?: DiarySlot | string) => void;
+  onDeleteMeal?: (mealId: string, meal?: MealHistoryItem) => void;
+  calorieTargets?: Partial<Record<DiarySlot, number>>;
+  dailyCalorieBudget?: number;
 }
 
 interface SlotDefinition {
@@ -43,27 +55,122 @@ interface SlotDefinition {
   title: string;
   icon: keyof typeof Ionicons.glyphMap;
   timeHint: string;
+  defaultTargetCal: number;
+  emptyMotivation: string;
 }
 
 const MEAL_SLOTS: SlotDefinition[] = [
-  { key: 'Breakfast', title: 'Breakfast', icon: 'cafe-outline', timeHint: '7:00 – 10:30 AM' },
-  { key: 'Lunch', title: 'Lunch', icon: 'restaurant-outline', timeHint: '12:30 – 3:30 PM' },
-  { key: 'Snacks', title: 'Snacks', icon: 'nutrition-outline', timeHint: '4:00 – 6:30 PM' },
-  { key: 'Dinner', title: 'Dinner', icon: 'moon-outline', timeHint: '7:30 – 10:30 PM' },
+  {
+    key: 'Breakfast',
+    title: 'Breakfast',
+    icon: 'sunny-outline',
+    timeHint: '7:00 – 10:30 AM',
+    defaultTargetCal: 625,
+    emptyMotivation: 'All you need is some breakfast ☀️',
+  },
+  {
+    key: 'Morning Snack',
+    title: 'Morning Snack',
+    icon: 'nutrition-outline',
+    timeHint: '10:30 AM – 12:00 PM',
+    defaultTargetCal: 250,
+    emptyMotivation: 'Get energized with a morning snack 🥜',
+  },
+  {
+    key: 'Lunch',
+    title: 'Lunch',
+    icon: 'restaurant-outline',
+    timeHint: '12:30 – 3:30 PM',
+    defaultTargetCal: 750,
+    emptyMotivation: 'Power your afternoon with a balanced lunch 🥗',
+  },
+  {
+    key: 'Evening Snack',
+    title: 'Evening Snack',
+    icon: 'cafe-outline',
+    timeHint: '4:30 – 6:30 PM',
+    defaultTargetCal: 250,
+    emptyMotivation: 'Fuel your evening with a light snack 🍵',
+  },
+  {
+    key: 'Dinner',
+    title: 'Dinner',
+    icon: 'moon-outline',
+    timeHint: '7:30 – 10:30 PM',
+    defaultTargetCal: 625,
+    emptyMotivation: 'An early dinner can help you sleep better 🌙',
+  },
 ];
 
-const matchesSlot = (category: string, slot: DiarySlot): boolean => {
-  const cat = (category || '').toLowerCase();
-  if (slot === 'Breakfast') return cat.includes('breakfast');
-  if (slot === 'Lunch') return cat.includes('lunch');
-  if (slot === 'Dinner') return cat.includes('dinner');
-  if (slot === 'Snacks') return cat.includes('snack') || cat.includes('workout') || cat.includes('shake');
+const DEFAULT_SLOT_TARGETS: Record<DiarySlot, number> = {
+  Breakfast: 625,
+  'Morning Snack': 250,
+  Lunch: 750,
+  'Evening Snack': 250,
+  Dinner: 625,
+  Snacks: 250,
+};
+
+function isMorningTime(timeStr?: string): boolean {
+  if (!timeStr) return false;
+  const lower = timeStr.toLowerCase();
+  if (lower.includes('am')) return true;
+  const match = timeStr.match(/^(\d{1,2}):/);
+  if (match) {
+    const hour = parseInt(match[1], 10);
+    return hour >= 5 && hour < 12;
+  }
   return false;
+}
+
+export const getSlotForMeal = (category?: string, time?: string): DiarySlot => {
+  const cat = (category || '').toLowerCase().trim();
+  if (cat.includes('breakfast')) return 'Breakfast';
+  if (cat.includes('morning') || cat.includes('am snack')) return 'Morning Snack';
+  if (cat.includes('lunch')) return 'Lunch';
+  if (cat.includes('dinner') || cat.includes('supper')) return 'Dinner';
+  if (cat.includes('evening') || cat.includes('pm snack') || cat.includes('night snack')) {
+    return 'Evening Snack';
+  }
+  if (cat.includes('workout') || cat.includes('shake')) {
+    return isMorningTime(time) ? 'Morning Snack' : 'Evening Snack';
+  }
+  if (cat.includes('snack')) {
+    return isMorningTime(time) ? 'Morning Snack' : 'Evening Snack';
+  }
+  return 'Lunch';
+};
+
+const getTargetCalories = (
+  slotKey: DiarySlot,
+  calorieTargets?: Partial<Record<DiarySlot, number>>,
+  dailyBudget?: number
+): number => {
+  if (calorieTargets && calorieTargets[slotKey] != null) {
+    return calorieTargets[slotKey]!;
+  }
+  if (dailyBudget && dailyBudget > 0) {
+    switch (slotKey) {
+      case 'Breakfast':
+        return Math.round(dailyBudget * 0.25);
+      case 'Morning Snack':
+        return Math.round(dailyBudget * 0.1);
+      case 'Lunch':
+        return Math.round(dailyBudget * 0.3);
+      case 'Evening Snack':
+        return Math.round(dailyBudget * 0.1);
+      case 'Dinner':
+        return Math.round(dailyBudget * 0.25);
+      default:
+        return Math.round(dailyBudget * 0.1);
+    }
+  }
+  return DEFAULT_SLOT_TARGETS[slotKey] ?? 500;
 };
 
 /**
- * MealDiarySection - 100% Real Meal Diary with clean empty states per slot.
- * Zero dummy/mock meals.
+ * MealDiarySection - HealthifyMe-inspired Meal Diary with clean empty states,
+ * single clean circular '+' add buttons, and structured food receipt cards.
  */
 export const MealDiarySection: React.FC<MealDiarySectionProps> = ({
   meals,
@@ -71,8 +178,10 @@ export const MealDiarySection: React.FC<MealDiarySectionProps> = ({
   onPressMeal,
   onAddMeal,
   onLogMeal,
+  onDeleteMeal,
+  calorieTargets,
+  dailyCalorieBudget,
 }) => {
-  // Combine meals from either direct prop or groups prop (defaulting to empty array)
   const allMeals: MealHistoryItem[] =
     meals ?? (groups && groups.length > 0 ? groups.flatMap((g) => g.meals) : []);
 
@@ -85,10 +194,8 @@ export const MealDiarySection: React.FC<MealDiarySectionProps> = ({
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={styles.container}
-    >
+    <View style={styles.container}>
+      {/* Section Header */}
       <View style={styles.sectionHeaderRow}>
         <View>
           <Text style={styles.mainTitle}>Meal History</Text>
@@ -99,14 +206,18 @@ export const MealDiarySection: React.FC<MealDiarySectionProps> = ({
           onPress={() => handleAddPress('Lunch')}
           style={styles.headerAddBtn}
         >
-          <Ionicons name="add" size={16} color="#1D4D3E" />
+          <Ionicons name="add" size={15} color="#1D4D3E" />
           <Text style={styles.headerAddBtnText}>Log Meal</Text>
         </TouchableOpacity>
       </View>
 
+      {/* Meal Slots: Breakfast, Morning Snack, Lunch, Evening Snack, Dinner */}
       {MEAL_SLOTS.map((slot) => {
-        const slotMeals = allMeals.filter((m) => matchesSlot(m.category, slot.key));
+        const slotMeals = allMeals.filter(
+          (m) => getSlotForMeal(m.category, m.time) === slot.key
+        );
         const slotCalories = slotMeals.reduce((sum, m) => sum + (m.calories || 0), 0);
+        const targetCal = getTargetCalories(slot.key, calorieTargets, dailyCalorieBudget);
         const hasMeals = slotMeals.length > 0;
 
         return (
@@ -122,99 +233,114 @@ export const MealDiarySection: React.FC<MealDiarySectionProps> = ({
               </View>
 
               <View style={styles.slotHeaderRight}>
-                {hasMeals ? (
-                  <View style={styles.slotCaloriesBadge}>
-                    <Text style={styles.slotCaloriesText}>{slotCalories} kcal</Text>
-                  </View>
-                ) : null}
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={() => handleAddPress(slot.key)}
-                  style={styles.addSlotBtn}
-                >
-                  <Ionicons name="add" size={13} color="#1D4D3E" />
-                  <Text style={styles.addSlotBtnText}>+ Add</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-
-            {/* Slot Content: Real Meals or Clean Empty State */}
-            {hasMeals ? (
-              slotMeals.map((meal) => (
-                <TouchableOpacity
-                  key={meal.id}
-                  activeOpacity={0.85}
-                  onPress={() => onPressMeal?.(meal)}
-                  style={styles.mealCard}
-                >
-                  <View style={styles.mealTopRow}>
-                    <View style={styles.mealTitleWrapper}>
-                      <Text style={styles.mealTitle} numberOfLines={2}>
-                        {meal.title}
-                      </Text>
-                      {meal.time ? (
-                        <View style={styles.timeTag}>
-                          <Ionicons name="time-outline" size={11} color="#6B7280" style={{ marginRight: 3 }} />
-                          <Text style={styles.timeTagText}>{meal.time}</Text>
-                        </View>
-                      ) : null}
-                    </View>
-                    <View style={styles.topRightCardGroup}>
-                      <View style={styles.calorieBadge}>
-                        <Text style={styles.calorieText}>{meal.calories} kcal</Text>
-                      </View>
-                    </View>
-                  </View>
-
-                  <View style={styles.mealBottomRow}>
-                    <View style={styles.macroBadgesContainer}>
-                      <View style={[styles.compactBadge, styles.proteinBadge]}>
-                        <Text style={styles.badgeLetterP}>P</Text>
-                        <Text style={styles.badgeValueP}>{meal.macros?.protein ?? 0}g</Text>
-                      </View>
-                      <View style={[styles.compactBadge, styles.carbsBadge]}>
-                        <Text style={styles.badgeLetterC}>C</Text>
-                        <Text style={styles.badgeValueC}>{meal.macros?.carbs ?? 0}g</Text>
-                      </View>
-                      <View style={[styles.compactBadge, styles.fatBadge]}>
-                        <Text style={styles.badgeLetterF}>F</Text>
-                        <Text style={styles.badgeValueF}>{meal.macros?.fat ?? 0}g</Text>
-                      </View>
-                    </View>
-
-                    {meal.autoLoggedFromOrder && (
-                      <View style={styles.autoLogPill}>
-                        <Ionicons
-                          name="sparkles"
-                          size={11}
-                          color="#1D4D3E"
-                          style={{ marginRight: 4 }}
-                        />
-                        <Text style={styles.autoLogText}>Kiosk Order</Text>
-                      </View>
-                    )}
-                  </View>
-                </TouchableOpacity>
-              ))
-            ) : (
-              <View style={styles.emptySlotCard}>
-                <Text style={styles.emptySlotText}>
-                  No meals logged yet — order from a kiosk or tap + Log Meal
+                <Text style={styles.slotCalorieProgressText}>
+                  <Text style={styles.slotCalorieBold}>{slotCalories}</Text> of {targetCal} Cal
                 </Text>
                 <TouchableOpacity
                   activeOpacity={0.7}
                   onPress={() => handleAddPress(slot.key)}
-                  style={styles.emptySlotAddBtn}
+                  style={styles.circularAddBtn}
                 >
-                  <Ionicons name="add" size={14} color="#1D4D3E" style={{ marginRight: 2 }} />
-                  <Text style={styles.emptySlotAddText}>+ Add</Text>
+                  <Ionicons name="add" size={17} color="#FFFFFF" />
                 </TouchableOpacity>
               </View>
+            </View>
+
+            {/* Slot Content: Clean White Food List or Soft Empty Card */}
+            {hasMeals ? (
+              <View style={styles.loggedFoodsCard}>
+                {slotMeals.map((meal, index) => {
+                  const isLast = index === slotMeals.length - 1;
+                  const subtitle =
+                    meal.subtitle ||
+                    meal.servingDesc ||
+                    meal.portion ||
+                    (meal.time
+                      ? `${meal.time}${meal.autoLoggedFromOrder ? ' • Kiosk Order' : ' • 1 serving'}`
+                      : meal.autoLoggedFromOrder
+                      ? 'Kiosk Order • 1 serving'
+                      : '1 standard serving');
+
+                  const protein = meal.macros?.protein ?? 0;
+                  const carbs = meal.macros?.carbs ?? 0;
+                  const fat = meal.macros?.fat ?? 0;
+
+                  return (
+                    <View
+                      key={meal.id || `meal-${index}`}
+                      style={[styles.foodItemRow, !isLast && styles.foodItemDivider]}
+                    >
+                      <TouchableOpacity
+                        activeOpacity={0.7}
+                        style={styles.foodItemMain}
+                        onPress={() => onPressMeal?.(meal)}
+                      >
+                        <Text style={styles.foodTitle} numberOfLines={1}>
+                          {meal.title}
+                        </Text>
+                        <Text style={styles.foodSubtitle} numberOfLines={1}>
+                          {subtitle}
+                        </Text>
+                        <View style={styles.macroSnippetRow}>
+                          <Text style={styles.macroSnippetText}>
+                            {`P: ${protein}g · C: ${carbs}g · F: ${fat}g`}
+                          </Text>
+                          {meal.autoLoggedFromOrder && (
+                            <View style={styles.kioskTag}>
+                              <Ionicons
+                                name="sparkles"
+                                size={10}
+                                color="#1D4D3E"
+                                style={{ marginRight: 2 }}
+                              />
+                              <Text style={styles.kioskTagText}>Kiosk Order</Text>
+                            </View>
+                          )}
+                        </View>
+                      </TouchableOpacity>
+
+                      <View style={styles.foodItemRight}>
+                        <Text style={styles.foodCaloriesText}>{meal.calories} kcal</Text>
+                        <TouchableOpacity
+                          activeOpacity={0.6}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          onPress={() => {
+                            if (onDeleteMeal) {
+                              onDeleteMeal(meal.id, meal);
+                            } else if (onPressMeal) {
+                              onPressMeal(meal);
+                            }
+                          }}
+                          style={styles.actionIconBtn}
+                        >
+                          {onDeleteMeal ? (
+                            <Ionicons name="trash-outline" size={15} color="#9CA3AF" />
+                          ) : (
+                            <Ionicons name="chevron-forward" size={15} color="#C4C9D2" />
+                          )}
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : (
+              <TouchableOpacity
+                activeOpacity={0.75}
+                onPress={() => handleAddPress(slot.key)}
+                style={styles.emptySlotCard}
+              >
+                <Text style={styles.emptySlotMotivation}>{slot.emptyMotivation}</Text>
+                <View style={styles.emptySlotAddPill}>
+                  <Ionicons name="add" size={13} color="#1D4D3E" style={{ marginRight: 2 }} />
+                  <Text style={styles.emptySlotAddText}>Add</Text>
+                </View>
+              </TouchableOpacity>
             )}
           </View>
         );
       })}
-    </KeyboardAvoidingView>
+    </View>
   );
 };
 
@@ -232,7 +358,7 @@ const styles = StyleSheet.create({
   mainTitle: {
     fontSize: typography.sizes.md,
     fontWeight: typography.weights.bold,
-    color: '#111111',
+    color: '#111827',
     letterSpacing: -0.2,
   },
   subtitle: {
@@ -258,13 +384,13 @@ const styles = StyleSheet.create({
     marginLeft: 3,
   },
   slotContainer: {
-    marginBottom: spacing.md,
+    marginBottom: spacing.md + 2,
   },
   slotHeaderRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 6,
+    marginBottom: 8,
     paddingHorizontal: 2,
   },
   slotHeaderLeft: {
@@ -273,17 +399,17 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   slotIconCircle: {
-    width: 26,
-    height: 26,
-    borderRadius: radii.round,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: '#E8F1ED',
     alignItems: 'center',
     justifyContent: 'center',
   },
   slotTitle: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: typography.weights.bold,
-    color: '#111111',
+    color: '#111827',
   },
   slotTimeHint: {
     fontSize: 11,
@@ -293,59 +419,55 @@ const styles = StyleSheet.create({
   slotHeaderRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
   },
-  slotCaloriesBadge: {
-    backgroundColor: '#F3F4F6',
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: radii.pill,
+  slotCalorieProgressText: {
+    fontSize: 12,
+    fontWeight: typography.weights.medium,
+    color: '#6B7280',
   },
-  slotCaloriesText: {
-    fontSize: 11,
-    fontWeight: typography.weights.semiBold,
-    color: '#374151',
-  },
-  addSlotBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F7F8F6',
-    borderWidth: 1,
-    borderColor: '#EBECE8',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radii.pill,
-  },
-  addSlotBtnText: {
-    fontSize: 11,
+  slotCalorieBold: {
     fontWeight: typography.weights.bold,
-    color: '#1D4D3E',
+    color: '#111827',
+  },
+  circularAddBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: '#1D4D3E',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#1D4D3E',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 2,
+    elevation: 1,
   },
   emptySlotCard: {
-    backgroundColor: '#FAFAF8',
-    borderRadius: 16,
+    backgroundColor: '#F9FAFB',
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#EBECE8',
-    borderStyle: 'dashed',
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.md,
+    borderColor: '#E5E7EB',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: spacing.sm,
   },
-  emptySlotText: {
+  emptySlotMotivation: {
     flex: 1,
-    fontSize: 12,
-    color: '#6B7280',
-    lineHeight: 16,
+    fontSize: 13,
+    color: '#4B5563',
+    fontWeight: typography.weights.medium,
+    lineHeight: 18,
+    marginRight: 10,
   },
-  emptySlotAddBtn: {
+  emptySlotAddPill: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#1D4D3E',
+    borderColor: '#D1D5DB',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: radii.pill,
@@ -355,144 +477,84 @@ const styles = StyleSheet.create({
     fontWeight: typography.weights.bold,
     color: '#1D4D3E',
   },
-  mealCard: {
+  loggedFoodsCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#E8EDE9',
-    borderLeftWidth: 4,
-    borderLeftColor: '#1D4D3E', // Forest Green brand left accent
-    padding: spacing.md,
-    marginBottom: spacing.xs + 3,
+    borderColor: '#E5E7EB',
+    overflow: 'hidden',
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
+    shadowOpacity: 0.03,
     shadowRadius: 3,
     elevation: 1,
   },
-  mealTopRow: {
+  foodItemRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
   },
-  mealTitleWrapper: {
+  foodItemDivider: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#F3F4F6',
+  },
+  foodItemMain: {
     flex: 1,
-    marginRight: 8,
+    marginRight: 10,
   },
-  timeTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 3,
-  },
-  timeTagText: {
-    fontSize: 11,
-    color: '#6B7280',
-    fontWeight: '500',
-  },
-  topRightCardGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  mealTitle: {
-    flex: 1,
+  foodTitle: {
     fontSize: 14,
     fontWeight: typography.weights.bold,
-    color: '#111111',
-    marginRight: 8,
+    color: '#111827',
+    marginBottom: 2,
   },
-  calorieBadge: {
-    backgroundColor: '#F7F8F6',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: '#EBECE8',
-  },
-  calorieText: {
+  foodSubtitle: {
     fontSize: 12,
-    fontWeight: typography.weights.bold,
-    color: '#111111',
+    color: '#6B7280',
+    fontWeight: typography.weights.regular,
+    marginBottom: 4,
   },
-  mealBottomRow: {
+  macroSnippetRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
     flexWrap: 'wrap',
-    gap: 8,
-  },
-  macroBadgesContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 6,
   },
-  compactBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-  },
-  proteinBadge: {
-    backgroundColor: '#E8F1ED',
-    borderColor: '#C6DED4',
-  },
-  badgeLetterP: {
-    fontSize: 10,
-    fontWeight: typography.weights.bold,
-    color: '#1D4D3E',
-    marginRight: 3,
-  },
-  badgeValueP: {
+  macroSnippetText: {
     fontSize: 11,
-    fontWeight: typography.weights.bold,
-    color: '#1D4D3E',
+    color: '#4B5563',
+    fontWeight: typography.weights.medium,
   },
-  carbsBadge: {
-    backgroundColor: '#FEF3C7',
-    borderColor: '#FDE68A',
-  },
-  badgeLetterC: {
-    fontSize: 10,
-    fontWeight: typography.weights.bold,
-    color: '#B45309',
-    marginRight: 3,
-  },
-  badgeValueC: {
-    fontSize: 11,
-    fontWeight: typography.weights.bold,
-    color: '#B45309',
-  },
-  fatBadge: {
-    backgroundColor: '#FFEDD5',
-    borderColor: '#FED7AA',
-  },
-  badgeLetterF: {
-    fontSize: 10,
-    fontWeight: typography.weights.bold,
-    color: '#EA580C',
-    marginRight: 3,
-  },
-  badgeValueF: {
-    fontSize: 11,
-    fontWeight: typography.weights.bold,
-    color: '#EA580C',
-  },
-  autoLogPill: {
+  kioskTag: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#E8F1ED',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
     borderRadius: radii.pill,
-    borderWidth: 1,
+    borderWidth: 0.5,
     borderColor: '#C6DED4',
   },
-  autoLogText: {
+  kioskTagText: {
     fontSize: 10,
     fontWeight: typography.weights.bold,
     color: '#1D4D3E',
+  },
+  foodItemRight: {
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  foodCaloriesText: {
+    fontSize: 14,
+    fontWeight: typography.weights.bold,
+    color: '#111827',
+  },
+  actionIconBtn: {
+    padding: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

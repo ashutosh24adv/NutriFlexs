@@ -5,6 +5,7 @@ import { Slot } from 'expo-router';
 import { colors } from '../src/theme/colors';
 import { registerForPushNotificationsAsync } from '../src/services/notifications';
 import { useAuthStore } from '../src/store/useAuthStore';
+import { initLocalFoodDatabase } from '../src/services/localFoodDb';
 
 /**
  * Root Mobile App Layout
@@ -19,6 +20,11 @@ export default function RootLayout() {
     // Configure channels and register push token on launch and authentication state change
     registerForPushNotificationsAsync().catch((err) => {
       console.warn('[RootLayout] Push notification registration error:', err);
+    });
+
+    // Initialize 3,000+ item local SQLite food database in background
+    initLocalFoodDatabase().catch((err) => {
+      console.warn('[RootLayout] Food DB init error:', err);
     });
   }, [isAuthenticated]);
 

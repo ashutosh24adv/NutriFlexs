@@ -93,11 +93,9 @@ export const CalorieBudgetCard: React.FC<CalorieBudgetCardProps> = ({
       <View style={styles.heroRow}>
         {/* Left Flank: Consumed */}
         <View style={styles.flankCol}>
+          <Text style={styles.flankLabel}>Consumed</Text>
           <Text style={styles.flankValue}>{finalConsumed.toLocaleString()}</Text>
-          <Text style={styles.flankLabel}>consumed</Text>
-          <View style={styles.flankSubPill}>
-            <Text style={styles.flankSubText}>Food</Text>
-          </View>
+          <Text style={styles.flankUnit}>kcal</Text>
         </View>
 
         {/* Center Circular Progress Ring */}
@@ -135,26 +133,26 @@ export const CalorieBudgetCard: React.FC<CalorieBudgetCardProps> = ({
 
         {/* Right Flank: Target */}
         <View style={styles.flankCol}>
+          <Text style={styles.flankLabel}>Target</Text>
           <Text style={styles.flankValue}>{hasTarget ? finalTarget.toLocaleString() : '--'}</Text>
-          <Text style={styles.flankLabel}>target</Text>
-          <View style={styles.flankSubPill}>
-            <Text style={styles.flankSubText}>Budget</Text>
-          </View>
+          {hasTarget && <Text style={styles.flankUnit}>kcal</Text>}
         </View>
       </View>
 
-      {/* Bottom Formula Breakdown */}
+      {/* Refined Quiet Subtext Footer */}
       <View style={styles.footerFormula}>
         {hasTarget ? (
           <Text style={styles.formulaEquation}>
-            <Text style={styles.formulaBold}>{finalTarget.toLocaleString()}</Text> base -{' '}
-            <Text style={styles.formulaBold}>{finalConsumed.toLocaleString()}</Text> food +{' '}
-            <Text style={styles.formulaBold}>{finalActiveBurned.toLocaleString()}</Text> active ={' '}
-            <Text style={styles.formulaHighlight}>{finalRemaining.toLocaleString()} kcal left</Text>
+            Base budget: <Text style={styles.formulaBold}>{finalTarget.toLocaleString()} kcal</Text>
+            {'  •  '}
+            <Text style={styles.formulaBold}>
+              {finalActiveBurned > 0 ? `${finalActiveBurned.toLocaleString()} kcal` : '0'}
+            </Text>{' '}
+            burned
           </Text>
         ) : (
           <Text style={styles.formulaEquation}>
-            Tap Profile to enter weight & stats to compute personalized targets
+            Set daily targets in Profile to compute personalized budget
           </Text>
         )}
       </View>
@@ -170,7 +168,7 @@ const styles = StyleSheet.create({
     borderColor: '#EBECE8',
     padding: spacing.lg,
     marginHorizontal: spacing.lg,
-    marginBottom: spacing.md,
+    marginBottom: spacing.lg,
   },
   headerRow: {
     flexDirection: 'row',
@@ -226,35 +224,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: spacing.xs,
+    paddingVertical: 14,
   },
   flankCol: {
     flex: 1,
     alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xs,
+  },
+  flankLabel: {
+    fontSize: 12,
+    color: '#6B7280',
+    fontWeight: typography.weights.medium,
+    marginBottom: 4,
   },
   flankValue: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: typography.weights.bold,
     color: '#111111',
     letterSpacing: -0.3,
+    lineHeight: 24,
   },
-  flankLabel: {
-    fontSize: typography.sizes.xs,
-    color: '#6B7280',
-    marginTop: 2,
+  flankUnit: {
+    fontSize: 11,
+    color: '#9CA3AF',
     fontWeight: typography.weights.medium,
-  },
-  flankSubPill: {
-    marginTop: 6,
-    backgroundColor: '#F3F4F6',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: radii.pill,
-  },
-  flankSubText: {
-    fontSize: 10,
-    color: '#4B5563',
-    fontWeight: typography.weights.semiBold,
+    marginTop: 2,
   },
   ringContainer: {
     width: 156,
@@ -278,19 +273,21 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: typography.weights.semiBold,
     color: '#6B7280',
-    marginTop: 1,
+    marginTop: 2,
   },
   footerFormula: {
     marginTop: spacing.md,
-    paddingTop: spacing.sm,
+    paddingTop: spacing.sm + 4,
     borderTopWidth: 1,
     borderTopColor: '#F3F4F6',
     alignItems: 'center',
+    justifyContent: 'center',
   },
   formulaEquation: {
-    fontSize: 11,
+    fontSize: 12,
     color: '#6B7280',
     textAlign: 'center',
+    letterSpacing: -0.1,
   },
   formulaBold: {
     fontWeight: typography.weights.semiBold,

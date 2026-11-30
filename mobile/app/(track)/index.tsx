@@ -260,32 +260,58 @@ export default function TrackTodayScreen() {
     (remoteSummary?.targets?.calories && remoteSummary.targets.calories > 0 ? remoteSummary.targets.calories : null) ||
     (targets.calories && targets.calories > 0 ? targets.calories : null) ||
     0;
-  const activeMeals = remoteSummary?.meals !== undefined ? remoteSummary.meals : todayMeals;
+  // Merge remote meals with optimistic local todayMeals
+  const activeMeals = React.useMemo(() => {
+    const remoteList = remoteSummary?.meals || [];
+    const seen = new Set(remoteList.map((m) => m.id));
+    const merged = [...remoteList];
+    for (const m of todayMeals) {
+      if (!seen.has(m.id)) {
+        merged.push(m);
+        seen.add(m.id);
+      }
+    }
+    return merged;
+  }, [remoteSummary?.meals, todayMeals]);
 
-  const foodCalories = remoteSummary?.consumed?.calories !== undefined
-    ? remoteSummary.consumed.calories
-    : activeMeals.reduce((acc, m) => acc + m.calories, 0);
+  const localCalories = todayMeals.reduce((acc, m) => acc + m.calories, 0);
+  const foodCalories = Math.max(
+    remoteSummary?.consumed?.calories || 0,
+    localCalories,
+    activeMeals.reduce((acc, m) => acc + m.calories, 0)
+  );
 
   const burnCalories = telemetry.activeBurned || 0; // strictly real active calories burned
   // Remaining = Goal - Food Logged + Active Calories Burned
   const caloriesRemaining = calorieGoal > 0 ? Math.max(0, calorieGoal - foodCalories + burnCalories) : 0;
 
+  const localCarbs = todayMeals.reduce((acc, m) => acc + m.macros.carbs, 0);
   const carbs = {
-    current: remoteSummary?.consumed?.carbs !== undefined
-      ? remoteSummary.consumed.carbs
-      : activeMeals.reduce((acc, m) => acc + m.macros.carbs, 0),
+    current: Math.max(
+      remoteSummary?.consumed?.carbs || 0,
+      localCarbs,
+      activeMeals.reduce((acc, m) => acc + m.macros.carbs, 0)
+    ),
     target: authCarbsTarget || (remoteSummary?.targets?.carbsGrams && remoteSummary.targets.carbsGrams > 0 ? remoteSummary.targets.carbsGrams : null) || (targets.carbsGrams && targets.carbsGrams > 0 ? targets.carbsGrams : null) || 0,
   };
+
+  const localProtein = todayMeals.reduce((acc, m) => acc + m.macros.protein, 0);
   const protein = {
-    current: remoteSummary?.consumed?.protein !== undefined
-      ? remoteSummary.consumed.protein
-      : activeMeals.reduce((acc, m) => acc + m.macros.protein, 0),
+    current: Math.max(
+      remoteSummary?.consumed?.protein || 0,
+      localProtein,
+      activeMeals.reduce((acc, m) => acc + m.macros.protein, 0)
+    ),
     target: authProteinTarget || (remoteSummary?.targets?.proteinGrams && remoteSummary.targets.proteinGrams > 0 ? remoteSummary.targets.proteinGrams : null) || (targets.proteinGrams && targets.proteinGrams > 0 ? targets.proteinGrams : null) || 0,
   };
+
+  const localFat = todayMeals.reduce((acc, m) => acc + m.macros.fat, 0);
   const fat = {
-    current: remoteSummary?.consumed?.fat !== undefined
-      ? remoteSummary.consumed.fat
-      : activeMeals.reduce((acc, m) => acc + m.macros.fat, 0),
+    current: Math.max(
+      remoteSummary?.consumed?.fat || 0,
+      localFat,
+      activeMeals.reduce((acc, m) => acc + m.macros.fat, 0)
+    ),
     target: authFatTarget || (remoteSummary?.targets?.fatGrams && remoteSummary.targets.fatGrams > 0 ? remoteSummary.targets.fatGrams : null) || (targets.fatGrams && targets.fatGrams > 0 ? targets.fatGrams : null) || 0,
   };
   const waterGoal = authWaterGoal || remoteSummary?.targets?.waterMl || targets.waterMl || 0;
@@ -517,6 +543,17 @@ export default function TrackTodayScreen() {
           })}
         </View>
 
+        {/* Notice Banner */}
+        {activeNotice && (
+          <View style={styles.noticeBanner}>
+            <Ionicons name="checkmark-circle" size={16} color="#1D4D3E" style={{ marginRight: 8 }} />
+            <Text style={styles.noticeText}>{activeNotice}</Text>
+            <TouchableOpacity onPress={() => setActiveNotice(null)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Text style={styles.noticeDismiss}>✕</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* Hero Calorie Budget Circular Progress Ring */}
         {/* Remaining = Goal - Food Logged + Active Calories Burned */}
         <CalorieBudgetCard
@@ -542,20 +579,10 @@ export default function TrackTodayScreen() {
             onPress={() => handleLogNewMeal()}
             style={styles.logMealCtaButton}
           >
-            <Ionicons name="add" size={18} color="#FFFFFF" style={{ marginRight: 6 }} />
+            <Ionicons name="add" size={20} color="#FFFFFF" style={{ marginRight: 6 }} />
             <Text style={styles.logMealCtaText}>Log New Meal</Text>
           </TouchableOpacity>
         </View>
-
-        {/* Notice Banner */}
-        {activeNotice && (
-          <View style={styles.noticeBanner}>
-            <Text style={styles.noticeText}>{activeNotice}</Text>
-            <TouchableOpacity onPress={() => setActiveNotice(null)}>
-              <Text style={styles.noticeDismiss}>✕</Text>
-            </TouchableOpacity>
-          </View>
-        )}
 
         {/* 4 Crisp Quick Action Buttons: Search, Snap (AI), Quick Add, Water */}
         <View style={styles.quickLogRow}>
@@ -597,6 +624,7 @@ export default function TrackTodayScreen() {
           onPressMeal={handleMealPress}
           onAddMeal={(slot) => handleLogNewMeal(slot)}
           onLogMeal={(slot) => handleLogNewMeal(slot)}
+          dailyCalorieBudget={calorieGoal}
         />
       </ScrollView>
 
@@ -605,6 +633,7 @@ export default function TrackTodayScreen() {
         visible={loggerModalVisible}
         onClose={() => setLoggerModalVisible(false)}
         initialMode={loggerMode}
+        initialSlot={selectedSlotForLog}
         onMealLogged={(meal) => {
           addMeal({
             title: meal.name,
@@ -714,7 +743,8 @@ const styles = StyleSheet.create({
   timeframeRow: {
     flexDirection: 'row',
     paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.lg,
     gap: spacing.xs,
   },
   timeframePill: {
@@ -738,9 +768,33 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontFamily: typography.fontFamilies.bold,
   },
+  noticeBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#E8F1ED',
+    borderWidth: 1,
+    borderColor: '#C6DED4',
+    marginHorizontal: spacing.lg,
+    marginBottom: spacing.lg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    borderRadius: radii.md,
+  },
+  noticeText: {
+    flex: 1,
+    fontSize: typography.sizes.xs,
+    fontFamily: typography.fontFamilies.medium,
+    color: '#1D4D3E',
+  },
+  noticeDismiss: {
+    fontSize: typography.sizes.sm,
+    color: '#1D4D3E',
+    paddingLeft: spacing.sm,
+  },
   ctaContainer: {
     paddingHorizontal: spacing.lg,
-    marginVertical: spacing.md,
+    marginBottom: spacing.lg,
   },
   logMealCtaButton: {
     flexDirection: 'row',
@@ -752,86 +806,66 @@ const styles = StyleSheet.create({
     shadowColor: '#1D4D3E',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15,
-    shadowRadius: 4,
+    shadowRadius: 5,
     elevation: 2,
   },
   logMealCtaText: {
     color: '#FFFFFF',
-    fontSize: typography.sizes.sm,
+    fontSize: 15,
     fontFamily: typography.fontFamilies.bold,
-  },
-  noticeBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1,
-    borderColor: '#FCD34D',
-    marginHorizontal: spacing.lg,
-    marginBottom: spacing.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 8,
-    borderRadius: radii.md,
-  },
-  noticeText: {
-    flex: 1,
-    fontSize: typography.sizes.xs,
-    fontFamily: typography.fontFamilies.medium,
-    color: '#92400E',
-  },
-  noticeDismiss: {
-    fontSize: typography.sizes.sm,
-    color: '#92400E',
-    paddingLeft: spacing.sm,
+    letterSpacing: -0.2,
   },
   quickLogRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
-    marginBottom: spacing.md,
+    marginBottom: spacing.lg,
   },
   quickLogButton: {
+    flex: 1,
     alignItems: 'center',
-    width: 68,
+    justifyContent: 'center',
   },
   quickLogIconContainer: {
     width: 48,
     height: 48,
-    borderRadius: 24,
+    borderRadius: radii.round,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#EBECE8',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 6,
     position: 'relative',
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
     elevation: 1,
   },
   badgePill: {
     position: 'absolute',
-    top: -3,
-    right: -3,
+    top: -2,
+    right: -2,
     backgroundColor: '#1D4D3E',
     paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 8,
+    paddingVertical: 1.5,
+    borderRadius: radii.pill,
   },
   badgePillText: {
     fontSize: 9,
     fontWeight: '800',
     color: '#FFFFFF',
+    letterSpacing: 0.2,
   },
   quickLogLabel: {
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.medium,
     color: '#374151',
+    textAlign: 'center',
   },
   waterSection: {
     paddingHorizontal: spacing.lg,
-    marginBottom: spacing.md,
+    marginBottom: spacing.lg,
   },
 });

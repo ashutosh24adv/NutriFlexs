@@ -69,7 +69,8 @@
       ],
       "react-native-health-connect",
       "./plugins/withHealthConnectPermissionDelegate.js",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-sqlite"
     ],
     "scheme": "nutriflexs",
     "experiments": {
