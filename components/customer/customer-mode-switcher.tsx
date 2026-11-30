@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import React, { useEffect } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Utensils, Flame } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -15,8 +16,6 @@ export function CustomerModeSwitcher({
   variant = "header",
 }: CustomerModeSwitcherProps) {
   const pathname = usePathname() || "";
-  const router = useRouter();
-  const [mounted, setMounted] = useState(false);
 
   // Strict route-based active states:
   // /menu (or /menu/*) -> Order Food highlighted
@@ -26,7 +25,6 @@ export function CustomerModeSwitcher({
   const isTrackActive = pathname === "/nutrition" || pathname.startsWith("/nutrition/");
 
   useEffect(() => {
-    setMounted(true);
     if (typeof window !== "undefined") {
       if (isTrackActive) {
         localStorage.setItem("nutriflexs_active_mode", "track");
@@ -36,48 +34,15 @@ export function CustomerModeSwitcher({
     }
   }, [isOrderActive, isTrackActive]);
 
-  const handleSwitchMode = (targetMode: "order" | "track") => {
+  const recordMode = (targetMode: "order" | "track") => {
     if (typeof window !== "undefined") {
-      localStorage.setItem("nutriflexs_active_mode", targetMode);
-    }
-    if (targetMode === "track") {
-      if (!isTrackActive) {
-        router.push("/nutrition");
-      }
-    } else {
-      if (!isOrderActive) {
-        router.push("/menu");
+      try {
+        localStorage.setItem("nutriflexs_active_mode", targetMode);
+      } catch {
+        // Ignore storage errors
       }
     }
   };
-
-  if (!mounted) {
-    return (
-      <div
-        className={cn(
-          "inline-flex items-center bg-nutri-bg border border-nutri-border rounded-full p-1 shadow-2xs",
-          className
-        )}
-      >
-        <span
-          className={cn(
-            "px-2.5 py-1 text-xs font-bold rounded-full flex items-center gap-1.5",
-            isOrderActive ? "bg-nutri-green text-white" : "text-nutri-secondary"
-          )}
-        >
-          <Utensils className="w-3.5 h-3.5" /> Order Food
-        </span>
-        <span
-          className={cn(
-            "px-2.5 py-1 text-xs font-bold rounded-full flex items-center gap-1.5",
-            isTrackActive ? "bg-nutri-green text-white" : "text-nutri-secondary"
-          )}
-        >
-          <Flame className="w-3.5 h-3.5" /> Track Nutrition
-        </span>
-      </div>
-    );
-  }
 
   return (
     <div
@@ -89,9 +54,12 @@ export function CustomerModeSwitcher({
         className
       )}
     >
-      <button
-        type="button"
-        onClick={() => handleSwitchMode("order")}
+      <Link
+        href="/menu"
+        onClick={(e) => {
+          recordMode("order");
+          if (isOrderActive) e.preventDefault();
+        }}
         aria-current={isOrderActive ? "page" : undefined}
         className={cn(
           "flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer",
@@ -105,11 +73,14 @@ export function CustomerModeSwitcher({
           className={cn("w-3.5 h-3.5", isOrderActive ? "text-white" : "text-nutri-secondary")}
         />
         <span>Order Food</span>
-      </button>
+      </Link>
 
-      <button
-        type="button"
-        onClick={() => handleSwitchMode("track")}
+      <Link
+        href="/nutrition"
+        onClick={(e) => {
+          recordMode("track");
+          if (isTrackActive) e.preventDefault();
+        }}
         aria-current={isTrackActive ? "page" : undefined}
         className={cn(
           "flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full text-xs font-bold transition-all cursor-pointer",
@@ -123,7 +94,7 @@ export function CustomerModeSwitcher({
           className={cn("w-3.5 h-3.5", isTrackActive ? "text-white" : "text-nutri-secondary")}
         />
         <span>Track Nutrition</span>
-      </button>
+      </Link>
     </div>
   );
 }

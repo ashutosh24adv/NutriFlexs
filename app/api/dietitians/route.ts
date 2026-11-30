@@ -1,24 +1,40 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { getVerifiedDietitians } from "@/services/dietitian.service";
 
 export const dynamic = "force-dynamic";
 
+const querySchema = z.object({
+  search: z.string().trim().max(100).optional(),
+  specialization: z.string().trim().max(100).optional(),
+  language: z.string().trim().max(50).optional(),
+  maxFee: z.coerce.number().positive().max(100000).optional(),
+  minExperience: z.coerce.number().int().min(0).max(80).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(50).optional(),
+});
+
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const search = searchParams.get("search") || undefined;
-    const specialization = searchParams.get("specialization") || undefined;
-    const language = searchParams.get("language") || undefined;
-    const maxFee = searchParams.get("maxFee") ? Number(searchParams.get("maxFee")) : undefined;
-    const minExperience = searchParams.get("minExperience") ? Number(searchParams.get("minExperience")) : undefined;
-
-    const dietitians = await getVerifiedDietitians({
-      search,
-      specialization,
-      language,
-      maxFee,
-      minExperience,
+    const parsed = querySchema.safeParse({
+      search: searchParams.get("search") ?? undefined,
+      specialization: searchParams.get("specialization") ?? undefined,
+      language: searchParams.get("language") ?? undefined,
+      maxFee: searchParams.get("maxFee") ?? undefined,
+      minExperience: searchParams.get("minExperience") ?? undefined,
+      page: searchParams.get("page") ?? undefined,
+      limit: searchParams.get("limit") ?? undefined,
     });
+
+    if (!parsed.success) {
+      return NextResponse.json(
+        { success: false, error: "Invalid coach filter parameters." },
+        { status: 400 }
+      );
+    }
+
+    const dietitians = await getVerifiedDietitians(parsed.data);
 
     return NextResponse.json(
       {

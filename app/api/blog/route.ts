@@ -1,44 +1,61 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { getBlogPosts, getBlogSidebarData } from "@/services/blog.service";
 
 export const dynamic = "force-dynamic";
 
+const blogQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(6),
+  category: z.string().trim().max(80).optional(),
+  tag: z.string().trim().max(80).optional(),
+  search: z.string().trim().max(100).optional(),
+  sort: z.enum(["newest", "oldest"]).default("newest"),
+  includeSidebar: z.enum(["true", "false"]).optional(),
+});
+
 export async function GET(request: Request) {
+  const startMs = Date.now();
   try {
     const { searchParams } = new URL(request.url);
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-    const limit = Math.min(50, Math.max(1, parseInt(searchParams.get("limit") || "4", 10)));
-    const category = searchParams.get("category") || undefined;
-    const tag = searchParams.get("tag") || undefined;
-    const includeSidebar = searchParams.get("includeSidebar") === "true";
+    const parsed = blogQuerySchema.safeParse({
+      page: searchParams.get("page") ?? undefined,
+      limit: searchParams.get("limit") ?? undefined,
+      category: searchParams.get("category") ?? undefined,
+      tag: searchParams.get("tag") ?? undefined,
+      search: searchParams.get("search") ?? undefined,
+      sort: searchParams.get("sort") ?? undefined,
+      includeSidebar: searchParams.get("includeSidebar") ?? undefined,
+    });
 
-    const postsData = await getBlogPosts({ category, tag, page, limit });
-
-    if (!includeSidebar) {
+    if (!parsed.success) {
       return NextResponse.json(
-        {
-          success: true,
-          ...postsData,
-        },
-        {
-          headers: {
-            "Cache-Control": "public, s-maxage=120, stale-while-revalidate=300",
-          },
-        }
+        { success: false, error: "Invalid blog filter parameters" },
+        { status: 400 }
       );
     }
 
-    const sidebarData = await getBlogSidebarData();
+    const { page, limit, category, tag, search, sort, includeSidebar } = parsed.data;
+
+    const [postsData, sidebarData] = await Promise.all([
+      getBlogPosts({ category, tag, search, sort, page, limit }),
+      includeSidebar === "true" ? getBlogSidebarData() : Promise.resolve(null),
+    ]);
+
+    const durationMs = Date.now() - startMs;
+    if (durationMs > 500) {
+      console.warn(`[API /api/blog] Slow response: ${durationMs}ms`);
+    }
 
     return NextResponse.json(
       {
         success: true,
         ...postsData,
-        ...sidebarData,
+        ...(sidebarData || {}),
       },
       {
         headers: {
-          "Cache-Control": "public, s-maxage=120, stale-while-revalidate=300",
+          "Cache-Control": "public, s-maxage=180, stale-while-revalidate=600",
         },
       }
     );

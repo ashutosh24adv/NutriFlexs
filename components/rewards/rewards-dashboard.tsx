@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   Zap,
@@ -99,11 +99,12 @@ interface DashboardData {
   catalogue: RewardCatalogueItem[];
   redemptions: RedemptionItem[];
   transactions: RewardTransactionItem[];
+  hasMoreTransactions?: boolean;
 }
 
-export function RewardsDashboard() {
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
+export function RewardsDashboard({ initialData = null }: { initialData?: DashboardData | null }) {
+  const [data, setData] = useState<DashboardData | null>(initialData);
+  const [loading, setLoading] = useState(!initialData);
   const [checkingIn, setCheckingIn] = useState(false);
   const [checkInToast, setCheckInToast] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -116,26 +117,77 @@ export function RewardsDashboard() {
   } | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [showAllHistory, setShowAllHistory] = useState(false);
+  const [loadingMoreHistory, setLoadingMoreHistory] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   const loadDashboard = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const res = await fetch("/api/rewards", { cache: "no-store" });
+      const res = await fetch("/api/rewards", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       const json = await res.json();
+      if (controller.signal.aborted) return;
       if (json.success) {
         setData(json.data);
+        setErrorMsg(null);
       } else {
         setErrorMsg(json.error || "Unable to load FuelPoints");
       }
-    } catch {
-      setErrorMsg("Network error loading FuelPoints");
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        setErrorMsg("Network error loading FuelPoints");
+      }
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    loadDashboard();
-  }, [loadDashboard]);
+    if (!initialData) {
+      loadDashboard();
+    }
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, [initialData, loadDashboard]);
+
+  const loadMoreHistory = async () => {
+    if (!data || loadingMoreHistory || !data.hasMoreTransactions) return;
+    const lastId = data.transactions[data.transactions.length - 1]?.id;
+    if (!lastId) return;
+
+    setLoadingMoreHistory(true);
+    try {
+      const res = await fetch(
+        `/api/rewards?section=history&cursor=${encodeURIComponent(lastId)}&limit=15`,
+        { cache: "no-store" }
+      );
+      const json = await res.json();
+      if (json.success && json.data) {
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                transactions: [...prev.transactions, ...(json.data.transactions || [])],
+                hasMoreTransactions: Boolean(json.data.hasMore),
+              }
+            : prev
+        );
+        setShowAllHistory(true);
+      }
+    } catch {
+      setErrorMsg("Unable to load older FuelPoints transactions.");
+    } finally {
+      setLoadingMoreHistory(false);
+    }
+  };
 
   const notifyNavbar = () => {
     window.dispatchEvent(new CustomEvent("nutriflexs:rewards-updated"));
@@ -210,11 +262,11 @@ export function RewardsDashboard() {
 
   if (loading) {
     return (
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 space-y-6">
-        <div className="h-44 rounded-3xl bg-[#F3F7EE] animate-pulse border border-[#E5E7E2]" />
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="h-52 rounded-3xl bg-white animate-pulse border border-[#E5E7E2]" />
-          <div className="h-52 rounded-3xl bg-white animate-pulse border border-[#E5E7E2]" />
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-4">
+        <div className="h-24 rounded-2xl bg-[#F3F7EE] animate-pulse border border-[#E5E7E2]" />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="h-28 rounded-2xl bg-white animate-pulse border border-[#E5E7E2]" />
+          <div className="h-28 rounded-2xl bg-white animate-pulse border border-[#E5E7E2]" />
         </div>
       </div>
     );
@@ -670,6 +722,18 @@ export function RewardsDashboard() {
                   </span>
                 </div>
               ))}
+              {data.hasMoreTransactions && (
+                <div className="pt-3 text-center">
+                  <button
+                    type="button"
+                    onClick={loadMoreHistory}
+                    disabled={loadingMoreHistory}
+                    className="px-4 py-2 rounded-full border border-[#CFE5C3] bg-[#F3F7EE] text-xs font-bold text-[#24630F] hover:bg-[#EAF4E3] disabled:opacity-60 cursor-pointer"
+                  >
+                    {loadingMoreHistory ? "Loading..." : "Load Older Transactions"}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </Card>

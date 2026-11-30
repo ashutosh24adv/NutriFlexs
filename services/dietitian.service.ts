@@ -1,8 +1,10 @@
 import {
   prisma,
   withDbRetry,
+  withTimedQuery,
 } from "@/lib/prisma";
 import { getCached, setCached, invalidateCacheByTag } from "@/lib/cache";
+import { unstable_cache } from "next/cache";
 import {
   ConsultationStatus,
   ConsultationType,
@@ -19,67 +21,101 @@ export interface DietitianFilterOptions {
   language?: string;
   maxFee?: number;
   minExperience?: number;
+  page?: number;
+  limit?: number;
 }
 
+const fetchVerifiedDietitiansFromDb = unstable_cache(
+  async (optionsJson: string) => {
+    const options: DietitianFilterOptions = JSON.parse(optionsJson || "{}");
+    const where: Prisma.DietitianProfileWhereInput = {
+      isVerified: true,
+      verificationStatus: DietitianVerificationStatus.APPROVED,
+    };
+
+    if (options?.search?.trim()) {
+      const q = options.search.trim().toLowerCase();
+      where.OR = [
+        { fullName: { contains: q, mode: "insensitive" } },
+        { bio: { contains: q, mode: "insensitive" } },
+        { qualifications: { contains: q, mode: "insensitive" } },
+      ];
+    }
+
+    if (options?.specialization && options.specialization !== "all") {
+      where.specializations = {
+        has: options.specialization,
+      };
+    }
+
+    if (options?.language && options.language !== "all") {
+      where.languages = {
+        has: options.language,
+      };
+    }
+
+    if (options?.maxFee) {
+      where.consultationFee = {
+        lte: options.maxFee,
+      };
+    }
+
+    if (options?.minExperience) {
+      where.experienceYears = {
+        gte: options.minExperience,
+      };
+    }
+
+    const page = options?.page ? Math.max(1, options.page) : 1;
+    const limit = options?.limit ? Math.min(50, Math.max(1, options.limit)) : 50;
+    const skip = (page - 1) * limit;
+
+    return await withTimedQuery("dietitians.getVerified", () =>
+      withDbRetry(() =>
+        prisma.dietitianProfile.findMany({
+          where,
+          skip,
+          take: limit,
+          select: {
+            id: true,
+            fullName: true,
+            bio: true,
+            qualifications: true,
+            experienceYears: true,
+            consultationFee: true,
+            rating: true,
+            reviewCount: true,
+            isVerified: true,
+            languages: true,
+            specializations: true,
+            availableFormats: true,
+            profileImageUrl: true,
+            availabilities: {
+              where: { isAvailable: true },
+              select: {
+                id: true,
+                dayOfWeek: true,
+                startTime: true,
+                endTime: true,
+              },
+            },
+          },
+          orderBy: [{ rating: "desc" }, { experienceYears: "desc" }],
+        })
+      )
+    );
+  },
+  ["nutriflexs-dietitians-v2"],
+  { revalidate: 300, tags: ["dietitians"] }
+);
+
 export async function getVerifiedDietitians(options?: DietitianFilterOptions) {
-  const cacheKey = `dietitians_${JSON.stringify(options || {})}`;
+  const optionsJson = JSON.stringify(options || {});
+  const cacheKey = `dietitians_${optionsJson}`;
   const cached = getCached<any[]>(cacheKey);
   if (cached) return cached;
 
-  const where: Prisma.DietitianProfileWhereInput = {
-    isVerified: true,
-    verificationStatus: DietitianVerificationStatus.APPROVED,
-  };
-
-  if (options?.search?.trim()) {
-    const q = options.search.trim().toLowerCase();
-    where.OR = [
-      { fullName: { contains: q, mode: "insensitive" } },
-      { bio: { contains: q, mode: "insensitive" } },
-      { qualifications: { contains: q, mode: "insensitive" } },
-    ];
-  }
-
-  if (options?.specialization && options.specialization !== "all") {
-    where.specializations = {
-      has: options.specialization,
-    };
-  }
-
-  if (options?.language && options.language !== "all") {
-    where.languages = {
-      has: options.language,
-    };
-  }
-
-  if (options?.maxFee) {
-    where.consultationFee = {
-      lte: options.maxFee,
-    };
-  }
-
-  if (options?.minExperience) {
-    where.experienceYears = {
-      gte: options.minExperience,
-    };
-  }
-
-  const results = await withDbRetry(() =>
-    prisma.dietitianProfile.findMany({
-      where,
-      include: {
-        availabilities: {
-          where: { isAvailable: true },
-        },
-        reviews: {
-          where: { isApproved: true },
-          take: 3,
-          orderBy: { createdAt: "desc" },
-        },
-      },
-      orderBy: [{ rating: "desc" }, { experienceYears: "desc" }],
-    })
-  );
+  const results = await fetchVerifiedDietitiansFromDb(optionsJson);
 
   setCached(cacheKey, results, 120, ["dietitians"]);
   return results;

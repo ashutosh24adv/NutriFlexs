@@ -13,6 +13,26 @@ export const prisma =
 if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = prisma;
 
 /**
+ * Measures database operation duration and logs slow queries (> 500ms)
+ * without exposing sensitive user data, tokens, or connection strings.
+ */
+export async function withTimedQuery<T>(
+  label: string,
+  operation: () => Promise<T>,
+  slowThresholdMs = 500
+): Promise<T> {
+  const start = Date.now();
+  try {
+    return await operation();
+  } finally {
+    const durationMs = Date.now() - start;
+    if (durationMs >= slowThresholdMs) {
+      console.warn(`[Prisma/Timing] Slow operation "${label}" took ${durationMs}ms`);
+    }
+  }
+}
+
+/**
  * Resilient helper for executing database operations with automatic retry
  * on transient Neon compute wake-up or connection timeouts.
  */

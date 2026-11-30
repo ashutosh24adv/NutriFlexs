@@ -1,4 +1,4 @@
-import { prisma, withDbRetry } from "@/lib/prisma";
+import { prisma, withDbRetry, withTimedQuery } from "@/lib/prisma";
 import { getCached, setCached } from "@/lib/cache";
 import {
   evaluateMealLoggingReward,
@@ -797,6 +797,7 @@ export async function createCustomFood(userId: string, input: CreateCustomFoodIn
  * Gets daily nutrition diary & goals for a given dateKey (YYYY-MM-DD).
  */
 export async function getDailyNutritionDiary(userId: string, dateKey: string): Promise<DailyNutritionSummary> {
+  return withTimedQuery("nutrition.getDailyNutritionDiary", async () => {
   const [logs, goalRecord, userRecord, waterEntries] = await Promise.all([
     prisma.foodLog.findMany({
       where: {
@@ -812,6 +813,19 @@ export async function getDailyNutritionDiary(userId: string, dateKey: string): P
     }),
     prisma.nutritionGoal.findUnique({
       where: { userId },
+      select: {
+        dailyCalorieGoal: true,
+        calorieTarget: true,
+        proteinGoal: true,
+        proteinTarget: true,
+        carbohydrateGoal: true,
+        carbsTarget: true,
+        fatGoal: true,
+        fatsTarget: true,
+        waterGoalMl: true,
+        sugarTarget: true,
+        addedSugarTarget: true,
+      },
     }),
     prisma.user.findUnique({
       where: { id: userId },
@@ -1011,6 +1025,7 @@ export async function getDailyNutritionDiary(userId: string, dateKey: string): P
     },
     meals,
   };
+  });
 }
 
 /**

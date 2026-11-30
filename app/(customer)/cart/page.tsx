@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { ShoppingBag, ArrowRight, Trash2, Plus, Minus, Zap, Flame, ChevronLeft, ShieldCheck } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { useCart } from "@/components/customer/cart-context";
+import { useCart, resolveSafeProductImage } from "@/components/customer/cart-context";
 import { formatPrice, formatMacro } from "@/lib/utils";
 
 export default function CartPage() {
@@ -95,9 +95,10 @@ export default function CartPage() {
                 >
                   <div className="relative w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-white border border-nutri-border-light">
                     <Image
-                      src={item.product.imageUrl}
+                      src={resolveSafeProductImage(item.product.imageUrl)}
                       alt={item.product.name}
                       fill
+                      sizes="56px"
                       className="object-cover"
                     />
                   </div>

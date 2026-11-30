@@ -1,5 +1,8 @@
 import React, { Suspense } from "react";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
 import { getCategories, getProducts } from "@/services/product.service";
+import { getPersonalizedFuelRecommendations } from "@/services/personalized-fuel.service";
 import { MenuClient } from "@/components/customer/menu-client";
 
 export const dynamic = "force-dynamic";
@@ -7,11 +10,20 @@ export const dynamic = "force-dynamic";
 export default async function MenuPage() {
   let initialProducts: any[] = [];
   let initialCategories: any[] = [];
+  let initialRecommendation: any = null;
 
   try {
-    const [rawProducts, categories] = await Promise.all([
+    const session = await getServerSession(authOptions);
+    const userId = (session?.user as { id?: string } | undefined)?.id ?? null;
+
+    const [rawProducts, categories, recData] = await Promise.all([
       getProducts(),
       getCategories(),
+      getPersonalizedFuelRecommendations({
+        userId,
+        timeZone: "Asia/Kolkata",
+        limit: 50,
+      }).catch(() => null),
     ]);
 
     initialProducts = rawProducts.map((p: any) => ({
@@ -21,6 +33,7 @@ export default async function MenuPage() {
         : [],
     }));
     initialCategories = categories;
+    initialRecommendation = recData;
   } catch (err) {
     // Graceful fallback: MenuClient will fetch via API and offer Retry if DB is waking up
     console.error("[MenuPage SSR] Failed to preload menu:", err);
@@ -42,6 +55,7 @@ export default async function MenuPage() {
       <MenuClient
         initialProducts={initialProducts}
         initialCategories={initialCategories}
+        initialRecommendation={initialRecommendation}
       />
     </Suspense>
   );

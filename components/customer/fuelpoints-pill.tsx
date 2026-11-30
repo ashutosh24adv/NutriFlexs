@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useSession } from "next-auth/react";
 import { Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -11,35 +12,104 @@ interface FuelPointsPillProps {
   onNavigate?: () => void;
 }
 
+const FP_CACHE_PREFIX = "nutriflexs_fp_balance_v2:";
+const FP_CACHE_TTL_MS = 60 * 1000;
+
+function clearAllFuelPointsCache() {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.removeItem("nutriflexs_fp_balance_v1");
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const k = sessionStorage.key(i);
+      if (k && k.startsWith(FP_CACHE_PREFIX)) {
+        sessionStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function FuelPointsPill({ variant = "header", onNavigate }: FuelPointsPillProps) {
   const pathname = usePathname();
+  const { data: session, status } = useSession();
+  const userId = (session?.user as { id?: string } | undefined)?.id || null;
+  const prevUserIdRef = useRef<string | null>(null);
+
   const [balance, setBalance] = useState<number | null>(null);
 
-  const fetchBalance = useCallback(async () => {
-    try {
-      const res = await fetch("/api/rewards", { cache: "no-store" });
-      if (!res.ok) return;
-      const json = await res.json();
-      if (json.success && typeof json.data?.account?.availableBalance === "number") {
-        setBalance(json.data.account.availableBalance);
+  const fetchBalance = useCallback(
+    async (force = false) => {
+      if (!userId) return;
+      const cacheKey = `${FP_CACHE_PREFIX}${userId}`;
+
+      if (!force && typeof window !== "undefined") {
+        try {
+          const raw = sessionStorage.getItem(cacheKey);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed?.expiresAt > Date.now() && typeof parsed.balance === "number") {
+              setBalance(parsed.balance);
+              return;
+            }
+          }
+        } catch {
+          // Ignore storage errors
+        }
       }
-    } catch {
-      // Non-blocking navbar indicator
-    }
-  }, []);
+
+      try {
+        const res = await fetch("/api/rewards?summary=balance", { cache: "no-store" });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (json.success && typeof json.data?.account?.availableBalance === "number") {
+          const nextBalance = json.data.account.availableBalance;
+          setBalance(nextBalance);
+          if (typeof window !== "undefined") {
+            try {
+              sessionStorage.setItem(
+                cacheKey,
+                JSON.stringify({ balance: nextBalance, expiresAt: Date.now() + FP_CACHE_TTL_MS })
+              );
+            } catch {
+              // Ignore storage quota errors
+            }
+          }
+        }
+      } catch {
+        // Non-blocking navbar indicator
+      }
+    },
+    [userId]
+  );
 
   useEffect(() => {
-    fetchBalance();
+    if (status === "loading") return;
+
+    if (!userId) {
+      clearAllFuelPointsCache();
+      setBalance(null);
+      prevUserIdRef.current = null;
+      return;
+    }
+
+    if (prevUserIdRef.current && prevUserIdRef.current !== userId) {
+      clearAllFuelPointsCache();
+      setBalance(null);
+    }
+    prevUserIdRef.current = userId;
+
+    fetchBalance(false);
 
     const handleRefresh = () => {
-      fetchBalance();
+      fetchBalance(true);
     };
 
     window.addEventListener("nutriflexs:rewards-updated", handleRefresh);
     return () => {
       window.removeEventListener("nutriflexs:rewards-updated", handleRefresh);
     };
-  }, [fetchBalance, pathname]);
+  }, [status, userId, fetchBalance]);
 
   const isActive = pathname === "/rewards" || pathname.startsWith("/rewards/");
   const displayValue = balance === null ? "..." : `${balance.toLocaleString("en-IN")} FP`;

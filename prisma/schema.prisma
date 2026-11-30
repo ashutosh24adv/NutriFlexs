@@ -197,6 +197,9 @@ model User {
   rewardAccount                 RewardAccount?
   rewardTransactions            RewardTransaction[]
   rewardRedemptions             RewardRedemption[]
+
+  // Persistent Customer Cart
+  cart                          Cart?
 }
 
 model Gym {
@@ -306,6 +309,7 @@ model Product {
   savedMealItems         SavedMealItem[]
   dietGoals              ProductDietGoal[]
   dietPlanMeals          DietPlanMeal[]
+  cartItems              CartItem[]
 
   @@index([categoryId, isAvailable])
   @@index([isPopular, isAvailable])
@@ -1385,6 +1389,35 @@ model RewardRedemption {
 
   @@index([userId, status])
   @@index([userId, createdAt])
+}
+
+model Cart {
+  id          String     @id @default(uuid())
+  userId      String     @unique
+  outletId    String?
+  couponCode  String?
+  trainerCode String?
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  user        User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items       CartItem[]
+}
+
+model CartItem {
+  id        String   @id @default(uuid())
+  cartId    String
+  productId String
+  quantity  Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, productId])
+  @@index([cartId])
+  @@index([productId])
 }
 
 

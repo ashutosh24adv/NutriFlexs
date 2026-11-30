@@ -107,15 +107,15 @@ export async function createOrder(params: CreateOrderParams) {
     }
   }
 
-  // 4. Server-side Trainer referral discount (10% off)
+  // 4. Server-side Trainer referral discount (10% off, self-referral blocked)
   if (trainerReferralCode) {
     const trainer = await prisma.trainer.findUnique({
       where: { referralCode: trainerReferralCode.toUpperCase().trim() },
     });
 
-    if (trainer) {
+    if (trainer && trainer.userId !== userId) {
       trainerId = trainer.id;
-      const referralDiscount = (subtotal * 10) / 100;
+      const referralDiscount = Math.round(((subtotal * 10) / 100) * 100) / 100;
       discount = Math.max(discount, referralDiscount);
     }
   }
@@ -173,6 +173,21 @@ export async function createOrder(params: CreateOrderParams) {
       where: { couponId, userId, status: "ACTIVE" },
       data: { status: "USED", usedAt: new Date(), orderId: order.id },
     });
+  }
+
+  // 6b. Clear customer's persistent DB cart upon order creation
+  const userCart = await prisma.cart.findUnique({
+    where: { userId },
+    select: { id: true },
+  });
+  if (userCart) {
+    await prisma.$transaction([
+      prisma.cartItem.deleteMany({ where: { cartId: userCart.id } }),
+      prisma.cart.update({
+        where: { id: userCart.id },
+        data: { couponCode: null, trainerCode: null },
+      }),
+    ]);
   }
 
   // 7. Create Razorpay Payment order

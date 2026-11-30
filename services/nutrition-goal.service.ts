@@ -60,40 +60,54 @@ export function getLocalDayBounds(timeZone = "Asia/Kolkata", specificDateStr?: s
 export async function getUserNutritionGoal(
   userId: string,
   timeZone = "Asia/Kolkata",
-  dateStr?: string
+  dateStr?: string,
+  preloaded?: {
+    user?: {
+      id: string;
+      weightKg: number | null;
+      customDailyProteinGoal: number | null;
+      proteinGoalGrams: number | null;
+    } | null;
+  }
 ): Promise<NutritionGoalData> {
   const { startOfDay, endOfDay, dateStr: targetDateKey } = getLocalDayBounds(timeZone, dateStr);
 
-  // 1. Ensure any completed NutriFlexs kiosk orders for this day are synced to FoodLog (idempotent)
-  const completedOrders = await prisma.order.findMany({
-    where: {
-      userId,
-      status: "COMPLETED",
-      createdAt: {
-        gte: startOfDay,
-        lte: endOfDay,
+  // Run completed orders check, diary fetch, and user profile lookup concurrently
+  const [completedOrders, initialDiary, fetchedUser] = await Promise.all([
+    prisma.order.findMany({
+      where: {
+        userId,
+        status: "COMPLETED",
+        createdAt: {
+          gte: startOfDay,
+          lte: endOfDay,
+        },
       },
-    },
-    select: { id: true },
-  });
+      select: { id: true },
+    }),
+    getDailyNutritionDiary(userId, targetDateKey),
+    preloaded?.user !== undefined
+      ? Promise.resolve(preloaded.user)
+      : prisma.user.findUnique({
+          where: { id: userId },
+          select: {
+            id: true,
+            weightKg: true,
+            customDailyProteinGoal: true,
+            proteinGoalGrams: true,
+          },
+        }),
+  ]);
 
-  for (const order of completedOrders) {
-    await syncCompletedOrderToNutritionDiary(order.id);
+  let diary = initialDiary;
+  if (completedOrders.length > 0) {
+    await Promise.all(
+      completedOrders.map((order) => syncCompletedOrderToNutritionDiary(order.id))
+    );
+    diary = await getDailyNutritionDiary(userId, targetDateKey);
   }
 
-  // 2. Fetch daily nutrition diary (the single server-side source of truth for all logged foods)
-  const diary = await getDailyNutritionDiary(userId, targetDateKey);
-
-  // 3. Fetch user record for weight and fallback goals
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      id: true,
-      weightKg: true,
-      customDailyProteinGoal: true,
-      proteinGoalGrams: true,
-    },
-  });
+  const user = fetchedUser;
 
   if (!user) {
     return {

@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useRef, Suspense } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { signIn, signOut, useSession } from "next-auth/react";
+import { signIn, signOut, useSession, getSession } from "next-auth/react";
 import { NutriFlexsLogo } from "@/components/ui/logo";
 import { Button } from "@/components/ui/button";
 import {
@@ -70,6 +70,7 @@ function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const redirectingRef = useRef(false);
 
   // Redirect kitchen portal requests to the dedicated Kitchen Login page
   useEffect(() => {
@@ -120,17 +121,18 @@ function LoginForm() {
       }
 
       // If no permission conflict, redirect safely by role
-      if (!urlError) {
+      if (!urlError && !redirectingRef.current) {
+        redirectingRef.current = true;
         if (currentRole === "TRAINER") {
-          router.push("/trainer");
+          router.replace("/trainer");
         } else if (currentRole === "KITCHEN") {
-          router.push("/kitchen");
+          router.replace("/kitchen");
         } else if (currentRole === "ADMIN" || currentRole === "SUPER_ADMIN") {
-          router.push(callbackUrl && callbackUrl !== "/home" ? callbackUrl : "/admin");
+          router.replace(callbackUrl && callbackUrl !== "/home" ? callbackUrl : "/admin");
         } else if (currentRole === "DIETITIAN") {
-          router.push("/dietitian");
+          router.replace("/dietitian");
         } else {
-          router.push(callbackUrl);
+          router.replace(callbackUrl);
         }
       }
     }
@@ -151,35 +153,34 @@ function LoginForm() {
       });
 
       if (res?.ok) {
-        // Successful login, refresh session and navigate strictly by role
-        router.refresh();
+        redirectingRef.current = true;
+        // Fetch and sync NextAuth client session once, then navigate immediately by role
         try {
-          const sessionRes = await fetch("/api/auth/session");
-          const sessionData = await sessionRes.json();
-          const loggedInRole = sessionData?.user?.role;
+          const freshSession = await getSession();
+          const loggedInRole = (freshSession?.user as any)?.role;
           if (loggedInRole === "TRAINER") {
-            router.push("/trainer");
+            router.replace("/trainer");
             return;
           }
           if (loggedInRole === "KITCHEN") {
-            router.push("/kitchen");
+            router.replace("/kitchen");
             return;
           }
           if (loggedInRole === "ADMIN" || loggedInRole === "SUPER_ADMIN") {
-            router.push(callbackUrl && callbackUrl !== "/login" && callbackUrl !== "/home" ? callbackUrl : "/admin");
+            router.replace(callbackUrl && callbackUrl !== "/login" && callbackUrl !== "/home" ? callbackUrl : "/admin");
             return;
           }
           if (loggedInRole === "DIETITIAN") {
-            router.push("/dietitian");
+            router.replace("/dietitian");
             return;
           }
         } catch {}
 
         // Customer / default fallback
         if (callbackUrl && callbackUrl !== "/login") {
-          router.push(callbackUrl);
+          router.replace(callbackUrl);
         } else {
-          router.push(isStaff ? "/admin" : "/home");
+          router.replace(isStaff ? "/admin" : "/home");
         }
       } else {
         setErrorMessage("Invalid email or password. Please verify your credentials and try again.");

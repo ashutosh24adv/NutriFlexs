@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useState, useEffect, useCallback, Suspense } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef, Suspense } from "react";
 import { useSearchParams, usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
 
@@ -79,6 +79,8 @@ export function GymProvider({ children }: { children: React.ReactNode }) {
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [activeModalId, setActiveModalId] = useState<string | null>(null);
+  const lastSyncedEmailRef = useRef<string | null | undefined>(undefined);
+  const sessionEmail = session?.user?.email ? session.user.email.toLowerCase().trim() : null;
 
   const clearLocationError = useCallback(() => {
     setLocationError(null);
@@ -281,13 +283,17 @@ export function GymProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (status !== "loading") {
+      if (lastSyncedEmailRef.current === sessionEmail) {
+        return;
+      }
+      lastSyncedEmailRef.current = sessionEmail;
       initGymState();
     }
 
     return () => {
       isMounted = false;
     };
-  }, [session, status]);
+  }, [sessionEmail, status]);
 
   // Select Gym & Outlet handler with server-side validation
   const selectGymAndOutlet = useCallback(

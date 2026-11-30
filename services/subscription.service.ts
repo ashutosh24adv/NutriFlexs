@@ -1,4 +1,6 @@
-import { prisma } from "@/lib/prisma";
+import { prisma, withDbRetry } from "@/lib/prisma";
+import { getCached, setCached, invalidateCacheByTag } from "@/lib/cache";
+import { unstable_cache } from "next/cache";
 import { activateTrainerReferralOnSubscription } from "./referral.service";
 import { SubscriptionPlanType, SubscriptionStatus, PaymentStatus } from "@prisma/client";
 import { createRazorpayOrder, verifyRazorpaySignature } from "@/lib/razorpay";
@@ -55,25 +57,64 @@ function parseBenefits(rawBenefits: string): string[] {
   return [];
 }
 
+export function invalidateSubscriptionPlansCache() {
+  invalidateCacheByTag("subscription-plans");
+}
+
+const fetchSubscriptionPlansFromDb = unstable_cache(
+  async () => {
+    return await withDbRetry(() =>
+      prisma.subscriptionPlan.findMany({
+        where: {
+          isActive: true,
+          planType: {
+            in: [
+              SubscriptionPlanType.FOOD_PASS,
+              SubscriptionPlanType.NUTRITION_PASS,
+              SubscriptionPlanType.ALL_ACCESS_PASS,
+            ],
+          },
+        },
+        select: {
+          id: true,
+          name: true,
+          slug: true,
+          planType: true,
+          description: true,
+          badgeText: true,
+          benefits: true,
+          price: true,
+          quarterlyPrice: true,
+          annualPrice: true,
+          validityDays: true,
+          foodDiscountPercent: true,
+          aiScanAllowance: true,
+          hasFoodBenefits: true,
+          hasNutritionBenefits: true,
+          hasAiScan: true,
+          hasAdvancedInsights: true,
+          displayOrder: true,
+          isActive: true,
+        },
+        orderBy: { displayOrder: "asc" },
+      })
+    );
+  },
+  ["nutriflexs-subscription-plans"],
+  { revalidate: 300, tags: ["subscription-plans"] }
+);
+
 /**
  * Returns the 3 official subscription passes formatted for display and purchase.
  */
 export async function getSubscriptionPlans(): Promise<FormattedSubscriptionPlan[]> {
-  const plans = await prisma.subscriptionPlan.findMany({
-    where: {
-      isActive: true,
-      planType: {
-        in: [
-          SubscriptionPlanType.FOOD_PASS,
-          SubscriptionPlanType.NUTRITION_PASS,
-          SubscriptionPlanType.ALL_ACCESS_PASS,
-        ],
-      },
-    },
-    orderBy: { displayOrder: "asc" },
-  });
+  const cacheKey = "public_subscription_plans_v1";
+  const cached = getCached<FormattedSubscriptionPlan[]>(cacheKey);
+  if (cached) return cached;
 
-  return plans.map((p) => {
+  const plans = await fetchSubscriptionPlansFromDb();
+
+  const formatted: FormattedSubscriptionPlan[] = plans.map((p) => {
     const monthlyPrice = p.price;
     const quarterlyPrice = p.quarterlyPrice || Math.round(monthlyPrice * 3 * 0.9); // default ~10% off
     const annualPrice = p.annualPrice || Math.round(monthlyPrice * 12 * 0.75); // default ~25% off
@@ -129,6 +170,9 @@ export async function getSubscriptionPlans(): Promise<FormattedSubscriptionPlan[
       },
     };
   });
+
+  setCached(cacheKey, formatted, 300, ["subscription-plans"]);
+  return formatted;
 }
 
 /**

@@ -1,11 +1,11 @@
 "use client";
 
-import React from "react";
+import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatPrice, formatMacro } from "@/lib/utils";
-import { Clock, Plus, Zap, Leaf } from "lucide-react";
+import { Clock, Plus, Zap, Leaf, Utensils } from "lucide-react";
 import { DietGoalBadge, RecommendedGoalBadge } from "./diet-goal-badge";
 
 interface FoodCardProps {
@@ -25,12 +25,41 @@ interface FoodCardProps {
     dietGoals?: string[];
   };
   isRecommended?: boolean;
+  recommendationReason?: string | null;
+  priority?: boolean;
   onAddToCart?: (product: any) => void;
   onOpenDetails?: (product: any) => void;
   onQuickView?: (product: any) => void;
 }
 
-export const FoodCard = React.memo(function FoodCard({ product, isRecommended, onAddToCart, onOpenDetails, onQuickView }: FoodCardProps) {
+function getSafeImageUrl(url?: string | null): string | null {
+  if (!url || typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/") || trimmed.startsWith("https://")) {
+    return trimmed;
+  }
+  return null;
+}
+
+export const FoodCard = React.memo(function FoodCard({
+  product,
+  isRecommended,
+  recommendationReason,
+  priority = false,
+  onAddToCart,
+  onOpenDetails,
+  onQuickView,
+}: FoodCardProps) {
+  const safeImageUrl = getSafeImageUrl(product.imageUrl);
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgLoaded(false);
+    setImgFailed(false);
+  }, [safeImageUrl]);
+
   const handleOpen = () => {
     if (onQuickView) onQuickView(product);
     else if (onOpenDetails) onOpenDetails(product);
@@ -43,16 +72,34 @@ export const FoodCard = React.memo(function FoodCard({ product, isRecommended, o
     >
       <div>
         {/* Product Image & Badges */}
-        <div className="relative w-full h-40 rounded-2xl overflow-hidden mb-3 bg-nutri-bg">
-          <Image
-            src={product.imageUrl}
-            alt={product.name}
-            fill
-            loading="lazy"
-            quality={75}
-            className="object-cover group-hover:scale-105 transition-transform duration-300"
-            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-          />
+        <div className="relative w-full h-40 rounded-2xl overflow-hidden mb-3 bg-[#F3F7EE]">
+          {safeImageUrl && !imgFailed ? (
+            <>
+              {!imgLoaded && (
+                <div className="absolute inset-0 bg-[#F3F7EE] animate-pulse" aria-hidden="true" />
+              )}
+              <Image
+                key={`${product.id}:${safeImageUrl}`}
+                src={safeImageUrl}
+                alt={product.name}
+                fill
+                priority={priority}
+                loading={priority ? "eager" : "lazy"}
+                quality={75}
+                onLoad={() => setImgLoaded(true)}
+                onError={() => setImgFailed(true)}
+                className={`object-cover group-hover:scale-105 transition-all duration-300 ${
+                  imgLoaded ? "opacity-100" : "opacity-0"
+                }`}
+                sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+              />
+            </>
+          ) : (
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#F3F7EE] text-[#6B7280] gap-1.5">
+              <Utensils className="w-6 h-6 text-[#2F7D16]/60" />
+              <span className="text-[10px] font-semibold">Image unavailable</span>
+            </div>
+          )}
 
           {/* Top Left Badges */}
           <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5 z-10">
@@ -100,12 +147,17 @@ export const FoodCard = React.memo(function FoodCard({ product, isRecommended, o
 
         {/* Diet Goal Badges & Recommendation */}
         {((product.dietGoals && product.dietGoals.length > 0) || isRecommended) && (
-          <div className="flex flex-wrap items-center gap-1.5 mb-3">
+          <div className="flex flex-wrap items-center gap-1.5 mb-2">
             {isRecommended && <RecommendedGoalBadge />}
             {product.dietGoals?.map((goal) => (
               <DietGoalBadge key={goal} goal={goal} size="xs" />
             ))}
           </div>
+        )}
+        {isRecommended && recommendationReason && (
+          <p className="text-[11px] font-medium text-nutri-green bg-nutri-green-light/70 border border-nutri-border/70 rounded-xl px-2.5 py-1.5 mb-3 leading-snug">
+            <span className="font-bold">Why recommended:</span> {recommendationReason}
+          </p>
         )}
       </div>
 

@@ -1,11 +1,16 @@
 import crypto from "crypto";
-import { prisma, withDbRetry } from "@/lib/prisma";
+import { unstable_cache, revalidateTag } from "next/cache";
+import { prisma, withDbRetry, withTimedQuery } from "@/lib/prisma";
 import {
   PaymentStatus,
   RewardActivityType,
   RewardRedemptionStatus,
   RewardTransactionType,
 } from "@prisma/client";
+
+const REWARDS_CONFIG_TAG = "rewards-config";
+let defaultsEnsured = false;
+let defaultsEnsuringPromise: Promise<void> | null = null;
 
 export function getTodayDateKeyIST(date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", {
@@ -18,96 +23,164 @@ export function getTodayDateKeyIST(date = new Date()): string {
 
 /**
  * Ensures initial FuelPoints rules and catalogue rewards exist idempotently.
+ * Runs at most once per server process (fast-path count check avoids repeated writes).
  */
 export async function ensureFuelPointsDefaults() {
-  const defaultRules: Array<{
-    activityType: RewardActivityType;
-    label: string;
-    description: string;
-    points: number;
-    dailyLimit: number | null;
-    configuration: any;
-  }> = [
-    {
-      activityType: RewardActivityType.DAILY_CHECK_IN,
-      label: "Daily Check-in",
-      description: "Check in daily to stay consistent with your nutrition journey.",
-      points: 5,
-      dailyLimit: 1,
-      configuration: null,
-    },
-    {
-      activityType: RewardActivityType.MEAL_LOGGING,
-      label: "Log Daily Meals",
-      description: "Log at least one verified meal in your daily food diary.",
-      points: 10,
-      dailyLimit: 1,
-      configuration: null,
-    },
-    {
-      activityType: RewardActivityType.WATER_GOAL,
-      label: "Complete Water Goal",
-      description: "Reach your configured daily hydration goal.",
-      points: 10,
-      dailyLimit: 1,
-      configuration: null,
-    },
-    {
-      activityType: RewardActivityType.FOOD_PURCHASE,
-      label: "Purchase NutriFlexs Food",
-      description: "Earn 1 FuelPoint for every ₹10 spent on eligible paid orders.",
-      points: 1,
-      dailyLimit: null,
-      configuration: { rupeesPerPoint: 10 },
-    },
-  ];
+  if (defaultsEnsured) return;
+  if (defaultsEnsuringPromise) return defaultsEnsuringPromise;
 
-  for (const rule of defaultRules) {
-    await withDbRetry(() =>
-      prisma.rewardRule.upsert({
-        where: { activityType: rule.activityType },
-        create: {
-          activityType: rule.activityType,
-          label: rule.label,
-          description: rule.description,
-          points: rule.points,
-          enabled: true,
-          dailyLimit: rule.dailyLimit,
-          configuration: rule.configuration,
-        },
-        update: {},
-      })
-    );
-  }
+  defaultsEnsuringPromise = (async () => {
+    try {
+      const [ruleCount, catalogueCount] = await Promise.all([
+        withDbRetry(() => prisma.rewardRule.count()),
+        withDbRetry(() => prisma.rewardCatalogue.count()),
+      ]);
 
-  const catalogueCount = await withDbRetry(() => prisma.rewardCatalogue.count());
-  if (catalogueCount === 0) {
-    await withDbRetry(() =>
-      prisma.rewardCatalogue.createMany({
-        data: [
+      if (ruleCount < 4) {
+        const defaultRules: Array<{
+          activityType: RewardActivityType;
+          label: string;
+          description: string;
+          points: number;
+          dailyLimit: number | null;
+          configuration: any;
+        }> = [
           {
-            name: "₹20 OFF",
-            description: "Instant ₹20 discount on eligible NutriFlexs meal orders.",
-            pointsRequired: 300,
-            discountAmount: 20,
-            minimumOrderValue: 100,
-            enabled: true,
-            expiryDays: 30,
+            activityType: RewardActivityType.DAILY_CHECK_IN,
+            label: "Daily Check-in",
+            description: "Check in daily to stay consistent with your nutrition journey.",
+            points: 5,
+            dailyLimit: 1,
+            configuration: null,
           },
           {
-            name: "₹50 OFF",
-            description: "Instant ₹50 discount on eligible NutriFlexs meal orders.",
-            pointsRequired: 600,
-            discountAmount: 50,
-            minimumOrderValue: 250,
-            enabled: true,
-            expiryDays: 30,
+            activityType: RewardActivityType.MEAL_LOGGING,
+            label: "Log Daily Meals",
+            description: "Log at least one verified meal in your daily food diary.",
+            points: 10,
+            dailyLimit: 1,
+            configuration: null,
           },
-        ],
-      })
-    );
-  }
+          {
+            activityType: RewardActivityType.WATER_GOAL,
+            label: "Complete Water Goal",
+            description: "Reach your configured daily hydration goal.",
+            points: 10,
+            dailyLimit: 1,
+            configuration: null,
+          },
+          {
+            activityType: RewardActivityType.FOOD_PURCHASE,
+            label: "Purchase NutriFlexs Food",
+            description: "Earn 1 FuelPoint for every ₹10 spent on eligible paid orders.",
+            points: 1,
+            dailyLimit: null,
+            configuration: { rupeesPerPoint: 10 },
+          },
+        ];
+
+        await Promise.all(
+          defaultRules.map((rule) =>
+            withDbRetry(() =>
+              prisma.rewardRule.upsert({
+                where: { activityType: rule.activityType },
+                create: {
+                  activityType: rule.activityType,
+                  label: rule.label,
+                  description: rule.description,
+                  points: rule.points,
+                  enabled: true,
+                  dailyLimit: rule.dailyLimit,
+                  configuration: rule.configuration,
+                },
+                update: {},
+              })
+            )
+          )
+        );
+      }
+
+      if (catalogueCount === 0) {
+        await withDbRetry(() =>
+          prisma.rewardCatalogue.createMany({
+            data: [
+              {
+                name: "₹20 OFF",
+                description: "Instant ₹20 discount on eligible NutriFlexs meal orders.",
+                pointsRequired: 300,
+                discountAmount: 20,
+                minimumOrderValue: 100,
+                enabled: true,
+                expiryDays: 30,
+              },
+              {
+                name: "₹50 OFF",
+                description: "Instant ₹50 discount on eligible NutriFlexs meal orders.",
+                pointsRequired: 600,
+                discountAmount: 50,
+                minimumOrderValue: 250,
+                enabled: true,
+                expiryDays: 30,
+              },
+            ],
+          })
+        );
+      }
+
+      defaultsEnsured = true;
+    } finally {
+      defaultsEnsuringPromise = null;
+    }
+  })();
+
+  return defaultsEnsuringPromise;
 }
+
+const getCachedRewardRules = unstable_cache(
+  async () => {
+    await ensureFuelPointsDefaults();
+    return withDbRetry(() =>
+      prisma.rewardRule.findMany({
+        orderBy: { activityType: "asc" },
+        select: {
+          id: true,
+          activityType: true,
+          label: true,
+          description: true,
+          points: true,
+          enabled: true,
+          configuration: true,
+        },
+      })
+    );
+  },
+  ["rewards-rules-v1"],
+  { revalidate: 300, tags: [REWARDS_CONFIG_TAG] }
+);
+
+const getCachedRewardCatalogue = unstable_cache(
+  async () => {
+    await ensureFuelPointsDefaults();
+    return withDbRetry(() =>
+      prisma.rewardCatalogue.findMany({
+        where: { enabled: true },
+        orderBy: { pointsRequired: "asc" },
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          pointsRequired: true,
+          discountAmount: true,
+          minimumOrderValue: true,
+          expiryDays: true,
+          enabled: true,
+        },
+      })
+    );
+  },
+  ["rewards-catalogue-v1"],
+  { revalidate: 300, tags: [REWARDS_CONFIG_TAG] }
+);
 
 /**
  * Ensures a RewardAccount exists for the given user and returns it.
@@ -573,153 +646,259 @@ export async function redeemReward(userId: string, rewardId: string) {
 }
 
 /**
+ * Read-only balance lookup for GET routes and navbar pill (no DB write on read).
+ */
+export async function getRewardAccountReadOnly(userId: string) {
+  const account = await withDbRetry(() =>
+    prisma.rewardAccount.findUnique({
+      where: { userId },
+      select: {
+        availableBalance: true,
+        lifetimeEarned: true,
+        lifetimeRedeemed: true,
+      },
+    })
+  );
+  return (
+    account ?? {
+      availableBalance: 0,
+      lifetimeEarned: 0,
+      lifetimeRedeemed: 0,
+    }
+  );
+}
+
+/**
+ * Lightweight single-query FuelPoints balance lookup for the navbar pill.
+ */
+export async function getCustomerFuelPointsBalance(userId: string) {
+  return withTimedQuery("rewards.getBalance", () => getRewardAccountReadOnly(userId));
+}
+
+/**
+ * Paginated transaction history lookup for older FuelPoints activity.
+ */
+export async function getCustomerRewardTransactionsPage(
+  userId: string,
+  cursor?: string,
+  limit = 15
+) {
+  const safeLimit = Math.min(30, Math.max(1, Math.floor(limit)));
+  const rows = await withTimedQuery("rewards.getTransactionsPage", () =>
+    withDbRetry(() =>
+      prisma.rewardTransaction.findMany({
+        where: { userId },
+        select: {
+          id: true,
+          type: true,
+          source: true,
+          sourceReference: true,
+          points: true,
+          description: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: "desc" },
+        take: safeLimit + 1,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      })
+    )
+  );
+
+  const hasMore = rows.length > safeLimit;
+  const items = rows.slice(0, safeLimit).map((t) => ({
+    ...t,
+    createdAt: t.createdAt.toISOString(),
+  }));
+  const nextCursor = hasMore && items.length > 0 ? items[items.length - 1].id : null;
+
+  return { transactions: items, hasMore, nextCursor };
+}
+
+/**
  * Fetches full customer Rewards Dashboard data from Neon PostgreSQL.
  */
-export async function getCustomerRewardsDashboard(userId: string) {
-  await ensureFuelPointsDefaults();
+export async function getCustomerRewardsDashboard(userId: string, historyLimit = 8) {
+  return withTimedQuery("rewards.getCustomerRewardsDashboard", async () => {
+    const todayKey = getTodayDateKeyIST();
+    const last7Days: string[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(Date.now() - i * 24 * 60 * 60 * 1000);
+      last7Days.push(getTodayDateKeyIST(d));
+    }
 
-  const todayKey = getTodayDateKeyIST();
-  const last7Days: string[] = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 24 * 60 * 60 * 1000);
-    last7Days.push(getTodayDateKeyIST(d));
-  }
+    const safeHistoryLimit = Math.min(30, Math.max(1, Math.floor(historyLimit)));
 
-  const [
-    account,
-    rules,
-    catalogue,
-    transactions,
-    redemptions,
-    checkInTxns,
-    todayFoodCount,
-    todayWaterEntries,
-    nutritionGoal,
-  ] = await Promise.all([
-    getOrCreateRewardAccount(userId),
-    withDbRetry(() => prisma.rewardRule.findMany({ orderBy: { activityType: "asc" } })),
-    withDbRetry(() =>
-      prisma.rewardCatalogue.findMany({
-        where: { enabled: true },
-        orderBy: { pointsRequired: "asc" },
-      })
-    ),
-    withDbRetry(() =>
-      prisma.rewardTransaction.findMany({
-        where: { userId },
-        orderBy: { createdAt: "desc" },
-        take: 30,
-      })
-    ),
-    withDbRetry(() =>
-      prisma.rewardRedemption.findMany({
-        where: { userId },
-        include: { reward: { select: { name: true, minimumOrderValue: true } } },
-        orderBy: { createdAt: "desc" },
-        take: 20,
-      })
-    ),
-    withDbRetry(() =>
-      prisma.rewardTransaction.findMany({
-        where: {
-          userId,
-          source: "DAILY_CHECK_IN",
-          sourceReference: { in: last7Days },
-        },
-        select: { sourceReference: true },
-      })
-    ),
-    withDbRetry(() =>
-      prisma.foodLog.count({
-        where: { userId, dateKey: todayKey },
-      })
-    ),
-    withDbRetry(() =>
-      prisma.waterEntry.findMany({
-        where: { userId, dateKey: todayKey },
-        select: { amountMl: true },
-      })
-    ),
-    withDbRetry(() =>
-      prisma.nutritionGoal.findUnique({
-        where: { userId },
-        select: { waterGoalMl: true },
-      })
-    ),
-  ]);
-
-  const checkedInSet = new Set(checkInTxns.map((t) => t.sourceReference));
-  const sevenDayCheckIns = last7Days.map((dk) => ({
-    dateKey: dk,
-    label: new Date(`${dk}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" }),
-    checkedIn: checkedInSet.has(dk),
-    isToday: dk === todayKey,
-  }));
-
-  const mealLoggedAwarded = transactions.some(
-    (t) => t.source === "MEAL_LOGGING" && t.sourceReference === todayKey
-  );
-  const waterAwarded = transactions.some(
-    (t) =>
-      t.source === "WATER_GOAL" &&
-      t.sourceReference === todayKey &&
-      t.type === RewardTransactionType.EARNED
-  );
-  const waterReversed = transactions.some(
-    (t) =>
-      t.source === "WATER_GOAL" &&
-      t.sourceReference === todayKey &&
-      t.type === RewardTransactionType.REVERSED
-  );
-
-  const totalWaterMl = todayWaterEntries.reduce((sum, e) => sum + e.amountMl, 0);
-  const waterGoalMl = nutritionGoal?.waterGoalMl || 3000;
-
-  // Next reward progress
-  const nextReward =
-    catalogue.find((r) => r.pointsRequired > account.availableBalance) ||
-    catalogue[catalogue.length - 1] ||
-    null;
-  const pointsToNextReward = nextReward
-    ? Math.max(0, nextReward.pointsRequired - account.availableBalance)
-    : 0;
-
-  return {
-    account: {
-      availableBalance: account.availableBalance,
-      lifetimeEarned: account.lifetimeEarned,
-      lifetimeRedeemed: account.lifetimeRedeemed,
-    },
-    nextReward: nextReward
-      ? {
-          id: nextReward.id,
-          name: nextReward.name,
-          pointsRequired: nextReward.pointsRequired,
-          pointsNeeded: pointsToNextReward,
-          progressPercent: Math.min(
-            100,
-            Math.round((account.availableBalance / Math.max(1, nextReward.pointsRequired)) * 100)
-          ),
-        }
-      : null,
-    dailyCheckIn: {
-      checkedInToday: checkedInSet.has(todayKey),
-      sevenDayHistory: sevenDayCheckIns,
-    },
-    activities: {
-      dailyCheckInCompleted: checkedInSet.has(todayKey),
-      mealLoggingCompleted: mealLoggedAwarded || todayFoodCount > 0,
-      waterGoalCompleted:
-        (waterAwarded && !waterReversed) || totalWaterMl >= waterGoalMl,
+    const [
+      account,
+      rules,
+      catalogue,
+      rawTransactions,
+      rawRedemptions,
+      checkInTxns,
       todayFoodCount,
-      totalWaterMl,
-      waterGoalMl,
-    },
-    rules,
-    catalogue,
-    redemptions,
-    transactions,
-  };
+      todayWaterEntries,
+      nutritionGoal,
+    ] = await Promise.all([
+      getRewardAccountReadOnly(userId),
+      getCachedRewardRules(),
+      getCachedRewardCatalogue(),
+      withDbRetry(() =>
+        prisma.rewardTransaction.findMany({
+          where: { userId },
+          select: {
+            id: true,
+            type: true,
+            source: true,
+            sourceReference: true,
+            points: true,
+            description: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: "desc" },
+          take: safeHistoryLimit + 1,
+        })
+      ),
+      withDbRetry(() =>
+        prisma.rewardRedemption.findMany({
+          where: { userId },
+          select: {
+            id: true,
+            couponCode: true,
+            pointsSpent: true,
+            discountAmount: true,
+            status: true,
+            expiresAt: true,
+            createdAt: true,
+            reward: { select: { name: true, minimumOrderValue: true } },
+          },
+          orderBy: { createdAt: "desc" },
+          take: 10,
+        })
+      ),
+      withDbRetry(() =>
+        prisma.rewardTransaction.findMany({
+          where: {
+            userId,
+            source: "DAILY_CHECK_IN",
+            sourceReference: { in: last7Days },
+          },
+          select: { sourceReference: true },
+        })
+      ),
+      withDbRetry(() =>
+        prisma.foodLog.count({
+          where: { userId, dateKey: todayKey },
+        })
+      ),
+      withDbRetry(() =>
+        prisma.waterEntry.findMany({
+          where: { userId, dateKey: todayKey },
+          select: { amountMl: true },
+        })
+      ),
+      withDbRetry(() =>
+        prisma.nutritionGoal.findUnique({
+          where: { userId },
+          select: { waterGoalMl: true },
+        })
+      ),
+    ]);
+
+    const hasMoreTransactions = rawTransactions.length > safeHistoryLimit;
+    const transactions = rawTransactions.slice(0, safeHistoryLimit).map((t) => ({
+      ...t,
+      createdAt: t.createdAt.toISOString(),
+    }));
+    const redemptions = rawRedemptions.map((r) => ({
+      ...r,
+      expiresAt: r.expiresAt.toISOString(),
+      createdAt: r.createdAt.toISOString(),
+    }));
+
+    const checkedInSet = new Set(checkInTxns.map((t) => t.sourceReference));
+    const sevenDayCheckIns = last7Days.map((dk) => ({
+      dateKey: dk,
+      label: new Date(`${dk}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" }),
+      checkedIn: checkedInSet.has(dk),
+      isToday: dk === todayKey,
+    }));
+
+    const mealLoggedAwarded = transactions.some(
+      (t) => t.source === "MEAL_LOGGING" && t.sourceReference === todayKey
+    );
+    const waterAwarded = transactions.some(
+      (t) =>
+        t.source === "WATER_GOAL" &&
+        t.sourceReference === todayKey &&
+        t.type === RewardTransactionType.EARNED
+    );
+    const waterReversed = transactions.some(
+      (t) =>
+        t.source === "WATER_GOAL" &&
+        t.sourceReference === todayKey &&
+        t.type === RewardTransactionType.REVERSED
+    );
+
+    const totalWaterMl = todayWaterEntries.reduce((sum, e) => sum + e.amountMl, 0);
+    const waterGoalMl = nutritionGoal?.waterGoalMl || 3000;
+
+    // Next reward progress
+    const nextReward =
+      catalogue.find((r) => r.pointsRequired > account.availableBalance) ||
+      catalogue[catalogue.length - 1] ||
+      null;
+    const pointsToNextReward = nextReward
+      ? Math.max(0, nextReward.pointsRequired - account.availableBalance)
+      : 0;
+
+    const normalizedRules = rules.map((r: any) => ({
+      id: r.id,
+      activityType: r.activityType,
+      label: r.label,
+      description: r.description,
+      points: r.points,
+      rupeesPerPoint: (r.configuration as any)?.rupeesPerPoint ?? null,
+      enabled: r.enabled,
+    }));
+
+    return {
+      account: {
+        availableBalance: account.availableBalance,
+        lifetimeEarned: account.lifetimeEarned,
+        lifetimeRedeemed: account.lifetimeRedeemed,
+      },
+      nextReward: nextReward
+        ? {
+            id: nextReward.id,
+            name: nextReward.name,
+            pointsRequired: nextReward.pointsRequired,
+            pointsNeeded: pointsToNextReward,
+            progressPercent: Math.min(
+              100,
+              Math.round((account.availableBalance / Math.max(1, nextReward.pointsRequired)) * 100)
+            ),
+          }
+        : null,
+      dailyCheckIn: {
+        checkedInToday: checkedInSet.has(todayKey),
+        sevenDayHistory: sevenDayCheckIns,
+      },
+      activities: {
+        dailyCheckInCompleted: checkedInSet.has(todayKey),
+        mealLoggingCompleted: mealLoggedAwarded || todayFoodCount > 0,
+        waterGoalCompleted:
+          (waterAwarded && !waterReversed) || totalWaterMl >= waterGoalMl,
+        todayFoodCount,
+        totalWaterMl,
+        waterGoalMl,
+      },
+      rules: normalizedRules,
+      catalogue,
+      redemptions,
+      transactions,
+      hasMoreTransactions,
+    };
+  });
 }
 
 /**
@@ -776,7 +955,7 @@ export async function adminUpdateRewardRule(params: {
       ? { ...((existing.configuration as object) || {}), rupeesPerPoint: params.rupeesPerPoint }
       : existing.configuration;
 
-  return await withDbRetry(() =>
+  const updated = await withDbRetry(() =>
     prisma.rewardRule.update({
       where: { activityType: params.activityType },
       data: {
@@ -786,6 +965,8 @@ export async function adminUpdateRewardRule(params: {
       },
     })
   );
+  revalidateTag(REWARDS_CONFIG_TAG);
+  return updated;
 }
 
 export async function adminUpsertCatalogueReward(params: {
@@ -799,7 +980,7 @@ export async function adminUpsertCatalogueReward(params: {
   expiryDays: number;
 }) {
   if (params.id) {
-    return await withDbRetry(() =>
+    const updated = await withDbRetry(() =>
       prisma.rewardCatalogue.update({
         where: { id: params.id },
         data: {
@@ -813,8 +994,10 @@ export async function adminUpsertCatalogueReward(params: {
         },
       })
     );
+    revalidateTag(REWARDS_CONFIG_TAG);
+    return updated;
   }
-  return await withDbRetry(() =>
+  const created = await withDbRetry(() =>
     prisma.rewardCatalogue.create({
       data: {
         name: params.name,
@@ -827,6 +1010,8 @@ export async function adminUpsertCatalogueReward(params: {
       },
     })
   );
+  revalidateTag(REWARDS_CONFIG_TAG);
+  return created;
 }
 
 export async function adminManualAdjustPoints(params: {

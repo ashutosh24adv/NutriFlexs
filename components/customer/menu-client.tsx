@@ -49,9 +49,22 @@ function DietaryAlertBanner() {
 interface MenuClientProps {
   initialProducts: any[];
   initialCategories: any[];
+  initialRecommendation?: {
+    context?: any;
+    recommendations?: Array<{
+      product?: { id?: string };
+      score?: number;
+      primaryReason?: string;
+      isPersonalized?: boolean;
+    }>;
+  } | null;
 }
 
-export function MenuClient({ initialProducts, initialCategories }: MenuClientProps) {
+export function MenuClient({
+  initialProducts,
+  initialCategories,
+  initialRecommendation = null,
+}: MenuClientProps) {
   const { addToCart } = useCart();
   const { isVegetarian, toggleVegetarian, primaryNutritionGoal: userGoal } = useDietary();
   const { selectedGym, selectedOutlet } = useGym();
@@ -77,8 +90,31 @@ export function MenuClient({ initialProducts, initialCategories }: MenuClientPro
   const [loadingProducts, setLoadingProducts] = useState(initialProducts.length === 0);
   const [loadingCategories, setLoadingCategories] = useState(initialCategories.length === 0);
   const [error, setError] = useState<string | null>(null);
+  const [recommendationMap, setRecommendationMap] = useState<
+    Map<string, { score: number; reason: string; isPersonalized: boolean }>
+  >(() => {
+    const nextMap = new Map<string, { score: number; reason: string; isPersonalized: boolean }>();
+    if (Array.isArray(initialRecommendation?.recommendations)) {
+      for (const rec of initialRecommendation.recommendations) {
+        if (rec?.product?.id) {
+          nextMap.set(rec.product.id, {
+            score: Number(rec.score || 0),
+            reason: rec.primaryReason || "",
+            isPersonalized: Boolean(rec.isPersonalized),
+          });
+        }
+      }
+    }
+    return nextMap;
+  });
+  const [needsProfileCompletion, setNeedsProfileCompletion] = useState(
+    Boolean(initialRecommendation?.context?.needsProfileCompletion)
+  );
+  const hasHydratedRecsRef = useRef(Boolean(initialRecommendation));
+  const lastVegModeRef = useRef(isVegetarian);
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const recAbortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (initialCategoryParam) {
@@ -160,6 +196,62 @@ export function MenuClient({ initialProducts, initialCategories }: MenuClientPro
     return () => controller.abort();
   }, [initialCategories.length, initialProducts.length, fetchCategories, fetchProducts]);
 
+  const fetchPersonalizedRecommendations = useCallback(async () => {
+    recAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    recAbortControllerRef.current = controller;
+
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
+      const res = await fetch(
+        `/api/recommendations?limit=50&vegMode=${isVegetarian}&timeZone=${encodeURIComponent(tz)}`,
+        { signal: controller.signal, cache: "no-store" }
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      if (controller.signal.aborted || !data?.success) return;
+
+      const nextMap = new Map<string, { score: number; reason: string; isPersonalized: boolean }>();
+      if (Array.isArray(data.recommendations)) {
+        for (const rec of data.recommendations) {
+          if (rec?.product?.id) {
+            nextMap.set(rec.product.id, {
+              score: Number(rec.score || 0),
+              reason: rec.primaryReason || "",
+              isPersonalized: Boolean(rec.isPersonalized),
+            });
+          }
+        }
+      }
+      setRecommendationMap(nextMap);
+      setNeedsProfileCompletion(Boolean(data.context?.needsProfileCompletion));
+    } catch (e: any) {
+      if (e?.name !== "AbortError") {
+        // Non-blocking: menu still renders normally if recommendations fail
+      }
+    }
+  }, [isVegetarian]);
+
+  useEffect(() => {
+    const vegChanged = lastVegModeRef.current !== isVegetarian;
+    lastVegModeRef.current = isVegetarian;
+
+    if (hasHydratedRecsRef.current && !vegChanged) {
+      hasHydratedRecsRef.current = false;
+    } else {
+      fetchPersonalizedRecommendations();
+    }
+
+    const handleSync = () => {
+      fetchPersonalizedRecommendations();
+    };
+    window.addEventListener("nutriflexs:nutrition-updated", handleSync);
+    return () => {
+      recAbortControllerRef.current?.abort();
+      window.removeEventListener("nutriflexs:nutrition-updated", handleSync);
+    };
+  }, [fetchPersonalizedRecommendations, isVegetarian]);
+
   const normalizedUserGoal = userGoal ? normalizeDietGoal(userGoal) : null;
 
   const goalCounts = React.useMemo(() => {
@@ -178,7 +270,7 @@ export function MenuClient({ initialProducts, initialCategories }: MenuClientPro
   }, [products, isVegetarian]);
 
   const filteredProducts = React.useMemo(() => {
-    return products.filter((p) => {
+    const filtered = products.filter((p) => {
       if (activeCategory !== "all") {
         const prodCatSlug = (p.categorySlug || p.category?.slug || "").toLowerCase();
         if (prodCatSlug !== activeCategory) {
@@ -204,7 +296,20 @@ export function MenuClient({ initialProducts, initialCategories }: MenuClientPro
       }
       return true;
     });
-  }, [products, activeCategory, selectedDietGoal, isVegetarian, filterHighProtein, debouncedSearchQuery]);
+
+    if (recommendationMap.size === 0) {
+      return filtered;
+    }
+
+    return [...filtered].sort((a, b) => {
+      const recA = recommendationMap.get(a.id);
+      const recB = recommendationMap.get(b.id);
+      const scoreA = recA?.isPersonalized ? recA.score : -1;
+      const scoreB = recB?.isPersonalized ? recB.score : -1;
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return 0;
+    });
+  }, [products, activeCategory, selectedDietGoal, isVegetarian, filterHighProtein, debouncedSearchQuery, recommendationMap]);
 
   return (
     <div className="space-y-6 max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-16">
@@ -255,6 +360,21 @@ export function MenuClient({ initialProducts, initialCategories }: MenuClientPro
           Change Gym / Kiosk →
         </Link>
       </div>
+
+      {needsProfileCompletion && (
+        <div className="bg-nutri-green-light/60 border border-nutri-border rounded-2xl px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-nutri-charcoal font-medium">
+            <Sparkles className="w-4 h-4 text-nutri-green shrink-0" />
+            <span>Complete your nutrition profile to unlock personalized meal rankings and calorie/protein fit reasons.</span>
+          </div>
+          <Link
+            href="/nutrition/onboarding"
+            className="text-nutri-green font-bold hover:underline shrink-0 text-xs"
+          >
+            Complete Profile →
+          </Link>
+        </div>
+      )}
 
       {/* Category Tabs & Quick Filter Pills */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -442,15 +562,24 @@ export function MenuClient({ initialProducts, initialCategories }: MenuClientPro
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-6">
-          {filteredProducts.map((product) => {
-            const isRecommended = Boolean(
-              normalizedUserGoal && product.dietGoals?.includes(normalizedUserGoal)
+          {filteredProducts.map((product, index) => {
+            const recInfo = recommendationMap.get(product.id);
+            const isPersonalizedTopPick = Boolean(
+              recInfo?.isPersonalized && (index < 4 || recInfo.score >= 70)
             );
+            const isGoalMatchFallback = Boolean(
+              !recInfo?.isPersonalized &&
+                normalizedUserGoal &&
+                product.dietGoals?.includes(normalizedUserGoal)
+            );
+            const isRecommended = isPersonalizedTopPick || isGoalMatchFallback;
             return (
               <FoodCard
                 key={product.id}
                 product={product}
+                priority={index < 4}
                 isRecommended={isRecommended}
+                recommendationReason={isPersonalizedTopPick ? recInfo?.reason : null}
                 onAddToCart={(prod) => addToCart(prod, 1)}
                 onQuickView={(prod) => setSelectedProduct(prod)}
               />

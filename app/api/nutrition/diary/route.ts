@@ -26,10 +26,17 @@ export async function GET(req: NextRequest) {
 
     const diary = await getDailyNutritionDiary(userId, dateKey);
 
-    return NextResponse.json({
-      success: true,
-      diary,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        diary,
+      },
+      {
+        headers: {
+          "Cache-Control": "private, no-store, max-age=0",
+        },
+      }
+    );
   } catch (error: any) {
     console.error("Error fetching daily nutrition diary:", error);
     return NextResponse.json(

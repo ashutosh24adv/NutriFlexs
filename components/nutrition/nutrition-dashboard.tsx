@@ -128,17 +128,31 @@ function formatHumanDate(dateKey: string): { label: string; sublabel: string; is
 
 export interface NutritionDashboardProps {
   onRetakeOnboarding?: () => void;
+  initialDiary?: DailyNutritionSummary | null;
+  initialActiveDietPlan?: any | null;
 }
 
-export function NutritionDashboard({ onRetakeOnboarding }: NutritionDashboardProps = {}) {
+export function NutritionDashboard({
+  onRetakeOnboarding,
+  initialDiary = null,
+  initialActiveDietPlan,
+}: NutritionDashboardProps = {}) {
   const { data: session, status } = useSession();
   const router = useRouter();
-  const isAuthenticated = status === "authenticated";
+  const isAuthenticated =
+    status === "authenticated" || (status === "loading" && Boolean(initialDiary));
 
-  const [currentDateKey, setCurrentDateKey] = useState<string>(getLocalTodayDateKey());
-  const [diary, setDiary] = useState<DailyNutritionSummary | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [currentDateKey, setCurrentDateKey] = useState<string>(
+    () => initialDiary?.dateKey || getLocalTodayDateKey()
+  );
+  const [diary, setDiary] = useState<DailyNutritionSummary | null>(initialDiary);
+  const [loading, setLoading] = useState(!initialDiary);
   const lastFocusSyncRef = useRef<number>(0);
+  const diaryAbortRef = useRef<AbortController | null>(null);
+  const dateDiaryCacheRef = useRef<Map<string, DailyNutritionSummary>>(
+    initialDiary ? new Map([[initialDiary.dateKey, initialDiary]]) : new Map()
+  );
+  const hasHydratedInitialDiaryRef = useRef<boolean>(Boolean(initialDiary));
   const [error, setError] = useState<string | null>(null);
 
   // Guest migration state
@@ -157,25 +171,28 @@ export function NutritionDashboard({ onRetakeOnboarding }: NutritionDashboardPro
   const [goalsModalOpen, setGoalsModalOpen] = useState(false);
 
   // Active dietitian plan
-  const [activeDietPlan, setActiveDietPlan] = useState<any | null>(null);
+  const [activeDietPlan, setActiveDietPlan] = useState<any | null>(initialActiveDietPlan ?? null);
 
   // Check for guest data and active dietitian plan when user is authenticated
   useEffect(() => {
     if (isAuthenticated) {
       setHasGuestData(hasGuestDataToMigrate());
-      fetch("/api/diet-plans")
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.success && data.activePlan) {
-            setActiveDietPlan(data.activePlan);
-          }
-        })
-        .catch(() => {});
+      if (initialActiveDietPlan === undefined) {
+        fetch("/api/diet-plans")
+          .then((res) => res.json())
+          .then((data) => {
+            if (data.success && data.activePlan) {
+              setActiveDietPlan(data.activePlan);
+            }
+          })
+          .catch(() => {});
+      }
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, initialActiveDietPlan]);
 
-  // Initial mount: load guest diary immediately so guests see their meals instantly
+  // Initial mount for guests only: load localStorage diary immediately
   useEffect(() => {
+    if (initialDiary || isAuthenticated) return;
     if (typeof window !== "undefined") {
       try {
         const initialSummary = getGuestDailyNutritionSummary(currentDateKey);
@@ -184,59 +201,87 @@ export function NutritionDashboard({ onRetakeOnboarding }: NutritionDashboardPro
         // Ignore initial SSR read
       }
     }
-  }, [currentDateKey]);
+  }, [currentDateKey, initialDiary, isAuthenticated]);
 
-  // Fetch diary data for currentDateKey
-  const fetchDiary = useCallback(async (targetDateKey: string) => {
-    // Authenticated users: fetch from PostgreSQL API
-    if (isAuthenticated) {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await fetch(`/api/nutrition/diary?date=${targetDateKey}&_t=${Date.now()}`, {
-          cache: "no-store",
-        });
-        const data = await res.json();
-        if (data.success && data.diary) {
-          setDiary(data.diary);
+  // Fetch diary data for currentDateKey with AbortController & date cache
+  const fetchDiary = useCallback(
+    async (targetDateKey: string, options?: { bypassCache?: boolean }) => {
+      // Authenticated users: fetch from PostgreSQL API
+      if (isAuthenticated) {
+        const cached = !options?.bypassCache ? dateDiaryCacheRef.current.get(targetDateKey) : undefined;
+        if (cached) {
+          setDiary(cached);
+          setLoading(false);
         } else {
-          setError(data.error || "Failed to load nutrition diary.");
+          setLoading(true);
         }
-      } catch (err: any) {
-        console.error("Diary fetch error", err);
-        setError("Network error fetching food diary.");
+
+        diaryAbortRef.current?.abort();
+        const controller = new AbortController();
+        diaryAbortRef.current = controller;
+
+        setError(null);
+        try {
+          const res = await fetch(`/api/nutrition/diary?date=${encodeURIComponent(targetDateKey)}`, {
+            cache: "no-store",
+            signal: controller.signal,
+          });
+          const data = await res.json();
+          if (controller.signal.aborted) return;
+          if (data.success && data.diary) {
+            dateDiaryCacheRef.current.set(targetDateKey, data.diary);
+            setDiary(data.diary);
+          } else {
+            setError(data.error || "Failed to load nutrition diary.");
+          }
+        } catch (err: any) {
+          if (err?.name !== "AbortError") {
+            console.error("Diary fetch error", err);
+            setError("Network error fetching food diary.");
+          }
+        } finally {
+          if (!controller.signal.aborted) {
+            setLoading(false);
+          }
+        }
+        return;
+      }
+
+      // Guest mode: Read directly from localStorage with zero unauthorized API calls
+      try {
+        const guestSummary = getGuestDailyNutritionSummary(targetDateKey);
+        setDiary(guestSummary);
+      } catch (err) {
+        console.error("Guest diary error", err);
+        setError("Failed to load local food diary.");
       } finally {
         setLoading(false);
       }
-      return;
-    }
-
-    // Guest mode: Read directly from localStorage with zero unauthorized API calls
-    try {
-      const guestSummary = getGuestDailyNutritionSummary(targetDateKey);
-      setDiary(guestSummary);
-    } catch (err) {
-      console.error("Guest diary error", err);
-      setError("Failed to load local food diary.");
-    } finally {
-      setLoading(false);
-    }
-  }, [isAuthenticated]);
+    },
+    [isAuthenticated]
+  );
 
   useEffect(() => {
-    if (status !== "loading") {
+    if (status === "loading" && !initialDiary) return;
+
+    // Skip redundant mount fetch when SSR already hydrated today's diary
+    if (hasHydratedInitialDiaryRef.current && currentDateKey === initialDiary?.dateKey) {
+      hasHydratedInitialDiaryRef.current = false;
+      setLoading(false);
+    } else {
       fetchDiary(currentDateKey);
     }
 
     const handleSync = () => {
-      fetchDiary(currentDateKey);
+      dateDiaryCacheRef.current.delete(currentDateKey);
+      fetchDiary(currentDateKey, { bypassCache: true });
     };
 
     const handleThrottledFocusSync = () => {
       const now = Date.now();
       if (now - lastFocusSyncRef.current < 15000) return;
       lastFocusSyncRef.current = now;
-      fetchDiary(currentDateKey);
+      fetchDiary(currentDateKey, { bypassCache: true });
     };
 
     window.addEventListener("nutriflexs:nutrition-updated", handleSync);
@@ -250,12 +295,13 @@ export function NutritionDashboard({ onRetakeOnboarding }: NutritionDashboardPro
     document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
+      diaryAbortRef.current?.abort();
       window.removeEventListener("nutriflexs:nutrition-updated", handleSync);
       window.removeEventListener("focus", handleThrottledFocusSync);
       window.removeEventListener("storage", handleSync);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [currentDateKey, status, fetchDiary]);
+  }, [currentDateKey, status, initialDiary, fetchDiary]);
 
   // Migration handlers
   const handleMigrateGuestData = async () => {
@@ -568,7 +614,7 @@ export function NutritionDashboard({ onRetakeOnboarding }: NutritionDashboardPro
             <span>{error}</span>
           </div>
           <button
-            onClick={() => fetchDiary(currentDateKey)}
+            onClick={() => fetchDiary(currentDateKey, { bypassCache: true })}
             className="text-xs font-bold underline hover:text-rose-900 cursor-pointer"
           >
             Retry

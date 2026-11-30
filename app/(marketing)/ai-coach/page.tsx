@@ -119,8 +119,33 @@ export default function AICoachPage() {
     }
   }, [loading]);
 
-  // Load conversation history on mount
+  // Load conversation history on mount (skip network wait for unauthenticated guests)
   useEffect(() => {
+    if (status === "loading") return;
+
+    if (!isAuthenticated) {
+      setMessages([
+        {
+          id: "welcome-1",
+          role: "assistant",
+          content:
+            "Hey! I'm your NutriFlexs AI Coach. I can help you understand your nutrition, plan meals, track your progress and stay consistent with your fitness goals. What are we working towards today?",
+          metadata: {
+            suggestedActions: [
+              "Analyse My Nutrition Today",
+              "Suggest My Next Meal",
+              "Help Me Build Muscle",
+            ],
+          },
+        },
+      ]);
+      setInitialLoading(false);
+      setTimeout(() => {
+        isInitialMountRef.current = false;
+      }, 300);
+      return;
+    }
+
     async function loadChat() {
       setInitialLoading(true);
       try {
@@ -164,7 +189,7 @@ export default function AICoachPage() {
     }
 
     loadChat();
-  }, [isAuthenticated]);
+  }, [status, isAuthenticated]);
 
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend || inputMessage).trim();

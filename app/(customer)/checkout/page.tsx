@@ -9,7 +9,7 @@ import { Lock, ArrowRight, ShieldCheck, MapPin, Tag, Dumbbell, ShoppingBag, Chec
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { GymSelector } from "@/components/customer/gym-selector";
-import { useCart } from "@/components/customer/cart-context";
+import { useCart, resolveSafeProductImage } from "@/components/customer/cart-context";
 import { useDietary } from "@/components/customer/dietary-context";
 import { useGym } from "@/components/customer/gym-context";
 import { formatPrice } from "@/lib/utils";
@@ -17,24 +17,31 @@ import { formatPrice } from "@/lib/utils";
 export default function CheckoutPage() {
   const router = useRouter();
   const { data: session, status } = useSession();
-  const { cart, getSubtotal, clearCart, removeItem } = useCart();
+  const {
+    cart,
+    pricing,
+    appliedCoupon,
+    appliedTrainer,
+    applyCoupon,
+    applyTrainerCode,
+    clearCart,
+    removeItem,
+  } = useCart();
   const { isVegetarian } = useDietary();
   const { selectedOutlet } = useGym();
 
   const [selectedOutletId, setSelectedOutletId] = useState("");
   const [selectedOutletName, setSelectedOutletName] = useState("");
   const [couponCode, setCouponCode] = useState("");
-  const [discountAmount, setDiscountAmount] = useState(0);
-  const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
   const [trainerCode, setTrainerCode] = useState("");
-  const [appliedTrainer, setAppliedTrainer] = useState<string | null>(null);
+  const [trainerError, setTrainerError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [dietaryError, setDietaryError] = useState<string | null>(null);
 
-  const isAuthenticated = status === "authenticated";
-  const subtotal = getSubtotal();
-  const totalAmount = Math.max(0, subtotal - discountAmount);
+  const subtotal = pricing.subtotal;
+  const discountAmount = pricing.discount;
+  const totalAmount = pricing.finalAmount;
 
   // Check if non-veg items exist while Veg mode is ON
   const nonVegCartItems = isVegetarian ? cart.filter((c) => !c.product.isVeg) : [];
@@ -125,36 +132,29 @@ export default function CheckoutPage() {
     );
   }
 
-  // 3. Coupon Validation
+  // 3. Coupon Validation (server-authoritative)
   const handleApplyCoupon = async () => {
     if (!couponCode.trim()) return;
     setCouponError(null);
-
-    try {
-      const res = await fetch("/api/coupons/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ code: couponCode, orderAmount: subtotal }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setDiscountAmount(data.discount);
-        setAppliedCoupon(data.coupon.code);
-        setCouponError(null);
-      } else {
-        setCouponError(data.error || "Invalid coupon code");
-      }
-    } catch (e: any) {
-      setCouponError("Coupon validation error");
+    const res = await applyCoupon(couponCode);
+    if (res.success) {
+      setCouponCode("");
+      setCouponError(null);
+    } else {
+      setCouponError(res.error || "Invalid coupon code");
     }
   };
 
-  // 4. Trainer Referral Validation
-  const handleApplyTrainer = () => {
-    if (trainerCode.toUpperCase().trim() === "NUTRI-ARJUN") {
-      const trainerDiscount = Math.round(subtotal * 0.1);
-      setDiscountAmount(trainerDiscount);
-      setAppliedTrainer("NUTRI-ARJUN");
+  // 4. Trainer Referral Validation (server-authoritative against PostgreSQL Trainer table)
+  const handleApplyTrainer = async () => {
+    if (!trainerCode.trim()) return;
+    setTrainerError(null);
+    const res = await applyTrainerCode(trainerCode);
+    if (res.success) {
+      setTrainerCode("");
+      setTrainerError(null);
+    } else {
+      setTrainerError(res.error || "Trainer referral code not found");
     }
   };
 
@@ -185,8 +185,8 @@ export default function CheckoutPage() {
         body: JSON.stringify({
           outletId: activeOutletId,
           items,
-          couponCode: appliedCoupon,
-          trainerCode: appliedTrainer,
+          couponCode: appliedCoupon?.code || null,
+          trainerCode: appliedTrainer?.code || null,
           isVegetarian,
         }),
       });
@@ -275,9 +275,10 @@ export default function CheckoutPage() {
                   <div className="flex items-center gap-3">
                     <div className="relative w-12 h-12 rounded-xl overflow-hidden bg-nutri-bg shrink-0 border border-nutri-border-light">
                       <Image
-                        src={item.product.imageUrl}
+                        src={resolveSafeProductImage(item.product.imageUrl)}
                         alt={item.product.name}
                         fill
+                        sizes="48px"
                         className="object-cover"
                       />
                     </div>
@@ -313,7 +314,7 @@ export default function CheckoutPage() {
                   Apply
                 </Button>
               </div>
-              {appliedCoupon && <p className="text-xs text-nutri-green font-bold">✓ Coupon {appliedCoupon} applied!</p>}
+              {appliedCoupon && <p className="text-xs text-nutri-green font-bold">✓ Coupon {appliedCoupon.code} applied!</p>}
               {couponError && <p className="text-xs text-rose-600 font-medium">{couponError}</p>}
             </div>
 
@@ -325,7 +326,7 @@ export default function CheckoutPage() {
               <div className="flex gap-2">
                 <input
                   type="text"
-                  placeholder="e.g. NUTRI-ARJUN"
+                  placeholder="Enter trainer referral code"
                   value={trainerCode}
                   onChange={(e) => setTrainerCode(e.target.value.toUpperCase())}
                   className="flex-1 text-xs px-3 py-2 border border-nutri-border rounded-xl font-mono uppercase text-nutri-charcoal focus:outline-none focus:border-nutri-green"
@@ -334,7 +335,12 @@ export default function CheckoutPage() {
                   Apply
                 </Button>
               </div>
-              {appliedTrainer && <p className="text-xs text-indigo-600 font-bold">✓ Trainer referral 10% discount applied!</p>}
+              {appliedTrainer && (
+                <p className="text-xs text-indigo-600 font-bold">
+                  ✓ {appliedTrainer.code} ({appliedTrainer.trainerName}) — 10% discount applied!
+                </p>
+              )}
+              {trainerError && <p className="text-xs text-rose-600 font-medium">{trainerError}</p>}
             </div>
           </Card>
         </div>

@@ -8,7 +8,7 @@ import { GymProvider } from "@/components/customer/gym-context";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <SessionProvider>
+    <SessionProvider refetchOnWindowFocus={false} refetchWhenOffline={false}>
       <GymProvider>
         <CartProvider>
           <DietaryProvider>{children}</DietaryProvider>
