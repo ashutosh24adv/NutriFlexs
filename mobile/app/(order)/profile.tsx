@@ -26,6 +26,7 @@ import {
   Lock,
   Wallet,
   Bell,
+  Award,
 } from 'lucide-react-native';
 import { useAuthStore, computeAvatarInitials } from '../../src/store/authStore';
 import { cartActions } from '../../src/store/cartStore';
@@ -389,6 +390,24 @@ export default function OrderProfileScreen() {
             <View style={styles.menuTextContainer}>
               <Text style={styles.menuTitle}>Health Diary Sync</Text>
               <Text style={styles.menuSub}>Auto-log enabled for Cult.fit kiosk</Text>
+            </View>
+            <ChevronRight size={18} color="#9CA3AF" />
+          </TouchableOpacity>
+
+          <View style={styles.menuDivider} />
+
+          {/* FuelPoints Rewards */}
+          <TouchableOpacity
+            activeOpacity={0.7}
+            onPress={() => router.push('/rewards')}
+            style={styles.menuRow}
+          >
+            <View style={styles.menuIconContainer}>
+              <Award size={18} color="#2F7D16" />
+            </View>
+            <View style={styles.menuTextContainer}>
+              <Text style={styles.menuTitle}>FuelPoints Rewards</Text>
+              <Text style={styles.menuSub}>Check-in, earn points & redeem coupons</Text>
             </View>
             <ChevronRight size={18} color="#9CA3AF" />
           </TouchableOpacity>

@@ -273,4 +273,20 @@ declare module 'react-native' {
     out: (easing: (t: number) => number) => (t: number) => number;
     inOut: (easing: (t: number) => number) => (t: number) => number;
   };
+
+  export interface FlatListProps<ItemT = any> {
+    data: ReadonlyArray<ItemT> | null | undefined;
+    renderItem: (info: { item: ItemT; index: number }) => React.ReactElement | null;
+    keyExtractor?: (item: ItemT, index: number) => string;
+    contentContainerStyle?: StyleProp<ViewStyle>;
+    showsVerticalScrollIndicator?: boolean;
+    refreshControl?: React.ReactElement;
+    ListHeaderComponent?: React.ComponentType<any> | React.ReactElement | null;
+    ListEmptyComponent?: React.ComponentType<any> | React.ReactElement | null;
+    ListFooterComponent?: React.ComponentType<any> | React.ReactElement | null;
+    onEndReached?: () => void;
+    onEndReachedThreshold?: number;
+  }
+
+  export class FlatList<ItemT = any> extends React.Component<FlatListProps<ItemT>> {}
 }

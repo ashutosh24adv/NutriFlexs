@@ -47,6 +47,7 @@ import {
   Lock,
   Wallet,
   Bell,
+  Award,
 } from 'lucide-react-native';
 
 const SEX_OPTIONS = ['Male', 'Female', 'Prefer not to say'] as const;
@@ -1169,6 +1170,26 @@ export default function TrackProfileScreen() {
               <Text style={styles.linkCardTitle}>Activity & Health Sync</Text>
               <Text style={styles.linkCardSubtitle}>
                 Manage watches, step tracking & sync logs
+              </Text>
+            </View>
+          </View>
+          <ChevronRight size={18} color="#9CA3AF" />
+        </TouchableOpacity>
+
+        {/* FuelPoints Rewards */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => router.push('/rewards')}
+          style={styles.linkCard}
+        >
+          <View style={styles.linkCardLeft}>
+            <View style={styles.linkIconCircle}>
+              <Award size={18} color="#2F7D16" />
+            </View>
+            <View>
+              <Text style={styles.linkCardTitle}>FuelPoints Rewards</Text>
+              <Text style={styles.linkCardSubtitle}>
+                Daily check-in, earn points & redeem coupons
               </Text>
             </View>
           </View>

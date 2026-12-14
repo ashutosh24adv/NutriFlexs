@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { safeErrorResponse } from "@/lib/api-security";
+import { resolveRewardsAuthUser } from "@/lib/rewards-auth";
 import {
   getCustomerFuelPointsBalance,
   getCustomerRewardsDashboard,
@@ -17,17 +16,15 @@ const PRIVATE_HEADERS = {
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    const sessionUser = session?.user as { id?: string; role?: string } | undefined;
-    if (!sessionUser?.id) {
+    const authUser = await resolveRewardsAuthUser(request);
+    if (!authUser?.id) {
       return NextResponse.json(
         { success: false, error: "Authentication required" },
         { status: 401, headers: PRIVATE_HEADERS }
       );
     }
 
-    const role = (sessionUser.role || "CUSTOMER").toUpperCase();
-    if (role !== "CUSTOMER") {
+    if (authUser.role !== "CUSTOMER") {
       return NextResponse.json(
         { success: false, error: "FuelPoints rewards are available for customer accounts only." },
         { status: 403, headers: PRIVATE_HEADERS }
@@ -39,7 +36,7 @@ export async function GET(request: NextRequest) {
     const section = searchParams.get("section");
 
     if (summary === "balance") {
-      const account = await getCustomerFuelPointsBalance(sessionUser.id);
+      const account = await getCustomerFuelPointsBalance(authUser.id);
       return NextResponse.json(
         { success: true, data: { account } },
         { headers: PRIVATE_HEADERS }
@@ -50,14 +47,14 @@ export async function GET(request: NextRequest) {
       const cursor = searchParams.get("cursor") || undefined;
       const rawLimit = Number(searchParams.get("limit") || 15);
       const limit = Number.isFinite(rawLimit) ? rawLimit : 15;
-      const page = await getCustomerRewardTransactionsPage(sessionUser.id, cursor, limit);
+      const page = await getCustomerRewardTransactionsPage(authUser.id, cursor, limit);
       return NextResponse.json(
         { success: true, data: page },
         { headers: PRIVATE_HEADERS }
       );
     }
 
-    const dashboard = await getCustomerRewardsDashboard(sessionUser.id);
+    const dashboard = await getCustomerRewardsDashboard(authUser.id);
     return NextResponse.json(
       { success: true, data: dashboard },
       { headers: PRIVATE_HEADERS }
