@@ -115,16 +115,34 @@ export interface RewardsHistoryPage {
   nextCursor: string | null;
 }
 
+function extractApiPayload<T>(
+  res: { data?: any; status?: number; success?: boolean; error?: string },
+  fallbackMessage: string
+): T {
+  const raw = res?.data;
+  if (typeof raw === 'string') {
+    console.warn('[rewardsService] Non-JSON response:', { status: res?.status, preview: raw.slice(0, 120) });
+    throw new Error(`${fallbackMessage} (unexpected response ${res?.status ?? ''})`.trim());
+  }
+
+  const payload = (raw && typeof raw === 'object' ? raw : res) as {
+    success?: boolean;
+    data?: T;
+    error?: string;
+  };
+
+  if (!payload?.success || !payload?.data) {
+    throw new Error(payload?.error || fallbackMessage);
+  }
+  return payload.data;
+}
+
 export async function fetchRewardsDashboard(): Promise<RewardsDashboardData> {
   const res = await apiClient.get<{ success: boolean; data: RewardsDashboardData; error?: string }>(
     '/api/rewards',
     { suppressNetworkAlert: true }
   );
-  const payload = res.data;
-  if (!payload?.success || !payload?.data) {
-    throw new Error(payload?.error || 'Unable to load FuelPoints rewards');
-  }
-  return payload.data;
+  return extractApiPayload<RewardsDashboardData>(res, 'Unable to load FuelPoints rewards');
 }
 
 export async function fetchRewardsHistoryPage(
@@ -138,11 +156,7 @@ export async function fetchRewardsHistoryPage(
       suppressNetworkAlert: true,
     }
   );
-  const payload = res.data;
-  if (!payload?.success || !payload?.data) {
-    throw new Error(payload?.error || 'Unable to load transaction history');
-  }
-  return payload.data;
+  return extractApiPayload<RewardsHistoryPage>(res, 'Unable to load transaction history');
 }
 
 export async function performDailyCheckIn(): Promise<DailyCheckInResult> {
@@ -151,11 +165,7 @@ export async function performDailyCheckIn(): Promise<DailyCheckInResult> {
     undefined,
     { suppressNetworkAlert: true }
   );
-  const payload = res.data;
-  if (!payload?.success || !payload?.data) {
-    throw new Error(payload?.error || 'Daily check-in failed');
-  }
-  return payload.data;
+  return extractApiPayload<DailyCheckInResult>(res, 'Daily check-in failed');
 }
 
 export async function redeemFuelPointsReward(rewardId: string): Promise<RedeemRewardResult> {
@@ -164,9 +174,5 @@ export async function redeemFuelPointsReward(rewardId: string): Promise<RedeemRe
     { rewardId },
     { suppressNetworkAlert: true }
   );
-  const payload = res.data;
-  if (!payload?.success || !payload?.data) {
-    throw new Error(payload?.error || 'Failed to redeem reward');
-  }
-  return payload.data;
+  return extractApiPayload<RedeemRewardResult>(res, 'Failed to redeem reward');
 }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -45,22 +45,25 @@ export default function RewardsScreen() {
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ text: string; isError?: boolean } | null>(null);
+  const hasDataRef = useRef<boolean>(false);
 
   const loadDashboard = useCallback(async (isPullRefresh = false) => {
     if (isGuest) {
+      hasDataRef.current = false;
       setData(null);
       setLoading(false);
       setRefreshing(false);
       return;
     }
 
-    if (!isPullRefresh) {
-      setLoading((prev) => prev || !data);
+    if (!isPullRefresh && !hasDataRef.current) {
+      setLoading(true);
     }
     setErrorMsg(null);
 
     try {
       const dashboard = await fetchRewardsDashboard();
+      hasDataRef.current = true;
       setData(dashboard);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Unable to load FuelPoints rewards.');

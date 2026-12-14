@@ -315,7 +315,8 @@ export async function apiRequest<T = any>(
 
   // Parse JSON response body
   let parsedData: any = null;
-  const contentType = response.headers?.get ? response.headers.get('content-type') : '';
+  const rawContentType = response.headers?.get ? response.headers.get('content-type') : '';
+  const contentType = String(rawContentType || '').toLowerCase();
   if (!contentType || contentType.includes('application/json')) {
     try {
       parsedData = await response.json();
