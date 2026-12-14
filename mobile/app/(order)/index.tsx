@@ -14,6 +14,7 @@ import { Search } from 'lucide-react-native';
 import { ProductCard } from '../../src/components/ProductCard';
 import { QuickReorderStrip, QuickReorderItem } from '../../src/components/QuickReorderStrip';
 import { FloatingCartBar } from '../../src/components/FloatingCartBar';
+import { FuelPointsBanner } from '../../src/components/rewards/FuelPointsBanner';
 import { useCartStore } from '../../src/store/cartStore';
 import { useAuthStore } from '../../src/store/authStore';
 import { getAuthToken } from '../../src/services/apiClient';
@@ -394,6 +395,9 @@ export default function OrderHomeScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
+        {/* Prominent FuelPoints Rewards Entry */}
+        <FuelPointsBanner style={{ marginHorizontal: 16, marginTop: 12, marginBottom: 4 }} />
+
         {/* Horizontal Quick Reorder Strip: 'Order Again in 1 Tap' (only when past orders exist) */}
         {pastOrders.length > 0 && reorderItems.length > 0 && (
           <QuickReorderStrip

@@ -19,6 +19,7 @@ import { MealDiarySection, MealHistoryItem } from '../../src/components/MealDiar
 import { MealLoggerModal, MealSlot } from '../../src/components/MealLoggerModal';
 import { MealScannerModal } from '../../src/components/MealScannerModal';
 import { WaterTracker } from '../../src/components/WaterTracker';
+import { FuelPointsBanner } from '../../src/components/rewards/FuelPointsBanner';
 import { Ionicons } from '@expo/vector-icons';
 import { useHealthSync } from '../../src/services/useHealthSync';
 import { useDiaryStore, diaryActions } from '../../src/store/diaryStore';
@@ -604,6 +605,11 @@ export default function TrackTodayScreen() {
               <Text style={styles.quickLogLabel}>{act.label}</Text>
             </TouchableOpacity>
           ))}
+        </View>
+
+        {/* Prominent FuelPoints Rewards Entry */}
+        <View style={{ marginHorizontal: 16, marginBottom: 12 }}>
+          <FuelPointsBanner />
         </View>
 
         {/* Daily Hydration Water Tracker */}

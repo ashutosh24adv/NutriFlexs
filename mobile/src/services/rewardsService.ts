@@ -137,6 +137,22 @@ function extractApiPayload<T>(
   return payload.data;
 }
 
+export async function fetchRewardsBalance(): Promise<FuelPointsAccount> {
+  const res = await apiClient.get<{
+    success: boolean;
+    data: { account: FuelPointsAccount };
+    error?: string;
+  }>('/api/rewards', {
+    params: { summary: 'balance' },
+    suppressNetworkAlert: true,
+  });
+  const data = extractApiPayload<{ account: FuelPointsAccount }>(
+    res,
+    'Unable to load FuelPoints balance'
+  );
+  return data.account;
+}
+
 export async function fetchRewardsDashboard(): Promise<RewardsDashboardData> {
   const res = await apiClient.get<{ success: boolean; data: RewardsDashboardData; error?: string }>(
     '/api/rewards',

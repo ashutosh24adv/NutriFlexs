@@ -27,6 +27,9 @@ export const FuelPointsHeroCard: React.FC<FuelPointsHeroCardProps> = React.memo(
           <Text style={styles.balanceUnit}>FP</Text>
         </View>
         <Text style={styles.balanceCaption}>Available Points Balance</Text>
+        <Text style={styles.explainerText}>
+          Earn points from daily check-ins, meal & water goals, and paid kiosk orders. Redeem for instant meal discount coupons.
+        </Text>
 
         <View style={styles.statsRow}>
           <View style={styles.statBox}>
@@ -130,8 +133,15 @@ const styles = StyleSheet.create({
   },
   balanceCaption: {
     fontSize: 13,
-    color: '#4B5563',
+    fontWeight: '600',
+    color: '#111111',
     marginTop: 2,
+  },
+  explainerText: {
+    fontSize: 12,
+    color: '#4B5563',
+    lineHeight: 17,
+    marginTop: 4,
     marginBottom: 14,
   },
   statsRow: {

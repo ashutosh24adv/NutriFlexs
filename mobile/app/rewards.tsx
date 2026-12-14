@@ -3,6 +3,7 @@ import {
   View,
   Text,
   FlatList,
+  Modal,
   TouchableOpacity,
   ActivityIndicator,
   RefreshControl,
@@ -10,12 +11,11 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
-  ArrowLeft,
   Award,
   CheckCircle2,
   AlertCircle,
-  LogIn,
-  RefreshCw,
+  Gift,
+  X,
 } from 'lucide-react-native';
 import { useAuthStore } from '../src/store/useAuthStore';
 import {
@@ -46,6 +46,12 @@ export default function RewardsScreen() {
   const [loadingMore, setLoadingMore] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ text: string; isError?: boolean } | null>(null);
+  const [redeemSuccess, setRedeemSuccess] = useState<{
+    rewardName: string;
+    couponCode: string;
+    discountAmount: number;
+    expiresAt: string;
+  } | null>(null);
   const hasDataRef = useRef<boolean>(false);
 
   const loadDashboard = useCallback(async (isPullRefresh = false) => {
@@ -114,6 +120,12 @@ export default function RewardsScreen() {
 
       try {
         const res = await redeemFuelPointsReward(reward.id);
+        setRedeemSuccess({
+          rewardName: reward.name,
+          couponCode: res.couponCode,
+          discountAmount: reward.discountAmount,
+          expiresAt: res.redemption?.expiresAt || '',
+        });
         setBanner({
           text: `Redeemed ${reward.name}! Coupon code: ${res.couponCode}`,
         });
@@ -297,6 +309,54 @@ export default function RewardsScreen() {
           }
         />
       ) : null}
+
+      {/* Redemption Success Confirmation Modal */}
+      <Modal
+        visible={Boolean(redeemSuccess)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRedeemSuccess(null)}
+      >
+        <View style={styles.successOverlay}>
+          <View style={styles.successCard}>
+            <TouchableOpacity
+              onPress={() => setRedeemSuccess(null)}
+              style={styles.successCloseBtn}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <X size={18} color="#4B5563" />
+            </TouchableOpacity>
+            <View style={styles.successIconCircle}>
+              <Gift size={26} color="#2F7D16" />
+            </View>
+            <Text style={styles.successTitle}>Reward Redeemed!</Text>
+            <Text style={styles.successSub}>
+              {redeemSuccess?.rewardName} (₹{redeemSuccess?.discountAmount} OFF)
+            </Text>
+            <View style={styles.couponBox}>
+              <Text style={styles.couponLabel}>COUPON CODE</Text>
+              <Text style={styles.couponValue}>{redeemSuccess?.couponCode}</Text>
+              {redeemSuccess?.expiresAt ? (
+                <Text style={styles.couponExpiry}>
+                  Valid until{' '}
+                  {new Date(redeemSuccess.expiresAt).toLocaleDateString('en-IN', {
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                  })}
+                </Text>
+              ) : null}
+            </View>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => setRedeemSuccess(null)}
+              style={styles.successDoneBtn}
+            >
+              <Text style={styles.successDoneText}>Done</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -459,6 +519,83 @@ const styles = StyleSheet.create({
   },
   primaryBtnText: {
     fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  successOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(17, 17, 17, 0.45)',
+    justifyContent: 'center',
+    paddingHorizontal: 22,
+  },
+  successCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E5E7E2',
+    padding: 22,
+    alignItems: 'center',
+  },
+  successCloseBtn: {
+    alignSelf: 'flex-end',
+  },
+  successIconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#EAF4E3',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  successTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: '#111111',
+  },
+  successSub: {
+    fontSize: 13,
+    color: '#4B5563',
+    marginTop: 4,
+    marginBottom: 14,
+  },
+  couponBox: {
+    width: '100%',
+    backgroundColor: '#F3F7EE',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E5E7E2',
+    padding: 14,
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  couponLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#4B5563',
+    letterSpacing: 0.8,
+  },
+  couponValue: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#24630F',
+    letterSpacing: 0.8,
+    marginTop: 4,
+  },
+  couponExpiry: {
+    fontSize: 11,
+    color: '#4B5563',
+    marginTop: 4,
+  },
+  successDoneBtn: {
+    width: '100%',
+    backgroundColor: '#2F7D16',
+    borderRadius: 999,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  successDoneText: {
+    fontSize: 14,
     fontWeight: '700',
     color: '#FFFFFF',
   },

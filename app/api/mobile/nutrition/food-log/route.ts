@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma, withDbRetry } from "@/lib/prisma";
 import { getMobileAuthUser } from "@/lib/mobile-auth";
+import { evaluateMealLoggingReward } from "@/services/rewards.service";
 import { MealType } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
@@ -98,8 +99,14 @@ export async function POST(req: NextRequest) {
       })
     );
 
+    const rewardResult = await evaluateMealLoggingReward(userId, dateKey).catch(() => ({
+      awarded: false,
+      points: 0,
+    }));
+
     return NextResponse.json({
       success: true,
+      fuelPointsEarned: rewardResult.awarded ? rewardResult.points : 0,
       log: {
         id: newLog.id,
         foodName: newLog.foodNameSnapshot,
