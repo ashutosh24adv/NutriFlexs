@@ -197,7 +197,7 @@ export default function TrackTrendsScreen() {
           <View style={styles.scoreHeaderRow}>
             <View style={styles.scoreTitleGroup}>
               <View style={styles.awardCircle}>
-                <Ionicons name="ribbon" size={20} color="#1D4D3E" />
+                <Ionicons name="ribbon" size={20} color="#2F7D16" />
               </View>
               <View>
                 <Text style={styles.scoreHeroTitle}>Nutrition Score</Text>
@@ -225,7 +225,7 @@ export default function TrackTrendsScreen() {
                 <View
                   style={[
                     styles.breakdownBarFill,
-                    { width: `${hasLoggedData ? proteinPct : 0}%`, backgroundColor: '#1D4D3E' },
+                    { width: `${hasLoggedData ? proteinPct : 0}%`, backgroundColor: '#2F7D16' },
                   ]}
                 />
               </View>
@@ -261,7 +261,7 @@ export default function TrackTrendsScreen() {
         {!hasLoggedData && (
           <View style={styles.emptyStateCard}>
             <View style={styles.emptyStateIconCircle}>
-              <Ionicons name="bar-chart-outline" size={24} color="#1D4D3E" />
+              <Ionicons name="bar-chart-outline" size={24} color="#2F7D16" />
             </View>
             <Text style={styles.emptyStateTitle}>No Trend Data Yet</Text>
             <Text style={styles.emptyStateSubtitle}>
@@ -289,7 +289,7 @@ export default function TrackTrendsScreen() {
           {/* Protein Target Hit Rate */}
           <View style={styles.statCard}>
             <View style={styles.statCardHeader}>
-              <Ionicons name="checkmark-circle" size={16} color="#1D4D3E" />
+              <Ionicons name="checkmark-circle" size={16} color="#2F7D16" />
               <Text style={styles.statCardTitle}>Protein Hit Rate</Text>
             </View>
             <Text style={styles.statLarge}>{proteinHitDays} / 7 Days</Text>
@@ -301,7 +301,7 @@ export default function TrackTrendsScreen() {
           {/* Calorie Consistency */}
           <View style={styles.statCard}>
             <View style={styles.statCardHeader}>
-              <Ionicons name="trending-up" size={16} color="#1D4D3E" />
+              <Ionicons name="trending-up" size={16} color="#2F7D16" />
               <Text style={styles.statCardTitle}>Calorie Target</Text>
             </View>
             <Text style={styles.statLarge}>{calorieHitDays} / 7 Days</Text>
@@ -356,7 +356,7 @@ export default function TrackTrendsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6', // Off-white canvas
+    backgroundColor: '#FCFDFC', // Off-white canvas
   },
   scrollContent: {
     paddingBottom: 80,
@@ -393,11 +393,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: radii.pill,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
   },
   timeframePillActive: {
-    backgroundColor: '#1D4D3E',
-    borderColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
+    borderColor: '#2F7D16',
   },
   timeframeText: {
     fontSize: 12,
@@ -412,7 +412,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     marginHorizontal: spacing.lg,
@@ -423,12 +423,12 @@ const styles = StyleSheet.create({
   },
   toastText: {
     fontSize: typography.sizes.xs,
-    color: '#1D4D3E',
+    color: '#2F7D16',
     fontFamily: typography.fontFamilies.medium,
   },
   toastDismiss: {
     fontSize: typography.sizes.sm,
-    color: '#1D4D3E',
+    color: '#2F7D16',
     fontFamily: typography.fontFamilies.bold,
     marginLeft: 8,
   },
@@ -436,7 +436,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     padding: spacing.lg,
     marginHorizontal: spacing.lg,
     marginBottom: spacing.md,
@@ -457,7 +457,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: radii.round,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -478,7 +478,7 @@ const styles = StyleSheet.create({
   scoreBig: {
     fontSize: 32,
     fontFamily: typography.fontFamilies.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   scoreOutOf: {
     fontSize: 13,
@@ -509,7 +509,7 @@ const styles = StyleSheet.create({
   },
   breakdownBarTrack: {
     height: 6,
-    backgroundColor: '#E5E7EB',
+    backgroundColor: '#E5E7E2',
     borderRadius: radii.pill,
     overflow: 'hidden',
   },
@@ -528,7 +528,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     padding: spacing.md,
   },
   statCardHeader: {
@@ -561,7 +561,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     paddingVertical: 14,
     borderRadius: radii.pill,
   },
@@ -574,7 +574,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     padding: spacing.xl,
     marginHorizontal: spacing.lg,
     marginBottom: spacing.md,
@@ -585,7 +585,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.sm,
@@ -593,7 +593,7 @@ const styles = StyleSheet.create({
   emptyStateTitle: {
     fontSize: typography.sizes.md,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
     marginBottom: 4,
   },
   emptyStateSubtitle: {
@@ -609,7 +609,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     paddingVertical: 10,
     paddingHorizontal: spacing.lg,
     borderRadius: radii.pill,

@@ -17,7 +17,7 @@ interface HeaderBandProps {
 }
 
 /**
- * Solid brand-colored header band (#1D4D3E) with interactive Express Kiosk picker.
+ * Solid brand-colored header band (#2F7D16) with interactive Express Kiosk picker.
  * Tapping the kiosk location opens the partner gyms bottom sheet selector.
  */
 export const HeaderBand: React.FC<HeaderBandProps> = ({
@@ -103,7 +103,7 @@ export const HeaderBand: React.FC<HeaderBandProps> = ({
 
 const styles = StyleSheet.create({
   header: {
-    backgroundColor: '#1D4D3E', // Primary Forest Green
+    backgroundColor: '#2F7D16', // Primary Forest Green
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
     paddingBottom: spacing.sm,

@@ -664,7 +664,7 @@ export default function TrackProfileScreen() {
             <View style={styles.athleteDivider} />
 
             <View style={styles.gymRow}>
-              <MapPin size={15} color="#1D4D3E" />
+              <MapPin size={15} color="#2F7D16" />
               <Text style={styles.gymText}>
                 Home Kiosk:{' '}
                 <Text style={styles.gymName}>{user?.homeKiosk || 'Not selected'}</Text>
@@ -682,7 +682,7 @@ export default function TrackProfileScreen() {
         <View style={styles.passCard}>
           <View style={styles.passHeader}>
             <View style={styles.passTitleRow}>
-              <Wallet size={18} color="#1D4D3E" />
+              <Wallet size={18} color="#2F7D16" />
               <Text style={styles.passTitle}>NUTRIFLEXS WALLET</Text>
             </View>
             <View style={isGuest ? styles.inactivePill : styles.activePill}>
@@ -707,9 +707,9 @@ export default function TrackProfileScreen() {
               style={styles.topUpPill}
             >
               {isProcessingTopUp ? (
-                <ActivityIndicator size="small" color="#1D4D3E" style={{ marginRight: 4 }} />
+                <ActivityIndicator size="small" color="#2F7D16" style={{ marginRight: 4 }} />
               ) : (
-                <PlusCircle size={14} color="#1D4D3E" style={{ marginRight: 4 }} />
+                <PlusCircle size={14} color="#2F7D16" style={{ marginRight: 4 }} />
               )}
               <Text style={styles.topUpText}>{isGuest ? 'Sign In to Top-Up' : '+₹500'}</Text>
             </TouchableOpacity>
@@ -721,7 +721,7 @@ export default function TrackProfileScreen() {
                 disabled={isProcessingTopUp}
                 style={styles.topUpPill}
               >
-                <PlusCircle size={14} color="#1D4D3E" style={{ marginRight: 4 }} />
+                <PlusCircle size={14} color="#2F7D16" style={{ marginRight: 4 }} />
                 <Text style={styles.topUpText}>+₹1,000</Text>
               </TouchableOpacity>
             )}
@@ -730,7 +730,7 @@ export default function TrackProfileScreen() {
               <TouchableOpacity
                 activeOpacity={0.8}
                 onPress={() => router.push('/wallet')}
-                style={[styles.topUpPill, { backgroundColor: '#F3F4F6', borderColor: '#E5E7EB' }]}
+                style={[styles.topUpPill, { backgroundColor: '#F3F4F6', borderColor: '#E5E7E2' }]}
               >
                 <Text style={[styles.topUpText, { color: '#374151' }]}>View Wallet →</Text>
               </TouchableOpacity>
@@ -748,7 +748,7 @@ export default function TrackProfileScreen() {
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <View style={styles.cardTitleWithIcon}>
-              <SlidersHorizontal size={18} color="#1D4D3E" style={{ marginRight: 6 }} />
+              <SlidersHorizontal size={18} color="#2F7D16" style={{ marginRight: 6 }} />
               <Text style={styles.cardTitle}>Daily Macro Targets</Text>
             </View>
             <TouchableOpacity
@@ -764,12 +764,12 @@ export default function TrackProfileScreen() {
             >
               {isEditingGoals ? (
                 <>
-                  <Check size={14} color="#1D4D3E" style={{ marginRight: 4 }} />
+                  <Check size={14} color="#2F7D16" style={{ marginRight: 4 }} />
                   <Text style={styles.editBtnText}>Save</Text>
                 </>
               ) : (
                 <>
-                  <Edit3 size={14} color="#1D4D3E" style={{ marginRight: 4 }} />
+                  <Edit3 size={14} color="#2F7D16" style={{ marginRight: 4 }} />
                   <Text style={styles.editBtnText}>Edit</Text>
                 </>
               )}
@@ -904,7 +904,7 @@ export default function TrackProfileScreen() {
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <View style={styles.cardTitleWithIcon}>
-              <SlidersHorizontal size={18} color="#1D4D3E" style={{ marginRight: 6 }} />
+              <SlidersHorizontal size={18} color="#2F7D16" style={{ marginRight: 6 }} />
               <Text style={styles.cardTitle}>Baseline Stats & Preferences</Text>
             </View>
             <TouchableOpacity
@@ -920,12 +920,12 @@ export default function TrackProfileScreen() {
             >
               {isEditingBaseline ? (
                 <>
-                  <Check size={14} color="#1D4D3E" style={{ marginRight: 4 }} />
+                  <Check size={14} color="#2F7D16" style={{ marginRight: 4 }} />
                   <Text style={styles.editBtnText}>Save</Text>
                 </>
               ) : (
                 <>
-                  <Edit3 size={14} color="#1D4D3E" style={{ marginRight: 4 }} />
+                  <Edit3 size={14} color="#2F7D16" style={{ marginRight: 4 }} />
                   <Text style={styles.editBtnText}>Edit</Text>
                 </>
               )}
@@ -1107,7 +1107,7 @@ export default function TrackProfileScreen() {
                     : 'Calorie Rollover disabled.'
                 );
               }}
-              trackColor={{ false: '#D1D5DB', true: '#1D4D3E' }}
+              trackColor={{ false: '#D1D5DB', true: '#2F7D16' }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -1164,7 +1164,7 @@ export default function TrackProfileScreen() {
         >
           <View style={styles.linkCardLeft}>
             <View style={styles.linkIconCircle}>
-              <Sparkles size={18} color="#1D4D3E" />
+              <Sparkles size={18} color="#2F7D16" />
             </View>
             <View>
               <Text style={styles.linkCardTitle}>Activity & Health Sync</Text>
@@ -1200,7 +1200,7 @@ export default function TrackProfileScreen() {
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <View style={styles.cardTitleWithIcon}>
-              <Bell size={18} color="#1D4D3E" style={{ marginRight: 8 }} />
+              <Bell size={18} color="#2F7D16" style={{ marginRight: 8 }} />
               <View>
                 <Text style={styles.cardTitle}>Notifications & Alerts</Text>
                 <Text style={styles.cardSubtitle}>
@@ -1220,7 +1220,7 @@ export default function TrackProfileScreen() {
             <Switch
               value={orderUpdates}
               onValueChange={handleToggleOrderUpdates}
-              trackColor={{ false: '#D1D5DB', true: '#1D4D3E' }}
+              trackColor={{ false: '#D1D5DB', true: '#2F7D16' }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -1235,7 +1235,7 @@ export default function TrackProfileScreen() {
             <Switch
               value={mealWaterReminders}
               onValueChange={handleToggleMealWaterReminders}
-              trackColor={{ false: '#D1D5DB', true: '#1D4D3E' }}
+              trackColor={{ false: '#D1D5DB', true: '#2F7D16' }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -1248,7 +1248,7 @@ export default function TrackProfileScreen() {
             onPress={() => router.push('/auth/login')}
             style={styles.bottomSignInButton}
           >
-            <LogIn size={16} color="#1D4D3E" style={{ marginRight: 6 }} />
+            <LogIn size={16} color="#2F7D16" style={{ marginRight: 6 }} />
             <Text style={styles.bottomSignInText}>Sign In / Create Account</Text>
           </TouchableOpacity>
         ) : (
@@ -1269,7 +1269,7 @@ export default function TrackProfileScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
   },
   scrollContent: {
     paddingBottom: 80,
@@ -1282,7 +1282,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: typography.sizes.xl,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
   },
   subtitle: {
     fontSize: typography.sizes.xs,
@@ -1294,7 +1294,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
     borderWidth: 1,
     borderColor: '#C6DED4',
     marginHorizontal: spacing.lg,
@@ -1307,11 +1307,11 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.medium,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   toastDismiss: {
     fontSize: typography.sizes.sm,
-    color: '#1D4D3E',
+    color: '#2F7D16',
     paddingLeft: spacing.sm,
   },
   guestCard: {
@@ -1321,7 +1321,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.xl,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
   },
   guestTopRow: {
     flexDirection: 'row',
@@ -1332,7 +1332,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
@@ -1343,7 +1343,7 @@ const styles = StyleSheet.create({
   guestTitle: {
     fontSize: typography.sizes.sm,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
   },
   guestSubtitle: {
     fontSize: 11,
@@ -1353,7 +1353,7 @@ const styles = StyleSheet.create({
     lineHeight: 15,
   },
   signInBtn: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1372,7 +1372,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.xl,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
   },
   athleteTopRow: {
     flexDirection: 'row',
@@ -1382,7 +1382,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
@@ -1403,13 +1403,13 @@ const styles = StyleSheet.create({
   athleteName: {
     fontSize: typography.sizes.md,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
     marginRight: 6,
   },
   verifiedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: radii.pill,
@@ -1450,7 +1450,7 @@ const styles = StyleSheet.create({
   },
   gymName: {
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
   },
   memberIdRow: {
     flexDirection: 'row',
@@ -1465,7 +1465,7 @@ const styles = StyleSheet.create({
   memberIdValue: {
     fontSize: 10,
     fontFamily: typography.fontFamilies.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
     marginLeft: 4,
   },
   passCard: {
@@ -1475,7 +1475,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.xl,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
   },
   passHeader: {
     flexDirection: 'row',
@@ -1490,12 +1490,12 @@ const styles = StyleSheet.create({
   passTitle: {
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
     letterSpacing: 0.5,
     marginLeft: 6,
   },
   activePill: {
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radii.pill,
@@ -1527,7 +1527,7 @@ const styles = StyleSheet.create({
   balanceAmount: {
     fontSize: 26,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
   },
   topUpRow: {
     flexDirection: 'row',
@@ -1538,7 +1538,7 @@ const styles = StyleSheet.create({
   topUpPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: radii.pill,
@@ -1548,7 +1548,7 @@ const styles = StyleSheet.create({
   topUpText: {
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   passDisclaimer: {
     fontSize: 10,
@@ -1563,7 +1563,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.xl,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
   },
   cardHeaderRow: {
     flexDirection: 'row',
@@ -1577,7 +1577,7 @@ const styles = StyleSheet.create({
   cardTitle: {
     fontSize: typography.sizes.sm,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
   },
   cardSubtitle: {
     fontSize: 11,
@@ -1592,14 +1592,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: radii.pill,
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
     borderWidth: 1,
     borderColor: '#C6DED4',
   },
   editBtnText: {
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   presetRow: {
     flexDirection: 'row',
@@ -1626,7 +1626,7 @@ const styles = StyleSheet.create({
   goalTile: {
     flex: 1,
     minWidth: '46%',
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
     borderRadius: radii.lg,
     padding: spacing.sm,
     borderWidth: 1,
@@ -1640,7 +1640,7 @@ const styles = StyleSheet.create({
   goalTileValue: {
     fontSize: typography.sizes.md,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
     marginVertical: 2,
   },
   goalTileUnit: {
@@ -1651,17 +1651,17 @@ const styles = StyleSheet.create({
   goalInput: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#1D4D3E',
+    borderColor: '#2F7D16',
     borderRadius: radii.sm,
     paddingHorizontal: 8,
     paddingVertical: 4,
     fontSize: typography.sizes.sm,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
     marginVertical: 2,
   },
   saveGoalsBtn: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     borderRadius: radii.pill,
     paddingVertical: 10,
     alignItems: 'center',
@@ -1682,7 +1682,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.xl,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
   },
   linkCardLeft: {
     flexDirection: 'row',
@@ -1693,7 +1693,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 10,
@@ -1701,7 +1701,7 @@ const styles = StyleSheet.create({
   linkCardTitle: {
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
   },
   linkCardSubtitle: {
     fontSize: 10,
@@ -1731,7 +1731,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     borderWidth: 1,
     borderColor: '#C6DED4',
     marginHorizontal: spacing.lg,
@@ -1741,7 +1741,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
   },
   bottomSignInText: {
-    color: '#1D4D3E',
+    color: '#2F7D16',
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.bold,
   },
@@ -1757,7 +1757,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: spacing.sm,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
   },
   baselineMetricLabel: {
     fontSize: 11,
@@ -1772,9 +1772,9 @@ const styles = StyleSheet.create({
   baselineInput: {
     fontSize: 16,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
     borderBottomWidth: 1,
-    borderBottomColor: '#1D4D3E',
+    borderBottomColor: '#2F7D16',
     paddingVertical: 2,
     minWidth: 50,
   },
@@ -1787,7 +1787,7 @@ const styles = StyleSheet.create({
   baselineReadout: {
     fontSize: 16,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
   },
   preferenceSection: {
     marginBottom: spacing.md,
@@ -1813,11 +1813,11 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     backgroundColor: '#F3F4F6',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
   },
   choiceChipActive: {
-    backgroundColor: '#1D4D3E',
-    borderColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
+    borderColor: '#2F7D16',
   },
   choiceChipText: {
     fontSize: 11,
@@ -1836,13 +1836,13 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: spacing.sm,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     marginBottom: spacing.md,
   },
   switchTitle: {
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
   },
   switchSubtitle: {
     fontSize: 10,

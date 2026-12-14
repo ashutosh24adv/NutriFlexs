@@ -298,7 +298,7 @@ const styles = StyleSheet.create({
     color: colors.brandGreen,
   },
   popularBadge: {
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: radii.xs,

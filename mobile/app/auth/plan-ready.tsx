@@ -249,7 +249,7 @@ export default function PlanReadyScreen() {
             onPress={() => router.back()}
             activeOpacity={0.7}
           >
-            <ChevronLeft size={22} color="#1D4D3E" />
+            <ChevronLeft size={22} color="#2F7D16" />
             <Text style={styles.backButtonText}>Back</Text>
           </TouchableOpacity>
           <View style={styles.stepBadge}>
@@ -260,7 +260,7 @@ export default function PlanReadyScreen() {
         {/* Header: Thanks for giving us your time, {FirstName}! */}
         <View style={styles.header}>
           <View style={styles.sparkleRow}>
-            <Sparkles size={16} color="#1D4D3E" />
+            <Sparkles size={16} color="#2F7D16" />
             <Text style={styles.planReadyTag}>PLAN CALIBRATION COMPLETE</Text>
           </View>
           <Text style={styles.title}>
@@ -338,7 +338,7 @@ export default function PlanReadyScreen() {
           {/* Switch 1: Calorie Rollover */}
           <View style={styles.switchRow}>
             <View style={styles.switchIconBox}>
-              <RotateCcw size={18} color="#1D4D3E" />
+              <RotateCcw size={18} color="#2F7D16" />
             </View>
             <View style={styles.switchTextBox}>
               <Text style={styles.switchTitle}>Calorie Rollover</Text>
@@ -352,7 +352,7 @@ export default function PlanReadyScreen() {
                 triggerHaptic('selection');
                 setCalorieRollover(val);
               }}
-              trackColor={{ false: '#D1D5DB', true: '#1D4D3E' }}
+              trackColor={{ false: '#D1D5DB', true: '#2F7D16' }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -362,7 +362,7 @@ export default function PlanReadyScreen() {
           {/* Switch 2: Meal & Pickup Notifications */}
           <View style={styles.switchRow}>
             <View style={styles.switchIconBox}>
-              <Bell size={18} color="#1D4D3E" />
+              <Bell size={18} color="#2F7D16" />
             </View>
             <View style={styles.switchTextBox}>
               <Text style={styles.switchTitle}>Meal & Pickup Notifications</Text>
@@ -376,7 +376,7 @@ export default function PlanReadyScreen() {
                 triggerHaptic('selection');
                 setNotificationsEnabled(val);
               }}
-              trackColor={{ false: '#D1D5DB', true: '#1D4D3E' }}
+              trackColor={{ false: '#D1D5DB', true: '#2F7D16' }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -455,7 +455,7 @@ export default function PlanReadyScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
   },
   scrollContent: {
     paddingHorizontal: 16,
@@ -477,11 +477,11 @@ const styles = StyleSheet.create({
   backButtonText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#1D4D3E',
+    color: '#2F7D16',
     marginLeft: 2,
   },
   stepBadge: {
-    backgroundColor: '#E8F2EC',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
@@ -489,7 +489,7 @@ const styles = StyleSheet.create({
   stepBadgeText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   header: {
     marginBottom: 16,
@@ -503,13 +503,13 @@ const styles = StyleSheet.create({
   planReadyTag: {
     fontSize: 11,
     fontWeight: '800',
-    color: '#1D4D3E',
+    color: '#2F7D16',
     letterSpacing: 0.6,
   },
   title: {
     fontSize: 22,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
     marginBottom: 6,
     letterSpacing: -0.3,
   },
@@ -523,7 +523,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 18,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     marginBottom: 16,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
@@ -567,7 +567,7 @@ const styles = StyleSheet.create({
   calorieNumber: {
     fontSize: 36,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   calorieUnit: {
     fontSize: 15,
@@ -582,7 +582,7 @@ const styles = StyleSheet.create({
   sectionHeader: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
     marginBottom: 10,
   },
   macroGrid: {
@@ -598,11 +598,11 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
   },
   macroCardProtein: {
     borderLeftWidth: 4,
-    borderLeftColor: '#1D4D3E',
+    borderLeftColor: '#2F7D16',
   },
   macroCardCarbs: {
     borderLeftWidth: 4,
@@ -620,7 +620,7 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     marginBottom: 6,
   },
   macroDotCarbs: {
@@ -645,7 +645,7 @@ const styles = StyleSheet.create({
   macroValue: {
     fontSize: 20,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
     marginVertical: 2,
   },
   macroSub: {
@@ -657,13 +657,13 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     marginBottom: 20,
   },
   switchesTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
     marginBottom: 12,
   },
   switchRow: {
@@ -675,7 +675,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 10,
-    backgroundColor: '#E8F2EC',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -685,7 +685,7 @@ const styles = StyleSheet.create({
   switchTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   switchDesc: {
     fontSize: 11,
@@ -705,12 +705,12 @@ const styles = StyleSheet.create({
     position: 'relative',
     width: '100%',
     height: 56,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     borderRadius: 14,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#1D4D3E',
+    shadowColor: '#2F7D16',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.28,
     shadowRadius: 8,

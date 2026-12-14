@@ -381,7 +381,7 @@ export default function TrackTodayScreen() {
       id: 'search',
       label: 'Search',
       icon: 'search-outline' as const,
-      color: '#1D4D3E',
+      color: '#2F7D16',
       onPress: () => {
         setLoggerMode('search');
         setSelectedSlotForLog(undefined);
@@ -392,7 +392,7 @@ export default function TrackTodayScreen() {
       id: 'snap',
       label: 'Snap',
       icon: 'camera-outline' as const,
-      color: '#1D4D3E',
+      color: '#2F7D16',
       badge: 'AI',
       onPress: () => {
         setScannerModalVisible(true);
@@ -507,7 +507,7 @@ export default function TrackTodayScreen() {
 
           {/* Nutrition Score Badge */}
           <View style={styles.scoreBadge}>
-            <Ionicons name="ribbon" size={14} color="#1D4D3E" style={{ marginRight: 4 }} />
+            <Ionicons name="ribbon" size={14} color="#2F7D16" style={{ marginRight: 4 }} />
             <Text style={styles.scoreText}>
               {nutritionScore !== null
                 ? `Nutrition Score: ${nutritionScore}/100`
@@ -546,7 +546,7 @@ export default function TrackTodayScreen() {
         {/* Notice Banner */}
         {activeNotice && (
           <View style={styles.noticeBanner}>
-            <Ionicons name="checkmark-circle" size={16} color="#1D4D3E" style={{ marginRight: 8 }} />
+            <Ionicons name="checkmark-circle" size={16} color="#2F7D16" style={{ marginRight: 8 }} />
             <Text style={styles.noticeText}>{activeNotice}</Text>
             <TouchableOpacity onPress={() => setActiveNotice(null)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <Text style={styles.noticeDismiss}>✕</Text>
@@ -697,7 +697,7 @@ export default function TrackTodayScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6', // Off-white canvas
+    backgroundColor: '#FCFDFC', // Off-white canvas
   },
   scrollContent: {
     paddingBottom: 90,
@@ -728,7 +728,7 @@ const styles = StyleSheet.create({
   scoreBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
     borderWidth: 1,
     borderColor: '#C6DED4',
     paddingHorizontal: 10,
@@ -738,7 +738,7 @@ const styles = StyleSheet.create({
   scoreText: {
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   timeframeRow: {
     flexDirection: 'row',
@@ -753,11 +753,11 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
   },
   timeframePillActive: {
-    backgroundColor: '#1D4D3E',
-    borderColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
+    borderColor: '#2F7D16',
   },
   timeframeText: {
     fontSize: typography.sizes.xs,
@@ -772,7 +772,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     borderWidth: 1,
     borderColor: '#C6DED4',
     marginHorizontal: spacing.lg,
@@ -785,11 +785,11 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.medium,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   noticeDismiss: {
     fontSize: typography.sizes.sm,
-    color: '#1D4D3E',
+    color: '#2F7D16',
     paddingLeft: spacing.sm,
   },
   ctaContainer: {
@@ -800,10 +800,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1D4D3E', // Solid Forest Green Pill
+    backgroundColor: '#2F7D16', // Solid Forest Green Pill
     paddingVertical: 14,
     borderRadius: radii.pill,
-    shadowColor: '#1D4D3E',
+    shadowColor: '#2F7D16',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15,
     shadowRadius: 5,
@@ -832,7 +832,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.round,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 6,
@@ -847,7 +847,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -2,
     right: -2,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     paddingHorizontal: 5,
     paddingVertical: 1.5,
     borderRadius: radii.pill,

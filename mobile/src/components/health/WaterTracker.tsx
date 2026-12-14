@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, StyleProp, ViewStyle } from '
 import { Ionicons } from '@expo/vector-icons';
 import { typography } from '../../theme/typography';
 import { radii } from '../../theme/radii';
+import { ProgressBar } from '../ui/ProgressBar';
 import { getAuthToken } from '../../services/apiClient';
 import { getLocalDateString } from '../../utils/date';
 import { API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL } from '../../config/api';
@@ -119,10 +120,14 @@ export const WaterTracker: React.FC<WaterTrackerProps> = ({
         </Text>
       </View>
 
-      {/* Continuous Sleek Rounded Progress Bar */}
-      <View style={styles.progressBarTrack}>
-        <View style={[styles.progressBarFill, { width: `${progressPercent}%` }]} />
-      </View>
+      {/* Smooth Animated Progress Bar */}
+      <ProgressBar
+        progress={progressPercent}
+        height={6}
+        color="#0284C7"
+        trackColor="#E0F2FE"
+        style={{ marginBottom: 10 }}
+      />
 
       {/* Bottom 1-Tap Quick Add Row */}
       <View style={styles.quickAddRow}>
@@ -161,7 +166,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     paddingVertical: 12,
     paddingHorizontal: 14,
     shadowColor: '#000000',
@@ -195,7 +200,7 @@ const styles = StyleSheet.create({
   cardTitle: {
     fontSize: 14,
     fontWeight: typography.weights.bold,
-    color: '#111827',
+    color: '#111111',
     letterSpacing: -0.2,
     lineHeight: 18,
   },

@@ -39,7 +39,7 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.canvas, // Off-white #F7F8F6
+    backgroundColor: colors.canvas, // Off-white #FCFDFC
     paddingTop: Platform.OS === 'android' ? (RNStatusBar.currentHeight || 24) : 0,
   },
 });

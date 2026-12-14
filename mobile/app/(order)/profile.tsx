@@ -234,7 +234,7 @@ export default function OrderProfileScreen() {
 
             {/* Home Kiosk */}
             <View style={styles.gymRow}>
-              <MapPin size={16} color="#1D4D3E" />
+              <MapPin size={16} color="#2F7D16" />
               <Text style={styles.gymText}>
                 Home Kiosk:{' '}
                 <Text style={styles.gymName}>
@@ -249,7 +249,7 @@ export default function OrderProfileScreen() {
         <View style={styles.walletCard}>
           <View style={styles.walletHeader}>
             <View style={styles.walletTitleRow}>
-              <Wallet size={18} color="#1D4D3E" />
+              <Wallet size={18} color="#2F7D16" />
               <Text style={styles.walletTitle}>NUTRIFLEXS WALLET</Text>
             </View>
             <View style={isGuest ? styles.inactivePill : styles.activePill}>
@@ -313,7 +313,7 @@ export default function OrderProfileScreen() {
                   onPress={() => router.push('/wallet')}
                   style={styles.manageWalletBtn}
                 >
-                  <Settings size={15} color="#1D4D3E" />
+                  <Settings size={15} color="#2F7D16" />
                   <Text style={styles.manageWalletBtnText}>Manage</Text>
                 </TouchableOpacity>
               </>
@@ -325,7 +325,7 @@ export default function OrderProfileScreen() {
         {!isGuest && (
           <View style={styles.nutritionCard}>
             <View style={styles.nutritionHeader}>
-              <UserCheck size={18} color="#1D4D3E" />
+              <UserCheck size={18} color="#2F7D16" />
               <Text style={styles.nutritionCardTitle}>Nutrition Goals & Kiosk</Text>
             </View>
 
@@ -367,7 +367,7 @@ export default function OrderProfileScreen() {
             style={styles.menuRow}
           >
             <View style={styles.menuIconContainer}>
-              <Receipt size={18} color="#1D4D3E" />
+              <Receipt size={18} color="#2F7D16" />
             </View>
             <View style={styles.menuTextContainer}>
               <Text style={styles.menuTitle}>Past Orders & Receipts</Text>
@@ -385,7 +385,7 @@ export default function OrderProfileScreen() {
             style={styles.menuRow}
           >
             <View style={styles.menuIconContainer}>
-              <HeartPulse size={18} color="#1D4D3E" />
+              <HeartPulse size={18} color="#2F7D16" />
             </View>
             <View style={styles.menuTextContainer}>
               <Text style={styles.menuTitle}>Health Diary Sync</Text>
@@ -417,7 +417,7 @@ export default function OrderProfileScreen() {
         <View style={styles.notifCard}>
           <View style={styles.notifHeaderRow}>
             <View style={styles.notifIconCircle}>
-              <Bell size={18} color="#1D4D3E" />
+              <Bell size={18} color="#2F7D16" />
             </View>
             <View>
               <Text style={styles.notifHeaderTitle}>Notifications & Alerts</Text>
@@ -435,7 +435,7 @@ export default function OrderProfileScreen() {
             <Switch
               value={orderUpdates}
               onValueChange={handleToggleOrderUpdates}
-              trackColor={{ false: '#D1D5DB', true: '#1D4D3E' }}
+              trackColor={{ false: '#D1D5DB', true: '#2F7D16' }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -452,7 +452,7 @@ export default function OrderProfileScreen() {
             <Switch
               value={mealWaterReminders}
               onValueChange={handleToggleMealWaterReminders}
-              trackColor={{ false: '#D1D5DB', true: '#1D4D3E' }}
+              trackColor={{ false: '#D1D5DB', true: '#2F7D16' }}
               thumbColor="#FFFFFF"
             />
           </View>
@@ -465,7 +465,7 @@ export default function OrderProfileScreen() {
             onPress={() => router.push('/auth/login')}
             style={styles.bottomSignInButton}
           >
-            <LogIn size={16} color="#1D4D3E" />
+            <LogIn size={16} color="#2F7D16" />
             <Text style={styles.bottomSignInText}>Sign In / Create Account</Text>
           </TouchableOpacity>
         ) : (
@@ -486,7 +486,7 @@ export default function OrderProfileScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
   },
   scrollContent: {
     padding: 16,
@@ -498,7 +498,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 20,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   subtitle: {
     fontSize: 12,
@@ -510,7 +510,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     marginBottom: 14,
     ...Platform.select({
       ios: {
@@ -534,7 +534,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 14,
@@ -545,7 +545,7 @@ const styles = StyleSheet.create({
   guestTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   guestSubtitle: {
     fontSize: 12,
@@ -554,7 +554,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   signInBtn: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -571,7 +571,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     marginBottom: 14,
     ...Platform.select({
       ios: {
@@ -594,7 +594,7 @@ const styles = StyleSheet.create({
     width: 54,
     height: 54,
     borderRadius: 27,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 14,
@@ -616,7 +616,7 @@ const styles = StyleSheet.create({
   userName: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   verifiedBadge: {
     flexDirection: 'row',
@@ -658,14 +658,14 @@ const styles = StyleSheet.create({
   },
   gymName: {
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   walletCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
     padding: 18,
     borderWidth: 1.5,
-    borderColor: '#1D4D3E',
+    borderColor: '#2F7D16',
     marginBottom: 14,
   },
   walletHeader: {
@@ -682,11 +682,11 @@ const styles = StyleSheet.create({
   walletTitle: {
     fontSize: 12,
     fontWeight: '800',
-    color: '#1D4D3E',
+    color: '#2F7D16',
     letterSpacing: 0.5,
   },
   activePill: {
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 4,
@@ -694,7 +694,7 @@ const styles = StyleSheet.create({
   activePillText: {
     fontSize: 10,
     fontWeight: '800',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   inactivePill: {
     backgroundColor: '#F3F4F6',
@@ -718,7 +718,7 @@ const styles = StyleSheet.create({
   balanceAmount: {
     fontSize: 26,
     fontWeight: '900',
-    color: '#111827',
+    color: '#111111',
     marginTop: 2,
   },
   walletPerks: {
@@ -734,7 +734,7 @@ const styles = StyleSheet.create({
   },
   topUpBtn: {
     flex: 1,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -748,7 +748,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   manageWalletBtn: {
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -758,7 +758,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   manageWalletBtnText: {
-    color: '#1D4D3E',
+    color: '#2F7D16',
     fontSize: 12.5,
     fontWeight: '700',
   },
@@ -767,7 +767,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     marginBottom: 14,
   },
   nutritionHeader: {
@@ -779,7 +779,7 @@ const styles = StyleSheet.create({
   nutritionCardTitle: {
     fontSize: 14,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   nutritionBody: {},
   nutritionInfoRow: {
@@ -795,7 +795,7 @@ const styles = StyleSheet.create({
   nutritionInfoValue: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   couponCodeChip: {
     backgroundColor: '#ECFDF5',
@@ -813,7 +813,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 6,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     marginBottom: 16,
   },
   menuRow: {
@@ -826,7 +826,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 8,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
@@ -837,7 +837,7 @@ const styles = StyleSheet.create({
   menuTitle: {
     fontSize: 13.5,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   menuSub: {
     fontSize: 11,
@@ -869,7 +869,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     borderWidth: 1,
     borderColor: '#C6DED4',
     paddingVertical: 12,
@@ -877,7 +877,7 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   bottomSignInText: {
-    color: '#1D4D3E',
+    color: '#2F7D16',
     fontSize: 13,
     fontWeight: '700',
   },
@@ -886,7 +886,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     marginBottom: 16,
   },
   notifHeaderRow: {
@@ -898,7 +898,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
@@ -906,7 +906,7 @@ const styles = StyleSheet.create({
   notifHeaderTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   notifHeaderSub: {
     fontSize: 11,
@@ -922,7 +922,7 @@ const styles = StyleSheet.create({
   switchItemTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   switchItemSub: {
     fontSize: 11,

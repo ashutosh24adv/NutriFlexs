@@ -313,7 +313,7 @@ export default function SignupScreen() {
             onPress={() => router.back()}
             activeOpacity={0.7}
           >
-            <ChevronLeft size={22} color="#1D4D3E" />
+            <ChevronLeft size={22} color="#2F7D16" />
             <Text style={styles.backButtonText}>Back</Text>
           </TouchableOpacity>
           <View style={styles.stepBadge}>
@@ -344,7 +344,7 @@ export default function SignupScreen() {
         {/* SECTION 1: ACCOUNT CREDENTIALS */}
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeaderRow}>
-            <User size={18} color="#1D4D3E" />
+            <User size={18} color="#2F7D16" />
             <Text style={styles.sectionTitle}>Account Credentials</Text>
           </View>
 
@@ -414,7 +414,7 @@ export default function SignupScreen() {
         {/* SECTION 2: COMPACT BODY & DIET BASELINE */}
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeaderRow}>
-            <Scale size={18} color="#1D4D3E" />
+            <Scale size={18} color="#2F7D16" />
             <Text style={styles.sectionTitle}>Body & Diet Baseline</Text>
           </View>
 
@@ -452,7 +452,7 @@ export default function SignupScreen() {
           <View style={styles.inputGroup}>
             <View style={styles.dobLabelRow}>
               <View style={styles.dobTitleGroup}>
-                <Calendar size={15} color="#1D4D3E" />
+                <Calendar size={15} color="#2F7D16" />
                 <Text style={styles.labelWithIcon}>Date of Birth</Text>
               </View>
               {isValidYear && liveAge !== null ? (
@@ -746,7 +746,7 @@ export default function SignupScreen() {
                       </Text>
                       <Text style={styles.goalDesc}>{goalItem.desc}</Text>
                     </View>
-                    {isSelected && <Check size={16} color="#1D4D3E" />}
+                    {isSelected && <Check size={16} color="#2F7D16" />}
                   </TouchableOpacity>
                 );
               })}
@@ -795,7 +795,7 @@ export default function SignupScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
   },
   scrollContent: {
     paddingHorizontal: 16,
@@ -817,11 +817,11 @@ const styles = StyleSheet.create({
   backButtonText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#1D4D3E',
+    color: '#2F7D16',
     marginLeft: 2,
   },
   stepBadge: {
-    backgroundColor: '#E8F2EC',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
@@ -829,7 +829,7 @@ const styles = StyleSheet.create({
   stepBadgeText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   header: {
     marginBottom: 16,
@@ -843,19 +843,19 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     marginRight: 6,
   },
   brandWordmark: {
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1.2,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   title: {
     fontSize: 24,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
     marginBottom: 4,
     letterSpacing: -0.3,
   },
@@ -886,7 +886,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     marginBottom: 16,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
@@ -906,7 +906,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   inputGroup: {
     marginBottom: 14,
@@ -933,7 +933,7 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     fontSize: 14,
-    color: '#111827',
+    color: '#111111',
     height: '100%',
   },
   eyeButton: {
@@ -951,11 +951,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
   },
   segmentBtnActive: {
-    backgroundColor: '#1D4D3E',
-    borderColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
+    borderColor: '#2F7D16',
   },
   segmentBtnText: {
     fontSize: 12,
@@ -983,7 +983,7 @@ const styles = StyleSheet.create({
     color: '#374151',
   },
   liveAgeBadge: {
-    backgroundColor: '#E8F2EC',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 8,
@@ -991,7 +991,7 @@ const styles = StyleSheet.create({
   liveAgeText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   dobInputsRow: {
     flexDirection: 'row',
@@ -1016,7 +1016,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontSize: 14,
     fontWeight: '600',
-    color: '#111827',
+    color: '#111111',
   },
   sideBySideRow: {
     flexDirection: 'row',
@@ -1049,7 +1049,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   unitPillActive: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
   },
   unitPillText: {
     fontSize: 10,
@@ -1074,7 +1074,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 16,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   metricSuffix: {
     fontSize: 13,
@@ -1101,7 +1101,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
     textAlign: 'center',
   },
   ftInSuffix: {
@@ -1123,11 +1123,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#F3F4F6',
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
   },
   choicePillActive: {
-    backgroundColor: '#1D4D3E',
-    borderColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
+    borderColor: '#2F7D16',
   },
   choicePillText: {
     fontSize: 12,
@@ -1154,11 +1154,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#F3F4F6',
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
   },
   dietPillActive: {
-    backgroundColor: '#1D4D3E',
-    borderColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
+    borderColor: '#2F7D16',
   },
   dietPillText: {
     fontSize: 12,
@@ -1178,19 +1178,19 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     backgroundColor: '#FFFFFF',
   },
   goalRowActive: {
-    borderColor: '#1D4D3E',
-    backgroundColor: '#F0F6F2',
+    borderColor: '#2F7D16',
+    backgroundColor: '#F3F7EE',
   },
   goalRadioCircle: {
     width: 18,
     height: 18,
     borderRadius: 9,
     borderWidth: 2,
-    borderColor: '#1D4D3E',
+    borderColor: '#2F7D16',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -1199,7 +1199,7 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
   },
   goalTextCol: {
     flex: 1,
@@ -1207,10 +1207,10 @@ const styles = StyleSheet.create({
   goalTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   goalTitleActive: {
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   goalDesc: {
     fontSize: 11,
@@ -1218,12 +1218,12 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   submitButton: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     borderRadius: 12,
     height: 52,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#1D4D3E',
+    shadowColor: '#2F7D16',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 8,
@@ -1255,6 +1255,6 @@ const styles = StyleSheet.create({
   loginLink: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
 });

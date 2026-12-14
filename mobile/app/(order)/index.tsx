@@ -349,7 +349,7 @@ export default function OrderHomeScreen() {
             <Switch
               value={pureVegOnly}
               onValueChange={setPureVegOnly}
-              trackColor={{ false: '#D1D5DB', true: '#1D4D3E' }}
+              trackColor={{ false: '#D1D5DB', true: '#2F7D16' }}
               thumbColor={pureVegOnly ? '#FFFFFF' : '#F9FAFB'}
               ios_backgroundColor="#D1D5DB"
               style={styles.switchControl}
@@ -461,10 +461,10 @@ export default function OrderHomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6', // Off-white canvas
+    backgroundColor: '#FCFDFC', // Off-white canvas
   },
   stickyHeader: {
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
     borderBottomWidth: 1,
     borderBottomColor: '#EDE8DF',
     paddingTop: 10,
@@ -485,7 +485,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF', // Pure white
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     paddingHorizontal: 12,
     height: 42,
     ...Platform.select({
@@ -507,7 +507,7 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     fontSize: 13.5,
-    color: '#111827',
+    color: '#111111',
     paddingVertical: 0,
   },
   pureVegContainer: {
@@ -516,7 +516,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     paddingLeft: 8,
     paddingRight: 4,
     height: 42,
@@ -561,11 +561,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
   },
   filterChipActive: {
-    backgroundColor: '#1D4D3E', // Deep Forest Green
-    borderColor: '#1D4D3E',
+    backgroundColor: '#2F7D16', // Deep Forest Green
+    borderColor: '#2F7D16',
   },
   filterChipText: {
     fontSize: 12,
@@ -590,7 +590,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 17,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   sectionSubtitle: {
     fontSize: 12,
@@ -608,12 +608,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 16,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
   },
   emptyTitle: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
     marginBottom: 4,
   },
   emptySubtitle: {

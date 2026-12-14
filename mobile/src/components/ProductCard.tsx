@@ -30,7 +30,7 @@ export interface ProductCardProps {
 const DEFAULT_FOOD_IMAGE =
   'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=300&q=80';
 
-export const ProductCard: React.FC<ProductCardProps> = ({
+export const ProductCard: React.FC<ProductCardProps> = React.memo(({
   name,
   isVeg,
   rating,
@@ -159,7 +159,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       </View>
     </TouchableOpacity>
   );
-};
+});
 
 const styles = StyleSheet.create({
   card: {
@@ -170,7 +170,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     ...Platform.select({
       ios: {
         shadowColor: '#000000',
@@ -217,7 +217,7 @@ const styles = StyleSheet.create({
     borderColor: '#8B4513',
   },
   ratingBadge: {
-    backgroundColor: '#ECFDF5',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 6,
     paddingVertical: 1.5,
     borderRadius: 4,
@@ -225,7 +225,7 @@ const styles = StyleSheet.create({
   ratingText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#065F46',
+    color: '#24630F',
   },
   prepTimePill: {
     backgroundColor: '#F3F4F6',
@@ -241,7 +241,7 @@ const styles = StyleSheet.create({
   dishTitle: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
     lineHeight: 20,
     marginBottom: 3,
   },
@@ -257,7 +257,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   proteinPill: {
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 7,
     paddingVertical: 2.5,
     borderRadius: 6,
@@ -265,7 +265,7 @@ const styles = StyleSheet.create({
   proteinText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#24630F',
   },
   caloriePill: {
     backgroundColor: '#FEF3C7',
@@ -285,7 +285,7 @@ const styles = StyleSheet.create({
   priceText: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   rightColumn: {
     width: '38%',
@@ -315,7 +315,7 @@ const styles = StyleSheet.create({
     height: 33,
     backgroundColor: '#FFFFFF',
     borderWidth: 1.5,
-    borderColor: '#1D4D3E',
+    borderColor: '#2F7D16',
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
@@ -335,15 +335,15 @@ const styles = StyleSheet.create({
   addButtonText: {
     fontSize: 13,
     fontWeight: '800',
-    color: '#1D4D3E',
+    color: '#2F7D16',
     letterSpacing: 0.5,
   },
   stepperContainer: {
     width: 86,
     height: 33,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     borderWidth: 1.5,
-    borderColor: '#1D4D3E',
+    borderColor: '#2F7D16',
     borderRadius: 8,
     flexDirection: 'row',
     alignItems: 'center',

@@ -28,7 +28,7 @@ export interface DualModeHeaderProps {
 
 /**
  * DualModeHeader
- * Unified top header for NutriFlexs in #1D4D3E (Forest Green) and #F7F8F6 (Off-white) theme:
+ * Unified top header for NutriFlexs in #2F7D16 (Forest Green) and #FCFDFC (Off-white) theme:
  * 1. Top row: Compact Pickup Kiosk selector on top-left, user avatar initials on top-right.
  * 2. Segmented pill switcher below: "Order Food" (Ready in 5 min) and "Track Health" ({remainingCalories} kcal left).
  * 3. Dynamically binds remainingCalories to real budget (calorieTarget - consumed + burned) from useAuthStore.
@@ -276,7 +276,7 @@ export const DualModeHeader: React.FC<DualModeHeaderProps> = ({
               <Ionicons
                 name="fast-food-outline"
                 size={13}
-                color={activeTab === 'order' ? '#1D4D3E' : '#FFFFFF'}
+                color={activeTab === 'order' ? '#2F7D16' : '#FFFFFF'}
                 style={{ marginRight: 4 }}
               />
               <Text
@@ -308,7 +308,7 @@ export const DualModeHeader: React.FC<DualModeHeaderProps> = ({
               <Ionicons
                 name="fitness-outline"
                 size={13}
-                color={activeTab === 'track' ? '#1D4D3E' : '#FFFFFF'}
+                color={activeTab === 'track' ? '#2F7D16' : '#FFFFFF'}
                 style={{ marginRight: 4 }}
               />
               <Text
@@ -347,7 +347,7 @@ export default DualModeHeader;
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: '#1D4D3E', // Forest Green brand header
+    backgroundColor: '#2F7D16',
     paddingTop: spacing.xs,
   },
   topRow: {
@@ -423,13 +423,13 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 4,
     bottom: 4,
-    backgroundColor: '#F7F8F6', // Crisp off-white brand background
+    backgroundColor: '#FCFDFC',
     borderRadius: 20,
-    shadowColor: '#000000',
+    shadowColor: '#24630F',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.18,
+    shadowOpacity: 0.14,
     shadowRadius: 4,
-    elevation: 3,
+    elevation: 2,
   },
   tabPill: {
     flex: 1,
@@ -452,7 +452,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   titleActive: {
-    color: '#1D4D3E', // Forest green text for active tab
+    color: '#2F7D16',
   },
   titleInactive: {
     color: '#FFFFFF',
@@ -462,7 +462,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   subtextActive: {
-    color: '#059669', // Emerald accent for active subtext
+    color: '#24630F',
   },
   subtextInactive: {
     color: 'rgba(255, 255, 255, 0.72)',

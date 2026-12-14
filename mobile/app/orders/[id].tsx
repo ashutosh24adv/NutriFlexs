@@ -74,7 +74,7 @@ export default function OrderTrackerScreen() {
           onPress={() => router.replace('/(order)/orders')}
           style={styles.backButton}
         >
-          <ArrowLeft size={20} color="#111827" />
+          <ArrowLeft size={20} color="#111111" />
           <Text style={styles.backText}>Orders</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Live Express Tracker</Text>
@@ -124,7 +124,7 @@ export default function OrderTrackerScreen() {
                 cx={80}
                 cy={80}
                 r={radius}
-                stroke="#E5E7EB"
+                stroke="#E5E7E2"
                 strokeWidth={10}
                 fill="none"
               />
@@ -133,7 +133,7 @@ export default function OrderTrackerScreen() {
                 cx={80}
                 cy={80}
                 r={radius}
-                stroke="#1D4D3E"
+                stroke="#2F7D16"
                 strokeWidth={10}
                 strokeDasharray={`${circumference} ${circumference}`}
                 strokeDashoffset={strokeDashoffset}
@@ -183,60 +183,60 @@ export default function OrderTrackerScreen() {
               <Rect x={0} y={0} width={130} height={130} fill="#FFFFFF" />
 
               {/* Top-Left Finder */}
-              <Rect x={10} y={10} width={34} height={34} fill="#1D4D3E" rx={6} />
+              <Rect x={10} y={10} width={34} height={34} fill="#2F7D16" rx={6} />
               <Rect x={15} y={15} width={24} height={24} fill="#FFFFFF" rx={4} />
-              <Rect x={20} y={20} width={14} height={14} fill="#1D4D3E" rx={2} />
+              <Rect x={20} y={20} width={14} height={14} fill="#2F7D16" rx={2} />
 
               {/* Top-Right Finder */}
-              <Rect x={86} y={10} width={34} height={34} fill="#1D4D3E" rx={6} />
+              <Rect x={86} y={10} width={34} height={34} fill="#2F7D16" rx={6} />
               <Rect x={91} y={15} width={24} height={24} fill="#FFFFFF" rx={4} />
-              <Rect x={96} y={20} width={14} height={14} fill="#1D4D3E" rx={2} />
+              <Rect x={96} y={20} width={14} height={14} fill="#2F7D16" rx={2} />
 
               {/* Bottom-Left Finder */}
-              <Rect x={10} y={86} width={34} height={34} fill="#1D4D3E" rx={6} />
+              <Rect x={10} y={86} width={34} height={34} fill="#2F7D16" rx={6} />
               <Rect x={15} y={91} width={24} height={24} fill="#FFFFFF" rx={4} />
-              <Rect x={20} y={96} width={14} height={14} fill="#1D4D3E" rx={2} />
+              <Rect x={20} y={96} width={14} height={14} fill="#2F7D16" rx={2} />
 
               {/* Central / Data Matrix Blocks */}
-              <Rect x={52} y={14} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={66} y={14} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={52} y={28} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={66} y={28} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={52} y={42} width={22} height={8} fill="#1D4D3E" />
+              <Rect x={52} y={14} width={8} height={8} fill="#2F7D16" />
+              <Rect x={66} y={14} width={8} height={8} fill="#2F7D16" />
+              <Rect x={52} y={28} width={8} height={8} fill="#2F7D16" />
+              <Rect x={66} y={28} width={8} height={8} fill="#2F7D16" />
+              <Rect x={52} y={42} width={22} height={8} fill="#2F7D16" />
 
-              <Rect x={14} y={54} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={28} y={54} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={42} y={54} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={56} y={54} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={70} y={54} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={84} y={54} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={98} y={54} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={112} y={54} width={8} height={8} fill="#1D4D3E" />
+              <Rect x={14} y={54} width={8} height={8} fill="#2F7D16" />
+              <Rect x={28} y={54} width={8} height={8} fill="#2F7D16" />
+              <Rect x={42} y={54} width={8} height={8} fill="#2F7D16" />
+              <Rect x={56} y={54} width={8} height={8} fill="#2F7D16" />
+              <Rect x={70} y={54} width={8} height={8} fill="#2F7D16" />
+              <Rect x={84} y={54} width={8} height={8} fill="#2F7D16" />
+              <Rect x={98} y={54} width={8} height={8} fill="#2F7D16" />
+              <Rect x={112} y={54} width={8} height={8} fill="#2F7D16" />
 
-              <Rect x={14} y={68} width={14} height={8} fill="#1D4D3E" />
-              <Rect x={38} y={68} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={54} y={68} width={22} height={8} fill="#1D4D3E" />
-              <Rect x={86} y={68} width={14} height={8} fill="#1D4D3E" />
-              <Rect x={108} y={68} width={12} height={8} fill="#1D4D3E" />
+              <Rect x={14} y={68} width={14} height={8} fill="#2F7D16" />
+              <Rect x={38} y={68} width={8} height={8} fill="#2F7D16" />
+              <Rect x={54} y={68} width={22} height={8} fill="#2F7D16" />
+              <Rect x={86} y={68} width={14} height={8} fill="#2F7D16" />
+              <Rect x={108} y={68} width={12} height={8} fill="#2F7D16" />
 
-              <Rect x={52} y={86} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={66} y={86} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={80} y={86} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={100} y={86} width={16} height={8} fill="#1D4D3E" />
+              <Rect x={52} y={86} width={8} height={8} fill="#2F7D16" />
+              <Rect x={66} y={86} width={8} height={8} fill="#2F7D16" />
+              <Rect x={80} y={86} width={8} height={8} fill="#2F7D16" />
+              <Rect x={100} y={86} width={16} height={8} fill="#2F7D16" />
 
-              <Rect x={52} y={100} width={22} height={8} fill="#1D4D3E" />
-              <Rect x={82} y={100} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={100} y={100} width={16} height={8} fill="#1D4D3E" />
+              <Rect x={52} y={100} width={22} height={8} fill="#2F7D16" />
+              <Rect x={82} y={100} width={8} height={8} fill="#2F7D16" />
+              <Rect x={100} y={100} width={16} height={8} fill="#2F7D16" />
 
-              <Rect x={52} y={114} width={8} height={8} fill="#1D4D3E" />
-              <Rect x={68} y={114} width={16} height={8} fill="#1D4D3E" />
-              <Rect x={92} y={114} width={24} height={8} fill="#1D4D3E" />
+              <Rect x={52} y={114} width={8} height={8} fill="#2F7D16" />
+              <Rect x={68} y={114} width={16} height={8} fill="#2F7D16" />
+              <Rect x={92} y={114} width={24} height={8} fill="#2F7D16" />
             </Svg>
           </View>
 
           {/* Confirmed Auto-Logged to Health Diary Green Badge */}
           <View style={styles.autoLogBadge}>
-            <CheckCircle2 size={16} color="#1D4D3E" />
+            <CheckCircle2 size={16} color="#2F7D16" />
             <Text style={styles.autoLogBadgeText}>
               Confirmed Auto-Logged to Health Diary
             </Text>
@@ -379,9 +379,9 @@ export default function OrderTrackerScreen() {
             onPress={() => router.push('/(track)')}
             style={styles.diaryLinkBtn}
           >
-            <Sparkles size={16} color="#1D4D3E" />
+            <Sparkles size={16} color="#2F7D16" />
             <Text style={styles.diaryLinkText}>View in Health Diary</Text>
-            <ChevronRight size={16} color="#1D4D3E" />
+            <ChevronRight size={16} color="#2F7D16" />
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -403,7 +403,7 @@ export default function OrderTrackerScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6', // Off-white canvas
+    backgroundColor: '#FCFDFC', // Off-white canvas
   },
   header: {
     flexDirection: 'row',
@@ -413,7 +413,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: '#EBECE8',
+    borderBottomColor: '#E5E7E2',
   },
   backButton: {
     flexDirection: 'row',
@@ -424,15 +424,15 @@ const styles = StyleSheet.create({
   backText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#111827',
+    color: '#111111',
   },
   headerTitle: {
     fontSize: 15.5,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   kioskPill: {
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
@@ -440,7 +440,7 @@ const styles = StyleSheet.create({
   kioskPillText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   scrollContent: {
     padding: 16,
@@ -452,7 +452,7 @@ const styles = StyleSheet.create({
     padding: 20,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     marginBottom: 16,
     ...Platform.select({
       ios: {
@@ -528,7 +528,7 @@ const styles = StyleSheet.create({
   timeText: {
     fontSize: 28,
     fontWeight: '900',
-    color: '#111827',
+    color: '#111111',
     letterSpacing: 0.5,
   },
   timeSubtext: {
@@ -540,7 +540,7 @@ const styles = StyleSheet.create({
   statusDescription: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
     textAlign: 'center',
     marginTop: 8,
   },
@@ -555,7 +555,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     padding: 20,
     borderWidth: 1.5,
-    borderColor: '#1D4D3E',
+    borderColor: '#2F7D16',
     marginBottom: 16,
     alignItems: 'center',
   },
@@ -571,17 +571,17 @@ const styles = StyleSheet.create({
   ticketLabel: {
     fontSize: 10.5,
     fontWeight: '800',
-    color: '#1D4D3E',
+    color: '#2F7D16',
     letterSpacing: 0.5,
   },
   kioskTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
     marginTop: 2,
   },
   ticketPinPill: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 4,
@@ -598,7 +598,7 @@ const styles = StyleSheet.create({
   pinNumber: {
     fontSize: 34,
     fontWeight: '900',
-    color: '#1D4D3E',
+    color: '#2F7D16',
     letterSpacing: 2,
   },
   pinInstruction: {
@@ -612,20 +612,20 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     marginBottom: 14,
   },
   autoLogBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 10,
   },
   autoLogBadgeText: {
-    color: '#1D4D3E',
+    color: '#2F7D16',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -634,13 +634,13 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 18,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     marginBottom: 16,
   },
   stepperCardTitle: {
     fontSize: 14.5,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
     marginBottom: 14,
   },
   stepItem: {
@@ -663,13 +663,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   stepDotDone: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
   },
   stepDotActive: {
     backgroundColor: '#F59E0B',
   },
   stepDotPending: {
-    backgroundColor: '#E5E7EB',
+    backgroundColor: '#E5E7E2',
   },
   stepLine: {
     width: 2,
@@ -677,10 +677,10 @@ const styles = StyleSheet.create({
     marginVertical: 4,
   },
   stepLineDone: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
   },
   stepLinePending: {
-    backgroundColor: '#E5E7EB',
+    backgroundColor: '#E5E7E2',
   },
   stepContent: {
     flex: 1,
@@ -692,7 +692,7 @@ const styles = StyleSheet.create({
     color: '#6B7280',
   },
   stepTitleActive: {
-    color: '#111827',
+    color: '#111111',
     fontWeight: '800',
   },
   stepSub: {
@@ -705,13 +705,13 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     marginBottom: 16,
   },
   summaryTitle: {
     fontSize: 14,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
     marginBottom: 10,
   },
   summaryItemRow: {
@@ -729,7 +729,7 @@ const styles = StyleSheet.create({
   summaryItemMacro: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   summaryDivider: {
     height: 1,
@@ -745,17 +745,17 @@ const styles = StyleSheet.create({
   summaryTotalLabel: {
     fontSize: 12.5,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   summaryTotalValue: {
     fontSize: 12.5,
     fontWeight: '800',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   diaryLinkBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 9,
@@ -765,18 +765,18 @@ const styles = StyleSheet.create({
   diaryLinkText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
     flex: 1,
   },
   bottomBar: {
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: '#EBECE8',
+    borderTopColor: '#E5E7E2',
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
   doneButton: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: 'center',

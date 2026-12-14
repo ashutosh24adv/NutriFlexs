@@ -321,8 +321,8 @@ export default function ReorderScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor="#1D4D3E"
-            colors={['#1D4D3E']}
+            tintColor="#2F7D16"
+            colors={['#2F7D16']}
           />
         }
       >
@@ -333,7 +333,7 @@ export default function ReorderScreen() {
             onPress={fetchOrders}
             style={styles.refreshButton}
           >
-            <RotateCcw size={14} color="#1D4D3E" />
+            <RotateCcw size={14} color="#2F7D16" />
           </TouchableOpacity>
         </View>
         <Text style={styles.subtitle}>
@@ -342,14 +342,14 @@ export default function ReorderScreen() {
 
         {isLoading ? (
           <View style={styles.loadingContainer}>
-            <ActivityIndicator size="small" color="#1D4D3E" />
+            <ActivityIndicator size="small" color="#2F7D16" />
             <Text style={styles.loadingText}>Fetching your past favorites...</Text>
           </View>
         ) : orders.length === 0 || favoriteItems.length === 0 ? (
           /* Clean Empty State */
           <View style={styles.emptyContainer}>
             <View style={styles.emptyIconCircle}>
-              <UtensilsCrossed size={32} color="#1D4D3E" />
+              <UtensilsCrossed size={32} color="#2F7D16" />
             </View>
             <Text style={styles.emptyTitle}>No orders yet</Text>
             <Text style={styles.emptySubtitle}>
@@ -398,7 +398,7 @@ export default function ReorderScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
   },
   scrollContent: {
     padding: spacing.lg,
@@ -416,7 +416,7 @@ const styles = StyleSheet.create({
   },
   refreshButton: {
     padding: 6,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     borderRadius: 8,
   },
   subtitle: {
@@ -444,7 +444,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 20,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     ...Platform.select({
       ios: {
         shadowColor: '#000000',
@@ -462,7 +462,7 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 16,
@@ -470,7 +470,7 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 18,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
     textAlign: 'center',
     marginBottom: 6,
   },
@@ -493,7 +493,7 @@ const styles = StyleSheet.create({
     maxWidth: 280,
   },
   browseMenuButton: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     paddingHorizontal: 24,
     paddingVertical: 12,
     borderRadius: 12,

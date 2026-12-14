@@ -289,8 +289,8 @@ export default function OrdersScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor="#1D4D3E"
-            colors={['#1D4D3E']}
+            tintColor="#2F7D16"
+            colors={['#2F7D16']}
           />
         }
       >
@@ -303,7 +303,7 @@ export default function OrdersScreen() {
               onPress={fetchOrders}
               style={styles.refreshButton}
             >
-              <RotateCcw size={14} color="#1D4D3E" />
+              <RotateCcw size={14} color="#2F7D16" />
             </TouchableOpacity>
           </View>
           <Text style={styles.subtitle}>
@@ -313,14 +313,14 @@ export default function OrdersScreen() {
 
         {isLoading ? (
           <View style={styles.loadingContainer}>
-            <ActivityIndicator size="small" color="#1D4D3E" />
+            <ActivityIndicator size="small" color="#2F7D16" />
             <Text style={styles.loadingText}>Fetching your orders...</Text>
           </View>
         ) : orders.length === 0 ? (
           /* Clean Empty State */
           <View style={styles.emptyContainer}>
             <View style={styles.emptyIconCircle}>
-              <RotateCcw size={32} color="#1D4D3E" />
+              <RotateCcw size={32} color="#2F7D16" />
             </View>
             <Text style={styles.emptyTitle}>No orders yet</Text>
             <Text style={styles.emptySubtitle}>
@@ -395,7 +395,7 @@ export default function OrdersScreen() {
                       </Text>
 
                       <View style={styles.etaRow}>
-                        <Clock size={14} color="#1D4D3E" />
+                        <Clock size={14} color="#2F7D16" />
                         <Text style={styles.etaText}>
                           Ready in ~{order.estimatedPrepMinutes || 4} mins at{' '}
                           {kioskName}
@@ -403,7 +403,7 @@ export default function OrdersScreen() {
                       </View>
 
                       <View style={styles.activeMacroRow}>
-                        <Sparkles size={14} color="#1D4D3E" />
+                        <Sparkles size={14} color="#2F7D16" />
                         <Text style={styles.activeMacroText}>
                           {protein}g Protein • {calories} kcal • Confirmed
                           Auto-Logged
@@ -510,7 +510,7 @@ export default function OrdersScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6', // Off-white canvas
+    backgroundColor: '#FCFDFC', // Off-white canvas
   },
   scrollContent: {
     padding: 16,
@@ -527,11 +527,11 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 20,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   refreshButton: {
     padding: 6,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     borderRadius: 8,
   },
   subtitle: {
@@ -558,7 +558,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 20,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     ...Platform.select({
       ios: {
         shadowColor: '#000000',
@@ -576,7 +576,7 @@ const styles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 32,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 16,
@@ -584,7 +584,7 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 18,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
     textAlign: 'center',
     marginBottom: 6,
   },
@@ -607,7 +607,7 @@ const styles = StyleSheet.create({
     maxWidth: 280,
   },
   browseMenuButton: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     paddingHorizontal: 24,
     paddingVertical: 12,
     borderRadius: 12,
@@ -634,11 +634,11 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     padding: 16,
     borderWidth: 1.5,
-    borderColor: '#1D4D3E',
+    borderColor: '#2F7D16',
     marginBottom: 12,
     ...Platform.select({
       ios: {
-        shadowColor: '#1D4D3E',
+        shadowColor: '#2F7D16',
         shadowOffset: { width: 0, height: 3 },
         shadowOpacity: 0.08,
         shadowRadius: 8,
@@ -675,12 +675,12 @@ const styles = StyleSheet.create({
   activePin: {
     fontSize: 14,
     fontWeight: '800',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   activeItemsTitle: {
     fontSize: 14.5,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
     marginBottom: 6,
   },
   etaRow: {
@@ -698,7 +698,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
@@ -707,10 +707,10 @@ const styles = StyleSheet.create({
   activeMacroText: {
     fontSize: 11.5,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   trackButton: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     borderRadius: 12,
     paddingVertical: 12,
     paddingHorizontal: 16,
@@ -729,7 +729,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     marginBottom: 12,
   },
   pastCardHeader: {
@@ -741,7 +741,7 @@ const styles = StyleSheet.create({
   orderNumberText: {
     fontSize: 13.5,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   orderDateText: {
     fontSize: 11,
@@ -777,12 +777,12 @@ const styles = StyleSheet.create({
   pastPriceText: {
     fontSize: 13.5,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   pastMacroText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   pastCardFooter: {
     flexDirection: 'row',
@@ -797,7 +797,7 @@ const styles = StyleSheet.create({
     color: '#6B7280',
   },
   reorderBtn: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,

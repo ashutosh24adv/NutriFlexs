@@ -115,7 +115,7 @@ export default function WalletScreen() {
           contact: user?.phone || '',
           name: user?.name || '',
         },
-        theme: { color: '#1D4D3E' },
+        theme: { color: '#2F7D16' },
       };
 
       let paymentResult: any;
@@ -206,7 +206,7 @@ export default function WalletScreen() {
           onPress={() => router.back()}
           style={styles.backButton}
         >
-          <ArrowLeft size={20} color="#111827" />
+          <ArrowLeft size={20} color="#111111" />
           <Text style={styles.backText}>Back</Text>
         </TouchableOpacity>
 
@@ -321,7 +321,7 @@ export default function WalletScreen() {
 
           <View style={styles.benefitRow}>
             <View style={styles.benefitIconBox}>
-              <Zap size={18} color="#1D4D3E" />
+              <Zap size={18} color="#2F7D16" />
             </View>
             <View style={styles.benefitTextBox}>
               <Text style={styles.benefitTitle}>1-Tap Kiosk Checkout</Text>
@@ -335,7 +335,7 @@ export default function WalletScreen() {
 
           <View style={styles.benefitRow}>
             <View style={styles.benefitIconBox}>
-              <CheckCircle size={18} color="#1D4D3E" />
+              <CheckCircle size={18} color="#2F7D16" />
             </View>
             <View style={styles.benefitTextBox}>
               <Text style={styles.benefitTitle}>100% Balance Usable</Text>
@@ -363,7 +363,7 @@ export default function WalletScreen() {
 
           <View style={styles.benefitRow}>
             <View style={styles.benefitIconBox}>
-              <RefreshCw size={18} color="#1D4D3E" />
+              <RefreshCw size={18} color="#2F7D16" />
             </View>
             <View style={styles.benefitTextBox}>
               <Text style={styles.benefitTitle}>Instant Refunds</Text>
@@ -389,7 +389,7 @@ export default function WalletScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
   },
   header: {
     flexDirection: 'row',
@@ -400,7 +400,7 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
+    borderBottomColor: '#E5E7E2',
   },
   backButton: {
     flexDirection: 'row',
@@ -411,20 +411,20 @@ const styles = StyleSheet.create({
   backText: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#111827',
+    color: '#111111',
     marginLeft: 4,
   },
   headerTitle: {
     fontSize: 17,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   scrollContent: {
     padding: 16,
     paddingBottom: 40,
   },
   heroCard: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     borderRadius: 20,
     padding: 22,
     marginBottom: 16,
@@ -484,12 +484,12 @@ const styles = StyleSheet.create({
     padding: 18,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
   },
   sectionTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
     marginBottom: 4,
   },
   sectionSubtitle: {
@@ -513,8 +513,8 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   quickPillActive: {
-    backgroundColor: '#E8F2EC',
-    borderColor: '#1D4D3E',
+    backgroundColor: '#EAF4E3',
+    borderColor: '#2F7D16',
   },
   quickPillText: {
     fontSize: 14,
@@ -522,7 +522,7 @@ const styles = StyleSheet.create({
     color: '#374151',
   },
   quickPillTextActive: {
-    color: '#1D4D3E',
+    color: '#2F7D16',
     fontWeight: '700',
   },
   customInputContainer: {
@@ -545,11 +545,11 @@ const styles = StyleSheet.create({
   customInput: {
     flex: 1,
     fontSize: 15,
-    color: '#111827',
+    color: '#111111',
     height: '100%',
   },
   topUpButton: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     borderRadius: 12,
     height: 50,
     alignItems: 'center',
@@ -583,12 +583,12 @@ const styles = StyleSheet.create({
     padding: 18,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
   },
   benefitsHeaderTitle: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
     marginBottom: 16,
   },
   benefitRow: {
@@ -600,7 +600,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#E8F2EC',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
@@ -611,7 +611,7 @@ const styles = StyleSheet.create({
   benefitTitle: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#111827',
+    color: '#111111',
     marginBottom: 2,
   },
   benefitDesc: {
@@ -664,7 +664,7 @@ const styles = StyleSheet.create({
   sheetTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   sheetClose: {
     fontSize: 14,
@@ -674,7 +674,7 @@ const styles = StyleSheet.create({
   sheetAmount: {
     fontSize: 32,
     fontWeight: '800',
-    color: '#1D4D3E',
+    color: '#2F7D16',
     marginVertical: 8,
   },
   sheetSub: {
@@ -685,7 +685,7 @@ const styles = StyleSheet.create({
   },
   sheetConfirmBtn: {
     width: '100%',
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     borderRadius: 12,
     height: 48,
     alignItems: 'center',

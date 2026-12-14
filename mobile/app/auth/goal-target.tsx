@@ -173,7 +173,7 @@ export default function GoalTargetScreen() {
             onPress={() => router.back()}
             activeOpacity={0.7}
           >
-            <ChevronLeft size={22} color="#1D4D3E" />
+            <ChevronLeft size={22} color="#2F7D16" />
             <Text style={styles.backButtonText}>Back</Text>
           </TouchableOpacity>
           <View style={styles.stepBadge}>
@@ -186,9 +186,9 @@ export default function GoalTargetScreen() {
           <View style={styles.badgeRow}>
             <View style={styles.goalTag}>
               {isLoss ? (
-                <TrendingDown size={14} color="#1D4D3E" />
+                <TrendingDown size={14} color="#2F7D16" />
               ) : (
-                <TrendingUp size={14} color="#1D4D3E" />
+                <TrendingUp size={14} color="#2F7D16" />
               )}
               <Text style={styles.goalTagText}>{primaryGoal.toUpperCase()}</Text>
             </View>
@@ -213,7 +213,7 @@ export default function GoalTargetScreen() {
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <View style={styles.cardTitleGroup}>
-              <Target size={18} color="#1D4D3E" />
+              <Target size={18} color="#2F7D16" />
               <Text style={styles.cardTitle}>Desired Target Weight</Text>
             </View>
             <View style={styles.unitToggleContainer}>
@@ -270,7 +270,7 @@ export default function GoalTargetScreen() {
             <Text
               style={[
                 styles.deltaValue,
-                { color: weightDeltaKg < 0 ? '#1D4D3E' : '#EA580C' },
+                { color: weightDeltaKg < 0 ? '#2F7D16' : '#EA580C' },
               ]}
             >
               {weightDeltaKg > 0 ? `+${weightDeltaKg}` : `${weightDeltaKg}`} kg (
@@ -474,7 +474,7 @@ export default function GoalTargetScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
   },
   scrollContent: {
     paddingHorizontal: 16,
@@ -496,11 +496,11 @@ const styles = StyleSheet.create({
   backButtonText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#1D4D3E',
+    color: '#2F7D16',
     marginLeft: 2,
   },
   stepBadge: {
-    backgroundColor: '#E8F2EC',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 12,
@@ -508,7 +508,7 @@ const styles = StyleSheet.create({
   stepBadgeText: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   header: {
     marginBottom: 16,
@@ -520,7 +520,7 @@ const styles = StyleSheet.create({
   goalTag: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F2EC',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
@@ -529,13 +529,13 @@ const styles = StyleSheet.create({
   goalTagText: {
     fontSize: 11,
     fontWeight: '800',
-    color: '#1D4D3E',
+    color: '#2F7D16',
     letterSpacing: 0.5,
   },
   title: {
     fontSize: 22,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
     marginBottom: 4,
     letterSpacing: -0.3,
   },
@@ -553,7 +553,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     marginBottom: 14,
   },
   currentWeightLabel: {
@@ -564,14 +564,14 @@ const styles = StyleSheet.create({
   currentWeightValue: {
     fontSize: 14,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   card: {
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     marginBottom: 14,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
@@ -593,7 +593,7 @@ const styles = StyleSheet.create({
   cardTitle: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   cardSubtitle: {
     fontSize: 12,
@@ -613,7 +613,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   unitPillActive: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
   },
   unitPillText: {
     fontSize: 11,
@@ -638,7 +638,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 24,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   bigInputSuffix: {
     fontSize: 16,
@@ -673,14 +673,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#F9FAFB',
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     paddingVertical: 12,
     paddingHorizontal: 4,
     alignItems: 'center',
   },
   timelineCardActive: {
-    backgroundColor: '#E8F2EC',
-    borderColor: '#1D4D3E',
+    backgroundColor: '#EAF4E3',
+    borderColor: '#2F7D16',
   },
   timelineDays: {
     fontSize: 13,
@@ -688,7 +688,7 @@ const styles = StyleSheet.create({
     color: '#374151',
   },
   timelineDaysActive: {
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   timelineDesc: {
     fontSize: 10,
@@ -697,7 +697,7 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   timelineDescActive: {
-    color: '#1D4D3E',
+    color: '#2F7D16',
     fontWeight: '600',
   },
   paceList: {
@@ -708,20 +708,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#F9FAFB',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     borderRadius: 10,
     padding: 12,
   },
   paceRowActive: {
-    borderColor: '#1D4D3E',
-    backgroundColor: '#F0F6F2',
+    borderColor: '#2F7D16',
+    backgroundColor: '#F3F7EE',
   },
   radioOuter: {
     width: 18,
     height: 18,
     borderRadius: 9,
     borderWidth: 2,
-    borderColor: '#1D4D3E',
+    borderColor: '#2F7D16',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -730,7 +730,7 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
   },
   paceContent: {
     flex: 1,
@@ -744,10 +744,10 @@ const styles = StyleSheet.create({
   paceTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   paceTitleActive: {
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   paceTag: {
     backgroundColor: '#F3F4F6',
@@ -756,7 +756,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   paceTagActive: {
-    backgroundColor: '#E8F2EC',
+    backgroundColor: '#EAF4E3',
   },
   paceTagText: {
     fontSize: 10,
@@ -764,7 +764,7 @@ const styles = StyleSheet.create({
     color: '#6B7280',
   },
   paceTagTextActive: {
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   paceDesc: {
     fontSize: 11,
@@ -837,12 +837,12 @@ const styles = StyleSheet.create({
     color: '#92400E',
   },
   continueButton: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     borderRadius: 12,
     height: 52,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#1D4D3E',
+    shadowColor: '#2F7D16',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 8,

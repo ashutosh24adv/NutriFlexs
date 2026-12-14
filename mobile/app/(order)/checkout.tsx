@@ -543,7 +543,7 @@ export default function CheckoutScreen() {
         contact: isAuthed && user?.phone ? user.phone : '',
         name: isAuthed && user?.name ? user.name : '',
       },
-      theme: { color: '#1D4D3E' },
+      theme: { color: '#2F7D16' },
       retry: { enabled: true, max_count: 2 },
     };
 
@@ -1445,7 +1445,7 @@ const styles = StyleSheet.create({
   sheetPayAmount: {
     fontSize: 28,
     fontWeight: '900',
-    color: '#111827',
+    color: '#111111',
     marginVertical: 4,
   },
   sheetSub: {
@@ -1462,13 +1462,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     marginBottom: 8,
     gap: 10,
   },
   upiOptionRowActive: {
     borderColor: colors.brandGreen,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
   },
   radioOuter: {
     width: 18,
@@ -1488,7 +1488,7 @@ const styles = StyleSheet.create({
   upiMethodText: {
     fontSize: 13.5,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   confirmPayBtn: {
     backgroundColor: colors.brandGreen,

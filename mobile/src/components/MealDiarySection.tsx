@@ -206,7 +206,7 @@ export const MealDiarySection: React.FC<MealDiarySectionProps> = ({
           onPress={() => handleAddPress('Lunch')}
           style={styles.headerAddBtn}
         >
-          <Ionicons name="add" size={15} color="#1D4D3E" />
+          <Ionicons name="add" size={15} color="#2F7D16" />
           <Text style={styles.headerAddBtnText}>Log Meal</Text>
         </TouchableOpacity>
       </View>
@@ -226,7 +226,7 @@ export const MealDiarySection: React.FC<MealDiarySectionProps> = ({
             <View style={styles.slotHeaderRow}>
               <View style={styles.slotHeaderLeft}>
                 <View style={styles.slotIconCircle}>
-                  <Ionicons name={slot.icon} size={15} color="#1D4D3E" />
+                  <Ionicons name={slot.icon} size={15} color="#2F7D16" />
                 </View>
                 <Text style={styles.slotTitle}>{slot.title}</Text>
                 <Text style={styles.slotTimeHint}>{slot.timeHint}</Text>
@@ -290,7 +290,7 @@ export const MealDiarySection: React.FC<MealDiarySectionProps> = ({
                               <Ionicons
                                 name="sparkles"
                                 size={10}
-                                color="#1D4D3E"
+                                color="#2F7D16"
                                 style={{ marginRight: 2 }}
                               />
                               <Text style={styles.kioskTagText}>Kiosk Order</Text>
@@ -332,7 +332,7 @@ export const MealDiarySection: React.FC<MealDiarySectionProps> = ({
               >
                 <Text style={styles.emptySlotMotivation}>{slot.emptyMotivation}</Text>
                 <View style={styles.emptySlotAddPill}>
-                  <Ionicons name="add" size={13} color="#1D4D3E" style={{ marginRight: 2 }} />
+                  <Ionicons name="add" size={13} color="#2F7D16" style={{ marginRight: 2 }} />
                   <Text style={styles.emptySlotAddText}>Add</Text>
                 </View>
               </TouchableOpacity>
@@ -358,7 +358,7 @@ const styles = StyleSheet.create({
   mainTitle: {
     fontSize: typography.sizes.md,
     fontWeight: typography.weights.bold,
-    color: '#111827',
+    color: '#111111',
     letterSpacing: -0.2,
   },
   subtitle: {
@@ -370,7 +370,7 @@ const styles = StyleSheet.create({
   headerAddBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: radii.pill,
@@ -380,7 +380,7 @@ const styles = StyleSheet.create({
   headerAddBtnText: {
     fontSize: 12,
     fontWeight: typography.weights.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
     marginLeft: 3,
   },
   slotContainer: {
@@ -402,14 +402,14 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
   },
   slotTitle: {
     fontSize: 14,
     fontWeight: typography.weights.bold,
-    color: '#111827',
+    color: '#111111',
   },
   slotTimeHint: {
     fontSize: 11,
@@ -428,16 +428,16 @@ const styles = StyleSheet.create({
   },
   slotCalorieBold: {
     fontWeight: typography.weights.bold,
-    color: '#111827',
+    color: '#111111',
   },
   circularAddBtn: {
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#1D4D3E',
+    shadowColor: '#2F7D16',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.15,
     shadowRadius: 2,
@@ -447,7 +447,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F9FAFB',
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     paddingVertical: 12,
     paddingHorizontal: 14,
     flexDirection: 'row',
@@ -475,13 +475,13 @@ const styles = StyleSheet.create({
   emptySlotAddText: {
     fontSize: 12,
     fontWeight: typography.weights.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   loggedFoodsCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     overflow: 'hidden',
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 1 },
@@ -507,7 +507,7 @@ const styles = StyleSheet.create({
   foodTitle: {
     fontSize: 14,
     fontWeight: typography.weights.bold,
-    color: '#111827',
+    color: '#111111',
     marginBottom: 2,
   },
   foodSubtitle: {
@@ -530,7 +530,7 @@ const styles = StyleSheet.create({
   kioskTag: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 6,
     paddingVertical: 1.5,
     borderRadius: radii.pill,
@@ -540,7 +540,7 @@ const styles = StyleSheet.create({
   kioskTagText: {
     fontSize: 10,
     fontWeight: typography.weights.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   foodItemRight: {
     alignItems: 'flex-end',
@@ -550,7 +550,7 @@ const styles = StyleSheet.create({
   foodCaloriesText: {
     fontSize: 14,
     fontWeight: typography.weights.bold,
-    color: '#111827',
+    color: '#111111',
   },
   actionIconBtn: {
     padding: 3,

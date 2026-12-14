@@ -152,7 +152,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   headerSubtitle: {
     fontSize: 11,
@@ -168,7 +168,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     overflow: 'hidden',
     ...Platform.select({
       ios: {
@@ -240,7 +240,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 12,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   metaRow: {
     flexDirection: 'row',
@@ -251,15 +251,15 @@ const styles = StyleSheet.create({
   priceText: {
     fontSize: 12.5,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   macroText: {
     fontSize: 10.5,
     fontWeight: '600',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   reorderButton: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     paddingVertical: 5.5,
     borderRadius: 6,
     alignItems: 'center',
@@ -268,7 +268,7 @@ const styles = StyleSheet.create({
   reorderButtonAdded: {
     backgroundColor: '#EAF4E3',
     borderWidth: 1,
-    borderColor: '#1D4D3E',
+    borderColor: '#2F7D16',
   },
   reorderButtonText: {
     color: '#FFFFFF',
@@ -276,6 +276,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   reorderButtonTextAdded: {
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
 });

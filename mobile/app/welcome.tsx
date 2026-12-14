@@ -1,7 +1,7 @@
 /**
  * NutriFlexs Welcome Gateway Screen
  *
- * Light Theme (#F7F8F6 canvas, #1D4D3E forest green):
+ * Light Theme (#FCFDFC canvas, #2F7D16 forest green):
  * - Top Header: Clean NutriFlexs brand mark on left; crisp "Log In" & "Sign Up" pills on top-right.
  * - Center Showcase: Header "What would you like to do today?"
  * - Two large visual cards:
@@ -54,7 +54,7 @@ export default function WelcomeScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <StatusBar style="dark" backgroundColor="#F7F8F6" />
+      <StatusBar style="dark" backgroundColor="#FCFDFC" />
 
       {/* Top Header with Clean NutriFlexs Brand Mark & Crisp Auth Pills */}
       <View style={styles.header}>
@@ -201,7 +201,7 @@ export default function WelcomeScreen() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F7F8F6', // Warm Off-White brand canvas
+    backgroundColor: '#FCFDFC', // Warm Off-White brand canvas
     paddingTop: Platform.OS === 'android' ? 28 : 0,
   },
   header: {
@@ -210,7 +210,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 20,
     paddingVertical: 14,
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
   },
   brandContainer: {
     flexDirection: 'row',
@@ -228,7 +228,7 @@ const styles = StyleSheet.create({
   brandName: {
     fontSize: 18,
     fontWeight: '800',
-    color: '#1D4D3E', // Forest Green brand text
+    color: '#2F7D16', // Forest Green brand text
     letterSpacing: -0.3,
   },
   authPillsRow: {
@@ -242,18 +242,18 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#D1D5DB',
+    borderColor: '#E5E7E2',
   },
   loginPillText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   signupPill: {
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 20,
-    backgroundColor: '#1D4D3E', // Deep Forest Green
+    backgroundColor: '#2F7D16',
   },
   signupPillText: {
     fontSize: 13,
@@ -274,35 +274,35 @@ const styles = StyleSheet.create({
   showcaseTitle: {
     fontSize: 27,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
     letterSpacing: -0.5,
     lineHeight: 33,
     marginBottom: 6,
   },
   showcaseSubtitle: {
     fontSize: 14,
-    color: '#6B7280',
+    color: '#4B5563',
     lineHeight: 20,
   },
   cardsContainer: {
-    gap: 20,
+    gap: 16,
   },
   visualCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 22,
+    borderRadius: 20,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
+    borderColor: '#E5E7E2',
+    shadowColor: '#24630F',
+    shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.06,
-    shadowRadius: 10,
-    elevation: 3,
+    shadowRadius: 8,
+    elevation: 2,
   },
   imageContainer: {
-    height: 195,
+    height: 184,
     position: 'relative',
-    backgroundColor: '#EBECE8',
+    backgroundColor: '#F3F7EE',
   },
   cardImage: {
     width: '100%',
@@ -323,7 +323,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(29, 77, 62, 0.9)',
+    backgroundColor: 'rgba(47, 125, 22, 0.92)',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 12,
@@ -419,14 +419,14 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   cardTitle: {
-    fontSize: 21,
+    fontSize: 20,
     fontWeight: '800',
-    color: '#1D4D3E', // Forest Green
+    color: '#111111',
     marginBottom: 4,
     letterSpacing: -0.2,
   },
   cardSubtitle: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '500',
     color: '#4B5563',
     lineHeight: 19,
@@ -435,7 +435,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     alignItems: 'center',
     justifyContent: 'center',
   },

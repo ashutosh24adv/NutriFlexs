@@ -565,7 +565,7 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
           {/* Feedback Banner */}
           {feedbackMsg && (
             <View style={styles.feedbackBanner}>
-              <Ionicons name="checkmark-circle" size={16} color="#1D4D3E" style={{ marginRight: 6 }} />
+              <Ionicons name="checkmark-circle" size={16} color="#2F7D16" style={{ marginRight: 6 }} />
               <Text style={styles.feedbackText}>{feedbackMsg}</Text>
             </View>
           )}
@@ -592,12 +592,12 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
                   onPress={() => setShowSlotPicker(!showSlotPicker)}
                   style={styles.slotPickerPill}
                 >
-                  <Ionicons name="time-outline" size={14} color="#1D4D3E" style={{ marginRight: 5 }} />
+                  <Ionicons name="time-outline" size={14} color="#2F7D16" style={{ marginRight: 5 }} />
                   <Text style={styles.slotPickerPillText}>{selectedMealSlot}</Text>
                   <Ionicons
                     name={showSlotPicker ? 'chevron-up' : 'chevron-down'}
                     size={14}
-                    color="#1D4D3E"
+                    color="#2F7D16"
                     style={{ marginLeft: 4 }}
                   />
                 </TouchableOpacity>
@@ -608,7 +608,7 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
                   onPress={() => setCurrentView('custom')}
                   style={styles.quickAddPillBtn}
                 >
-                  <Ionicons name="add" size={14} color="#1D4D3E" style={{ marginRight: 2 }} />
+                  <Ionicons name="add" size={14} color="#2F7D16" style={{ marginRight: 2 }} />
                   <Text style={styles.quickAddPillText}>Custom</Text>
                 </TouchableOpacity>
               </View>
@@ -636,7 +636,7 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
                         >
                           {slot}
                         </Text>
-                        {isSelected && <Ionicons name="checkmark" size={16} color="#1D4D3E" />}
+                        {isSelected && <Ionicons name="checkmark" size={16} color="#2F7D16" />}
                       </TouchableOpacity>
                     );
                   })}
@@ -711,7 +711,7 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
               {/* Food List View */}
               {isSearching ? (
                 <View style={styles.loadingContainer}>
-                  <ActivityIndicator size="small" color="#1D4D3E" />
+                  <ActivityIndicator size="small" color="#2F7D16" />
                 </View>
               ) : (
                 <ScrollView
@@ -799,7 +799,7 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
                 </TouchableOpacity>
 
                 <View style={styles.verifiedBadge}>
-                  <Ionicons name="shield-checkmark" size={13} color="#1D4D3E" style={{ marginRight: 4 }} />
+                  <Ionicons name="shield-checkmark" size={13} color="#2F7D16" style={{ marginRight: 4 }} />
                   <Text style={styles.verifiedBadgeText}>Verified FSSAI</Text>
                 </View>
               </View>
@@ -876,7 +876,7 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
                         }}
                         style={styles.stepperActionBtn}
                       >
-                        <Ionicons name="remove" size={20} color="#1D4D3E" />
+                        <Ionicons name="remove" size={20} color="#2F7D16" />
                       </TouchableOpacity>
 
                       <View style={styles.stepperValueCol}>
@@ -899,7 +899,7 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
                         }}
                         style={styles.stepperActionBtn}
                       >
-                        <Ionicons name="add" size={20} color="#1D4D3E" />
+                        <Ionicons name="add" size={20} color="#2F7D16" />
                       </TouchableOpacity>
                     </View>
 
@@ -1037,7 +1037,7 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
                   <View style={styles.macroRowsContainer}>
                     <View style={styles.macroStatRow}>
                       <View style={styles.macroStatLeft}>
-                        <View style={[styles.macroIconDot, { backgroundColor: '#1D4D3E' }]} />
+                        <View style={[styles.macroIconDot, { backgroundColor: '#2F7D16' }]} />
                         <Text style={styles.macroStatName}>Protein</Text>
                       </View>
                       <Text style={styles.macroStatValue}>
@@ -1177,14 +1177,14 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
                     />
                   </View>
                   <View style={styles.customMetricCol}>
-                    <Text style={[styles.metricInputLabel, { color: '#1D4D3E' }]}>Protein (g)</Text>
+                    <Text style={[styles.metricInputLabel, { color: '#2F7D16' }]}>Protein (g)</Text>
                     <RNTextInput
                       placeholder="20"
                       placeholderTextColor="#9CA3AF"
                       keyboardType="numeric"
                       value={customProtein}
                       onChangeText={setCustomProtein}
-                      style={[styles.customMetricInput, { borderColor: '#1D4D3E' }]}
+                      style={[styles.customMetricInput, { borderColor: '#2F7D16' }]}
                     />
                   </View>
                 </View>
@@ -1315,7 +1315,7 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
 // Styles
 // ─────────────────────────────────────────────
 
-const FOREST = '#1D4D3E';
+const FOREST = '#2F7D16';
 
 const styles = StyleSheet.create({
   overlay: {
@@ -1340,14 +1340,14 @@ const styles = StyleSheet.create({
     width: 36,
     height: 4,
     borderRadius: radii.pill,
-    backgroundColor: '#E5E7EB',
+    backgroundColor: '#E5E7E2',
     alignSelf: 'center',
     marginBottom: 8,
   },
   feedbackBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: radii.md,
@@ -1380,7 +1380,7 @@ const styles = StyleSheet.create({
   slotPickerPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: radii.pill,
@@ -1400,7 +1400,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: radii.pill,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
   },
   quickAddPillText: {
     fontSize: 12,
@@ -1413,7 +1413,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: radii.lg,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     marginBottom: 10,
     padding: 4,
     shadowColor: '#000000',
@@ -1431,7 +1431,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
   },
   slotDropdownItemActive: {
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
   },
   slotDropdownText: {
     fontSize: 13,
@@ -1452,13 +1452,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     height: 46,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     marginBottom: 8,
   },
   searchInput: {
     flex: 1,
     fontSize: 14,
-    color: '#111827',
+    color: '#111111',
   },
 
   // Filter Bar
@@ -1475,7 +1475,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     backgroundColor: '#F3F4F6',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
   },
   filterChipActive: {
     backgroundColor: FOREST,
@@ -1541,7 +1541,7 @@ const styles = StyleSheet.create({
   foodRowName: {
     fontSize: 14,
     fontWeight: typography.weights.bold,
-    color: '#111827',
+    color: '#111111',
     marginBottom: 2,
   },
   foodRowSubtitle: {
@@ -1550,7 +1550,7 @@ const styles = StyleSheet.create({
   },
   foodRowCalories: {
     fontWeight: typography.weights.bold,
-    color: '#111827',
+    color: '#111111',
   },
   foodRowRight: {
     paddingLeft: 4,
@@ -1578,7 +1578,7 @@ const styles = StyleSheet.create({
   verifiedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radii.pill,
@@ -1593,7 +1593,7 @@ const styles = StyleSheet.create({
   navBarCenterTitle: {
     fontSize: 15,
     fontWeight: typography.weights.bold,
-    color: '#111827',
+    color: '#111111',
   },
 
   // Detail View Content
@@ -1601,7 +1601,7 @@ const styles = StyleSheet.create({
     paddingBottom: 80,
   },
   heroCard: {
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     borderRadius: radii.lg,
     padding: 16,
     marginBottom: 14,
@@ -1611,7 +1611,7 @@ const styles = StyleSheet.create({
   heroTitle: {
     fontSize: 18,
     fontWeight: typography.weights.bold,
-    color: '#111827',
+    color: '#111111',
     marginBottom: 4,
   },
   heroSubtitle: {
@@ -1626,7 +1626,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     marginBottom: 12,
   },
   fieldSectionLabel: {
@@ -1689,7 +1689,7 @@ const styles = StyleSheet.create({
   stepperNumberInput: {
     fontSize: 26,
     fontWeight: typography.weights.bold,
-    color: '#111827',
+    color: '#111111',
     textAlign: 'center',
     height: 38,
   },
@@ -1784,7 +1784,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.lg,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     marginBottom: 16,
   },
   macroHeaderRow: {
@@ -1801,7 +1801,7 @@ const styles = StyleSheet.create({
   macroCaloriesValue: {
     fontSize: 30,
     fontWeight: typography.weights.bold,
-    color: '#111827',
+    color: '#111111',
   },
   macroCaloriesSub: {
     fontSize: 14,
@@ -1809,7 +1809,7 @@ const styles = StyleSheet.create({
     color: '#6B7280',
   },
   netWeightPill: {
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: radii.pill,
@@ -1852,7 +1852,7 @@ const styles = StyleSheet.create({
   macroStatValue: {
     fontSize: 14,
     fontWeight: typography.weights.bold,
-    color: '#111827',
+    color: '#111111',
   },
 
   // Sticky Bottom Action Bar
@@ -1901,7 +1901,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
     backgroundColor: '#F3F4F6',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
   },
   customSlotChipActive: {
     backgroundColor: FOREST,
@@ -1919,12 +1919,12 @@ const styles = StyleSheet.create({
   customInputBox: {
     backgroundColor: '#F9FAFB',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     borderRadius: radii.md,
     paddingHorizontal: 12,
     height: 44,
     fontSize: 13,
-    color: '#111827',
+    color: '#111111',
     marginBottom: 8,
   },
   customMetricsGrid: {
@@ -1944,13 +1944,13 @@ const styles = StyleSheet.create({
   customMetricInput: {
     backgroundColor: '#F9FAFB',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     borderRadius: radii.md,
     textAlign: 'center',
     height: 42,
     fontSize: 14,
     fontWeight: typography.weights.bold,
-    color: '#111827',
+    color: '#111111',
   },
 
   // Water View
@@ -2051,7 +2051,7 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 15,
     fontWeight: typography.weights.bold,
-    color: '#111827',
+    color: '#111111',
   },
   emptySub: {
     fontSize: 12,

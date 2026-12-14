@@ -177,7 +177,7 @@ export default function LoginScreen() {
             }}
             activeOpacity={0.7}
           >
-            <ChevronLeft size={22} color="#1D4D3E" />
+            <ChevronLeft size={22} color="#2F7D16" />
             <Text style={styles.backButtonText}>Back</Text>
           </TouchableOpacity>
         </View>
@@ -319,7 +319,7 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
   },
   scrollContent: {
     paddingHorizontal: 16,
@@ -340,7 +340,7 @@ const styles = StyleSheet.create({
   backButtonText: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#1D4D3E',
+    color: '#2F7D16',
     marginLeft: 2,
   },
   header: {
@@ -355,19 +355,19 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     marginRight: 6,
   },
   brandWordmark: {
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 1.2,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   title: {
     fontSize: 24,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
     marginBottom: 4,
     letterSpacing: -0.3,
   },
@@ -398,7 +398,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     marginBottom: 20,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
@@ -431,7 +431,7 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     fontSize: 14,
-    color: '#111827',
+    color: '#111111',
     height: '100%',
   },
   eyeButton: {
@@ -459,8 +459,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   checkboxActive: {
-    backgroundColor: '#1D4D3E',
-    borderColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
+    borderColor: '#2F7D16',
   },
   checkboxLabel: {
     fontSize: 12,
@@ -470,15 +470,15 @@ const styles = StyleSheet.create({
   forgotText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   submitButton: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     borderRadius: 12,
     height: 52,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#1D4D3E',
+    shadowColor: '#2F7D16',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 8,
@@ -510,7 +510,7 @@ const styles = StyleSheet.create({
   signupLink: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
 });
 

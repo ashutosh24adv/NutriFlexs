@@ -20,7 +20,7 @@ export interface CalorieBudgetCardProps {
 /**
  * CalorieBudgetCard - Hero circular progress ring for NutriFlex Health mode.
  * Specification:
- * - Solid #1D4D3E forest green stroke on #E5E7EB track using react-native-svg (strokeLinecap="round").
+ * - Solid #2F7D16 forest green stroke on #E5E7E2 track using react-native-svg (strokeLinecap="round").
  * - Center readout: Bold kcal left.
  * - Flanked on left by consumed calories and on right by target calories.
  * - Flat colors, off-white canvas and clean white card with 1px border.
@@ -101,21 +101,21 @@ export const CalorieBudgetCard: React.FC<CalorieBudgetCardProps> = ({
         {/* Center Circular Progress Ring */}
         <View style={styles.ringContainer}>
           <Svg width={size} height={size} style={{ transform: [{ rotate: '-90deg' }] }}>
-            {/* Background Track (#E5E7EB) */}
+            {/* Background Track (#E5E7E2) */}
             <Circle
               cx={center}
               cy={center}
               r={radius}
-              stroke="#E5E7EB"
+              stroke="#EAF4E3"
               strokeWidth={strokeWidth}
               fill="none"
             />
-            {/* Progress Arc (#1D4D3E Forest Green) */}
+            {/* Progress Arc (#2F7D16 NutriFlexs Green) */}
             <Circle
               cx={center}
               cy={center}
               r={radius}
-              stroke="#1D4D3E"
+              stroke="#2F7D16"
               strokeWidth={strokeWidth}
               strokeDasharray={`${circumference} ${circumference}`}
               strokeDashoffset={strokeDashoffset}
@@ -165,7 +165,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     padding: spacing.lg,
     marginHorizontal: spacing.lg,
     marginBottom: spacing.lg,
@@ -185,7 +185,7 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: radii.round,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
   },
   cardTitle: {
     fontSize: typography.sizes.sm,
@@ -210,7 +210,7 @@ const styles = StyleSheet.create({
     color: '#EA580C',
   },
   onTrackPill: {
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: spacing.sm,
     paddingVertical: 3,
     borderRadius: radii.pill,
@@ -218,7 +218,7 @@ const styles = StyleSheet.create({
   onTrackText: {
     fontSize: 11,
     fontWeight: typography.weights.bold,
-    color: '#1D4D3E',
+    color: '#24630F',
   },
   heroRow: {
     flexDirection: 'row',
@@ -295,6 +295,6 @@ const styles = StyleSheet.create({
   },
   formulaHighlight: {
     fontWeight: typography.weights.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
 });

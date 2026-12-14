@@ -327,7 +327,7 @@ export default function TrackCoachScreen() {
           <View style={styles.contextualHeader}>
             <View style={styles.contextualTitleRow}>
               <View style={styles.contextualIconCircle}>
-                <SlidersHorizontal size={16} color="#1D4D3E" />
+                <SlidersHorizontal size={16} color="#2F7D16" />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.contextualTitle}>Personalize your coaching</Text>
@@ -483,7 +483,7 @@ export default function TrackCoachScreen() {
 
           {/* Recommended Real Kiosk Menu Item */}
           <View style={styles.recommendedMealBox}>
-            <Dumbbell size={16} color="#1D4D3E" style={{ marginRight: 8 }} />
+            <Dumbbell size={16} color="#2F7D16" style={{ marginRight: 8 }} />
             <View style={{ flex: 1 }}>
               <Text style={styles.mealBoxTitle}>{recommendedMeal.name}</Text>
               <Text style={styles.mealBoxSub}>
@@ -529,7 +529,7 @@ export default function TrackCoachScreen() {
               onPress={() => handleAddWater(250)}
               style={styles.waterLogBtn}
             >
-              <Plus size={14} color="#1D4D3E" style={{ marginRight: 4 }} />
+              <Plus size={14} color="#2F7D16" style={{ marginRight: 4 }} />
               <Text style={styles.waterLogText}>+250ml (1 Glass)</Text>
             </TouchableOpacity>
 
@@ -538,7 +538,7 @@ export default function TrackCoachScreen() {
               onPress={() => handleAddWater(500)}
               style={styles.waterLogBtn}
             >
-              <Plus size={14} color="#1D4D3E" style={{ marginRight: 4 }} />
+              <Plus size={14} color="#2F7D16" style={{ marginRight: 4 }} />
               <Text style={styles.waterLogText}>+500ml (1 Bottle)</Text>
             </TouchableOpacity>
           </View>
@@ -548,7 +548,7 @@ export default function TrackCoachScreen() {
         <View style={styles.card}>
           <View style={styles.ruleBadgeRow}>
             <View style={styles.carbPill}>
-              <CheckCircle2 size={11} color="#1D4D3E" style={{ marginRight: 4 }} />
+              <CheckCircle2 size={11} color="#2F7D16" style={{ marginRight: 4 }} />
               <Text style={styles.carbPillText}>GLYCOGEN PACING</Text>
             </View>
             <Text style={styles.timestampText}>
@@ -571,7 +571,7 @@ export default function TrackCoachScreen() {
         {/* Coach Knowledge Base / FAQs */}
         <View style={styles.faqSection}>
           <View style={styles.faqHeaderRow}>
-            <HelpCircle size={16} color="#1D4D3E" style={{ marginRight: 6 }} />
+            <HelpCircle size={16} color="#2F7D16" style={{ marginRight: 6 }} />
             <Text style={styles.faqTitle}>Ask Coach: Quick Nutrition Answers</Text>
           </View>
 
@@ -609,7 +609,7 @@ export default function TrackCoachScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
   },
   scrollContent: {
     padding: spacing.lg,
@@ -626,7 +626,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: radii.round,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: spacing.sm,
@@ -646,7 +646,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     borderWidth: 1,
     borderColor: '#C6DED4',
     paddingHorizontal: spacing.md,
@@ -658,11 +658,11 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.medium,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   toastDismiss: {
     fontSize: typography.sizes.sm,
-    color: '#1D4D3E',
+    color: '#2F7D16',
     fontFamily: typography.fontFamilies.bold,
     marginLeft: 8,
   },
@@ -670,7 +670,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     padding: spacing.lg,
     marginBottom: spacing.lg,
   },
@@ -689,16 +689,16 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#1D4D3E',
+    borderColor: '#2F7D16',
   },
   scoreNumber: {
     fontSize: typography.sizes.sm,
     fontFamily: typography.fontFamilies.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   readinessTitle: {
     fontSize: typography.sizes.sm,
@@ -759,7 +759,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     padding: spacing.md,
     marginBottom: spacing.md,
   },
@@ -798,7 +798,7 @@ const styles = StyleSheet.create({
   carbPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radii.pill,
@@ -806,7 +806,7 @@ const styles = StyleSheet.create({
   carbPillText: {
     fontSize: 9,
     fontFamily: typography.fontFamilies.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   timestampText: {
     fontSize: 10,
@@ -829,12 +829,12 @@ const styles = StyleSheet.create({
   recommendedMealBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
     borderRadius: radii.md,
     padding: spacing.sm,
     marginBottom: spacing.sm,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
   },
   mealBoxTitle: {
     fontSize: 12,
@@ -848,7 +848,7 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   actionButton: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     borderRadius: radii.pill,
     paddingVertical: 10,
     alignItems: 'center',
@@ -867,7 +867,7 @@ const styles = StyleSheet.create({
   waterLogBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     borderRadius: radii.pill,
     paddingVertical: 7,
     paddingHorizontal: 12,
@@ -875,7 +875,7 @@ const styles = StyleSheet.create({
   waterLogText: {
     fontSize: 11,
     fontFamily: typography.fontFamilies.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   faqSection: {
     marginTop: spacing.md,
@@ -895,7 +895,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     padding: spacing.md,
     marginBottom: 8,
   },
@@ -930,7 +930,7 @@ const styles = StyleSheet.create({
     borderColor: '#C6DED4',
     padding: spacing.md,
     marginBottom: spacing.md,
-    shadowColor: '#1D4D3E',
+    shadowColor: '#2F7D16',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
     shadowRadius: 4,
@@ -947,7 +947,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -960,7 +960,7 @@ const styles = StyleSheet.create({
   contextualSub: {
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.medium,
-    color: '#1D4D3E',
+    color: '#2F7D16',
     marginTop: 1,
   },
   chipSectionLabel: {
@@ -979,14 +979,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#F3F4F6',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: radii.pill,
   },
   chipPillActive: {
-    backgroundColor: '#1D4D3E',
-    borderColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
+    borderColor: '#2F7D16',
   },
   chipPillActiveFocus: {
     backgroundColor: '#0F766E',
@@ -1006,7 +1006,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     paddingVertical: 10,
     borderRadius: radii.pill,
   },

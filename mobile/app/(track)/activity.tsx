@@ -206,7 +206,7 @@ export default function TrackActivityScreen() {
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeaderRow}>
             <View style={styles.titleWithIcon}>
-              <Ionicons name="fitness-outline" size={18} color="#1D4D3E" style={{ marginRight: 6 }} />
+              <Ionicons name="fitness-outline" size={18} color="#2F7D16" style={{ marginRight: 6 }} />
               <Text style={styles.sectionTitle}>Today's Activity</Text>
             </View>
             <TouchableOpacity
@@ -216,10 +216,10 @@ export default function TrackActivityScreen() {
               style={styles.syncBtn}
             >
               {isSyncActive ? (
-                <ActivityIndicator size="small" color="#1D4D3E" />
+                <ActivityIndicator size="small" color="#2F7D16" />
               ) : (
                 <>
-                  <Ionicons name="refresh" size={13} color="#1D4D3E" style={{ marginRight: 4 }} />
+                  <Ionicons name="refresh" size={13} color="#2F7D16" style={{ marginRight: 4 }} />
                   <Text style={styles.syncBtnText}>Sync Now</Text>
                 </>
               )}
@@ -236,8 +236,8 @@ export default function TrackActivityScreen() {
               style={styles.sensorTile}
             >
               <View style={styles.sensorTileTop}>
-                <View style={[styles.sensorIconCircle, { backgroundColor: '#E8F5E9' }]}>
-                  <Ionicons name="footsteps-outline" size={18} color="#1D4D3E" />
+                <View style={[styles.sensorIconCircle, { backgroundColor: '#EAF4E3' }]}>
+                  <Ionicons name="footsteps-outline" size={18} color="#2F7D16" />
                 </View>
                 <Text style={styles.sensorLabel}>Steps Today</Text>
               </View>
@@ -327,7 +327,7 @@ export default function TrackActivityScreen() {
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeaderRow}>
             <View style={styles.titleWithIcon}>
-              <Ionicons name="link-outline" size={18} color="#1D4D3E" style={{ marginRight: 6 }} />
+              <Ionicons name="link-outline" size={18} color="#2F7D16" style={{ marginRight: 6 }} />
               <Text style={styles.sectionTitle}>Platform Connections</Text>
             </View>
           </View>
@@ -335,11 +335,11 @@ export default function TrackActivityScreen() {
           {/* Primary Platform Card (Android Health Connect or Apple HealthKit) */}
           <View style={styles.platformCard}>
             <View style={styles.platformTopRow}>
-              <View style={[styles.platformIconCircle, { backgroundColor: isIOS ? '#FEE2E2' : '#E8F5E9' }]}>
+              <View style={[styles.platformIconCircle, { backgroundColor: isIOS ? '#FEE2E2' : '#EAF4E3' }]}>
                 <Ionicons
                   name={isIOS ? 'fitness' : 'heart-circle'}
                   size={24}
-                  color={isIOS ? '#DC2626' : '#1D4D3E'}
+                  color={isIOS ? '#DC2626' : '#2F7D16'}
                 />
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
@@ -403,7 +403,7 @@ export default function TrackActivityScreen() {
                 onPress={handleOpenSettings}
                 style={styles.openSettingsBtn}
               >
-                <Ionicons name="settings-outline" size={14} color="#1D4D3E" style={{ marginRight: 4 }} />
+                <Ionicons name="settings-outline" size={14} color="#2F7D16" style={{ marginRight: 4 }} />
                 <Text style={styles.openSettingsBtnText}>Open Settings</Text>
               </TouchableOpacity>
             </View>
@@ -427,8 +427,8 @@ export default function TrackActivityScreen() {
                         handleOpenSettings();
                       }
                     }}
-                    trackColor={{ false: '#E5E7EB', true: '#C6DED4' }}
-                    thumbColor={hasPermissions ? '#1D4D3E' : '#9CA3AF'}
+                    trackColor={{ false: '#E5E7E2', true: '#C6DED4' }}
+                    thumbColor={hasPermissions ? '#2F7D16' : '#9CA3AF'}
                   />
                 </View>
                 <Text style={styles.platformDesc}>
@@ -461,7 +461,7 @@ export default function TrackActivityScreen() {
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeaderRow}>
             <View style={styles.titleWithIcon}>
-              <Ionicons name="barbell-outline" size={18} color="#1D4D3E" style={{ marginRight: 6 }} />
+              <Ionicons name="barbell-outline" size={18} color="#2F7D16" style={{ marginRight: 6 }} />
               <Text style={styles.sectionTitle}>Workout Sessions</Text>
             </View>
             <View style={styles.workoutCountPill}>
@@ -474,7 +474,7 @@ export default function TrackActivityScreen() {
           {displayTelemetry.workoutsCount > 0 ? (
             <View style={styles.workoutSessionItem}>
               <View style={styles.workoutIconBox}>
-                <Ionicons name="fitness" size={20} color="#1D4D3E" />
+                <Ionicons name="fitness" size={20} color="#2F7D16" />
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
                 <Text style={styles.workoutSessionTitle}>Cult.fit Strength Session</Text>
@@ -504,7 +504,7 @@ export default function TrackActivityScreen() {
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeaderRow}>
             <View style={styles.titleWithIcon}>
-              <Ionicons name="time-outline" size={18} color="#1D4D3E" style={{ marginRight: 6 }} />
+              <Ionicons name="time-outline" size={18} color="#2F7D16" style={{ marginRight: 6 }} />
               <Text style={styles.sectionTitle}>Sync History</Text>
             </View>
           </View>
@@ -559,7 +559,7 @@ export default function TrackActivityScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
   },
   scrollContent: {
     paddingBottom: 80,
@@ -577,7 +577,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 10,
@@ -585,7 +585,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: typography.sizes.lg,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
   },
   subtitle: {
     fontSize: typography.sizes.xs,
@@ -597,7 +597,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
     borderWidth: 1,
     borderColor: '#C6DED4',
     marginHorizontal: spacing.lg,
@@ -615,11 +615,11 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.medium,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   toastDismiss: {
     fontSize: typography.sizes.sm,
-    color: '#1D4D3E',
+    color: '#2F7D16',
     paddingLeft: spacing.sm,
   },
   sectionCard: {
@@ -629,7 +629,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.xl,
     padding: spacing.md,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -644,7 +644,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: typography.sizes.sm,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
   },
   syncBtn: {
     flexDirection: 'row',
@@ -652,14 +652,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: radii.pill,
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
     borderWidth: 1,
     borderColor: '#C6DED4',
   },
   syncBtnText: {
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   telemetryGrid: {
     flexDirection: 'row',
@@ -669,7 +669,7 @@ const styles = StyleSheet.create({
   sensorTile: {
     flex: 1,
     minWidth: '46%',
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
     borderRadius: radii.lg,
     padding: spacing.sm,
     borderWidth: 1,
@@ -696,7 +696,7 @@ const styles = StyleSheet.create({
   sensorValue: {
     fontSize: typography.sizes.lg,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
     marginVertical: 2,
   },
   sensorSub: {
@@ -710,7 +710,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     marginBottom: spacing.sm,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     overflow: 'hidden',
   },
   platformTopRow: {
@@ -733,7 +733,7 @@ const styles = StyleSheet.create({
   platformName: {
     fontSize: typography.sizes.sm,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
   },
   platformDesc: {
     fontSize: 11,
@@ -747,7 +747,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
   },
   pillConnected: {
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
   },
   pillDisconnected: {
     backgroundColor: '#FEF3C7',
@@ -764,7 +764,7 @@ const styles = StyleSheet.create({
   },
   platformDivider: {
     height: 1,
-    backgroundColor: '#E5E7EB',
+    backgroundColor: '#E5E7E2',
     marginVertical: spacing.sm,
   },
   platformActionRow: {
@@ -778,7 +778,7 @@ const styles = StyleSheet.create({
   connectNowBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: radii.pill,
@@ -816,7 +816,7 @@ const styles = StyleSheet.create({
   openSettingsBtnText: {
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.medium,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   leftTextContainer: {
     flex: 1,
@@ -837,7 +837,7 @@ const styles = StyleSheet.create({
   textActionLinkText: {
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   sourceItemRow: {
     flexDirection: 'row',
@@ -857,7 +857,7 @@ const styles = StyleSheet.create({
   sourceName: {
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
   },
   sourcePackage: {
     fontSize: 10,
@@ -865,7 +865,7 @@ const styles = StyleSheet.create({
     color: '#6B7280',
   },
   sourceCountBadge: {
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radii.pill,
@@ -873,7 +873,7 @@ const styles = StyleSheet.create({
   sourceCountText: {
     fontSize: 10,
     fontFamily: typography.fontFamilies.medium,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   emptySourceCard: {
     padding: spacing.md,
@@ -889,7 +889,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   workoutCountPill: {
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radii.pill,
@@ -897,7 +897,7 @@ const styles = StyleSheet.create({
   workoutCountText: {
     fontSize: 11,
     fontFamily: typography.fontFamilies.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   workoutSessionItem: {
     flexDirection: 'row',
@@ -910,14 +910,14 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
     justifyContent: 'center',
     alignItems: 'center',
   },
   workoutSessionTitle: {
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
   },
   workoutSessionSub: {
     fontSize: 10,
@@ -927,7 +927,7 @@ const styles = StyleSheet.create({
   verifiedWorkoutBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radii.pill,
@@ -986,10 +986,10 @@ const styles = StyleSheet.create({
   historyTimestamp: {
     fontSize: 11,
     fontFamily: typography.fontFamilies.bold,
-    color: '#111827',
+    color: '#111111',
   },
   syncStatusPill: {
-    backgroundColor: '#E8F5E9',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: radii.pill,
@@ -997,7 +997,7 @@ const styles = StyleSheet.create({
   syncStatusPillText: {
     fontSize: 9,
     fontFamily: typography.fontFamilies.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   historySummary: {
     fontSize: 11,

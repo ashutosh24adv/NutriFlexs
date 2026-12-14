@@ -9,7 +9,7 @@ import { DualModeHeader } from '../../src/components/DualModeHeader';
 export default function TrackLayout() {
   return (
     <View style={styles.container}>
-      <StatusBar style="light" backgroundColor="#1D4D3E" />
+      <StatusBar style="light" backgroundColor="#2F7D16" />
 
       {/* Unified Brand Green Header with Kiosk Picker, Avatar Initials, & Mode Switcher */}
       <DualModeHeader activeTab="track" />
@@ -17,11 +17,19 @@ export default function TrackLayout() {
       <Tabs
         screenOptions={{
           headerShown: false,
-          tabBarActiveTintColor: colors.brandGreen,
-          tabBarInactiveTintColor: colors.text.muted,
+          tabBarActiveTintColor: colors.primary,
+          tabBarInactiveTintColor: colors.text.secondary,
+          tabBarLabelStyle: {
+            fontSize: 11,
+            fontWeight: '600',
+          },
           tabBarStyle: {
             backgroundColor: colors.surface,
-            borderTopColor: colors.borderSubtle,
+            borderTopColor: colors.border,
+            borderTopWidth: 1,
+            height: 60,
+            paddingTop: 4,
+            paddingBottom: 6,
           },
         }}
       >

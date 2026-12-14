@@ -119,6 +119,8 @@ declare module 'react-native' {
 
   export interface TouchableOpacityProps extends ViewProps {
     onPress?: () => void;
+    onPressIn?: () => void;
+    onPressOut?: () => void;
     activeOpacity?: number;
     disabled?: boolean;
     hitSlop?: Insets | number;
@@ -257,13 +259,23 @@ declare module 'react-native' {
       setValue(value: number): void;
       interpolate(config: any): any;
     }
-    export function timing(value: any, config: any): { start: (callback?: (result: { finished: boolean }) => void) => void };
-    export function sequence(animations: any[]): { start: (callback?: (result: { finished: boolean }) => void) => void };
-    export function parallel(animations: any[]): { start: (callback?: (result: { finished: boolean }) => void) => void };
-    export function delay(time: number): any;
+    export interface CompositeAnimation {
+      start: (callback?: (result: { finished: boolean }) => void) => void;
+      stop: () => void;
+    }
+    export function timing(value: any, config: any): CompositeAnimation;
+    export function spring(value: any, config: any): CompositeAnimation;
+    export function loop(animation: CompositeAnimation, config?: { iterations?: number }): CompositeAnimation;
+    export function sequence(animations: any[]): CompositeAnimation;
+    export function parallel(animations: any[]): CompositeAnimation;
+    export function delay(time: number): CompositeAnimation;
     export const View: React.FC<any>;
     export const Text: React.FC<any>;
   }
+
+  export const AccessibilityInfo: {
+    isReduceMotionEnabled: () => Promise<boolean>;
+  };
 
   export const Easing: {
     linear: (t: number) => number;

@@ -75,7 +75,7 @@ const styles = StyleSheet.create({
     zIndex: 999,
   },
   cartBar: {
-    backgroundColor: '#1D4D3E', // Solid Deep Forest Green
+    backgroundColor: '#2F7D16',
     borderRadius: 16,
     paddingVertical: 14,
     paddingHorizontal: 20,
@@ -84,9 +84,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     ...Platform.select({
       ios: {
-        shadowColor: '#1D4D3E',
+        shadowColor: '#24630F',
         shadowOffset: { width: 0, height: 6 },
-        shadowOpacity: 0.35,
+        shadowOpacity: 0.3,
         shadowRadius: 10,
       },
       android: {

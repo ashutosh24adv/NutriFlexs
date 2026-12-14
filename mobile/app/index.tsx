@@ -225,7 +225,7 @@ export default function BrandIntroScreen() {
 
   return (
     <View style={styles.container}>
-      <StatusBar style="dark" backgroundColor="#F7F8F6" />
+      <StatusBar style="dark" backgroundColor="#FCFDFC" />
 
       {/* Ambient Forest Green Backdrop Glow */}
       <Animated.View
@@ -272,7 +272,7 @@ export default function BrandIntroScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6', // Warm Off-White brand background
+    backgroundColor: '#FCFDFC', // Warm Off-White brand background
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -282,7 +282,7 @@ const styles = StyleSheet.create({
     width: 360,
     height: 360,
     borderRadius: 180,
-    backgroundColor: '#1D4D3E', // Forest Green ambient tone
+    backgroundColor: '#2F7D16', // Forest Green ambient tone
     opacity: 0.05,
   },
   brandWrapper: {
@@ -298,7 +298,7 @@ const styles = StyleSheet.create({
   brandWordmark: {
     fontSize: 42,
     fontWeight: '900',
-    color: '#1D4D3E', // Deep Forest Green
+    color: '#2F7D16', // Deep Forest Green
     letterSpacing: 5.5,
     textAlign: 'center',
     includeFontPadding: false,
@@ -319,7 +319,7 @@ const styles = StyleSheet.create({
   taglineText: {
     fontSize: 11,
     fontWeight: '800',
-    color: '#1D4D3E', // Deep Forest Green subtle accent
+    color: '#2F7D16', // Deep Forest Green subtle accent
     opacity: 0.75,
     letterSpacing: 2.2,
     textAlign: 'center',

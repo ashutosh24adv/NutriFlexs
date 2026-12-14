@@ -31,6 +31,7 @@ import { FuelPointsHeroCard } from '../src/components/rewards/FuelPointsHeroCard
 import { EarnPointsSection } from '../src/components/rewards/EarnPointsSection';
 import { RedeemRewardsSection } from '../src/components/rewards/RedeemRewardsSection';
 import { TransactionRow } from '../src/components/rewards/TransactionRow';
+import { CardSkeleton, FadeInView, ScreenHeader, StateView } from '../src/components/ui';
 
 export default function RewardsScreen() {
   const router = useRouter();
@@ -166,57 +167,37 @@ export default function RewardsScreen() {
   return (
     <View style={styles.container}>
       {/* Top Bar */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          activeOpacity={0.7}
-          onPress={() => router.back()}
-          style={styles.backBtn}
-        >
-          <ArrowLeft size={20} color="#111111" />
-        </TouchableOpacity>
-        <View style={styles.headerTitleWrap}>
-          <Award size={18} color="#2F7D16" />
-          <Text style={styles.headerTitle}>FuelPoints Rewards</Text>
-        </View>
-        <View style={{ width: 36 }} />
-      </View>
+      <ScreenHeader
+        title="FuelPoints Rewards"
+        icon={<Award size={18} color="#2F7D16" />}
+        onBack={() => router.back()}
+      />
 
       {isGuest ? (
         <View style={styles.centerBox}>
-          <View style={styles.emptyIconCircle}>
-            <Award size={28} color="#2F7D16" />
-          </View>
-          <Text style={styles.stateTitle}>Sign in to view FuelPoints</Text>
-          <Text style={styles.stateDesc}>
-            Earn FuelPoints for daily check-ins, meal logging, hydration goals, and NutriFlexs orders.
-          </Text>
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => router.push('/auth/login')}
-            style={styles.primaryBtn}
-          >
-            <LogIn size={16} color="#FFFFFF" />
-            <Text style={styles.primaryBtnText}>Sign In</Text>
-          </TouchableOpacity>
+          <StateView
+            title="Sign in to view FuelPoints"
+            description="Earn FuelPoints for daily check-ins, meal logging, hydration goals, and NutriFlexs orders."
+            icon={<Award size={26} color="#2F7D16" />}
+            actionLabel="Sign In"
+            onAction={() => router.push('/auth/login')}
+          />
         </View>
       ) : loading && !data ? (
-        <View style={styles.centerBox}>
-          <ActivityIndicator size="large" color="#2F7D16" />
-          <Text style={styles.loadingText}>Loading your FuelPoints...</Text>
+        <View style={styles.skeletonList}>
+          <CardSkeleton height={160} />
+          <CardSkeleton height={120} />
+          <CardSkeleton height={110} />
         </View>
       ) : errorMsg && !data ? (
         <View style={styles.centerBox}>
-          <AlertCircle size={28} color="#EF4444" />
-          <Text style={styles.stateTitle}>Could not load FuelPoints</Text>
-          <Text style={styles.stateDesc}>{errorMsg}</Text>
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => loadDashboard(false)}
-            style={styles.primaryBtn}
-          >
-            <RefreshCw size={15} color="#FFFFFF" />
-            <Text style={styles.primaryBtnText}>Retry</Text>
-          </TouchableOpacity>
+          <StateView
+            variant="error"
+            title="Could not load FuelPoints"
+            description={errorMsg}
+            actionLabel="Retry"
+            onAction={() => loadDashboard(false)}
+          />
         </View>
       ) : data ? (
         <FlatList
@@ -258,10 +239,12 @@ export default function RewardsScreen() {
                 </View>
               ) : null}
 
-              <FuelPointsHeroCard
-                account={data.account}
-                nextReward={data.nextReward}
-              />
+              <FadeInView>
+                <FuelPointsHeroCard
+                  account={data.account}
+                  nextReward={data.nextReward}
+                />
+              </FadeInView>
 
               <EarnPointsSection
                 checkedInToday={data.dailyCheckIn.checkedInToday}
@@ -354,6 +337,10 @@ const styles = StyleSheet.create({
   listContent: {
     padding: 16,
     paddingBottom: 36,
+  },
+  skeletonList: {
+    padding: 16,
+    gap: 12,
   },
   banner: {
     flexDirection: 'row',

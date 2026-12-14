@@ -35,11 +35,11 @@ const DEFAULT_WEEK_DATA: DailyMacroData[] = [
  * StackedBarChart - 7-day Mon-Sun stacked capsule pill bar chart.
  * Specification:
  * - 7 days (Mon-Sun) stacked capsule pills
- * - #1D4D3E (Forest Green - Protein)
+ * - #2F7D16 (Forest Green - Protein)
  * - #F59E0B (Amber - Carbs)
  * - #EA580C (Coral - Fat)
- * - Track: #E5E7EB
- * - Clean white card with 1px solid #EBECE8 border. Flat colors, no gradients.
+ * - Track: #E5E7E2
+ * - Clean white card with 1px solid #E5E7E2 border. Flat colors, no gradients.
  */
 export const StackedBarChart: React.FC<StackedBarChartProps> = ({
   data = DEFAULT_WEEK_DATA,
@@ -114,11 +114,11 @@ export const StackedBarChart: React.FC<StackedBarChartProps> = ({
                     { height: `${carbsPct * barHeightRatio}%`, backgroundColor: '#F59E0B' },
                   ]}
                 />
-                {/* Protein (Forest Green #1D4D3E) at bottom */}
+                {/* Protein (Forest Green #2F7D16) at bottom */}
                 <View
                   style={[
                     styles.segment,
-                    { height: `${proteinPct * barHeightRatio}%`, backgroundColor: '#1D4D3E' },
+                    { height: `${proteinPct * barHeightRatio}%`, backgroundColor: '#2F7D16' },
                   ]}
                 />
               </View>
@@ -143,7 +143,7 @@ export const StackedBarChart: React.FC<StackedBarChartProps> = ({
       {/* Legend Row */}
       <View style={styles.legendRow}>
         <View style={styles.legendItem}>
-          <View style={[styles.legendDot, { backgroundColor: '#1D4D3E' }]} />
+          <View style={[styles.legendDot, { backgroundColor: '#2F7D16' }]} />
           <Text style={styles.legendLabel}>Protein</Text>
         </View>
         <View style={styles.legendItem}>
@@ -164,7 +164,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     padding: spacing.lg,
     marginHorizontal: spacing.lg,
     marginBottom: spacing.md,
@@ -188,17 +188,17 @@ const styles = StyleSheet.create({
     fontWeight: typography.weights.medium,
   },
   avgPill: {
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: radii.pill,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
   },
   avgText: {
     fontSize: 11,
     fontWeight: typography.weights.bold,
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   chartArea: {
     flexDirection: 'row',
@@ -226,15 +226,15 @@ const styles = StyleSheet.create({
   capsuleTrack: {
     width: 24,
     height: 124,
-    backgroundColor: '#E5E7EB',
+    backgroundColor: '#E5E7E2',
     borderRadius: 12,
     overflow: 'hidden',
     justifyContent: 'flex-end',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
   },
   capsuleTrackSelected: {
-    borderColor: '#1D4D3E',
+    borderColor: '#2F7D16',
     borderWidth: 1.5,
   },
   segment: {
@@ -247,7 +247,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
   },
   todayPill: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
   },
   dayText: {
     fontSize: 11,

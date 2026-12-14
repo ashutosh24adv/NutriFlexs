@@ -17,6 +17,7 @@ declare module 'expo-router' {
       headerShown?: boolean;
       tabBarActiveTintColor?: string;
       tabBarInactiveTintColor?: string;
+      tabBarLabelStyle?: any;
       tabBarStyle?: any;
     };
     children?: React.ReactNode;

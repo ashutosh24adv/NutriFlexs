@@ -1,61 +1,71 @@
 /**
  * NutriFlexs Mobile Design System - Color Palette
- * Approved brand palette: Deep Forest Green (#1D4D3E), Off-white canvas (#F7F8F6),
- * clean white cards, Amber (#F59E0B), Coral (#EA580C), Green (#22C55E), no gradients.
+ * Unified NutriFlexs brand identity:
+ * Primary green (#2F7D16), Deep green (#24630F), Fresh green (#4E9F2F),
+ * Light green (#EAF4E3), Soft sage (#F3F7EE), Background (#FCFDFC),
+ * Surface (#FFFFFF), Text (#111111 / #4B5563), Border (#E5E7E2).
  */
 export const colors = {
-  // Core Strict Light Theme Palette
-  canvas: '#F7F8F6', // Off-white canvas
-  surface: '#FFFFFF', // Clean pure white surface
-  surfaceMuted: '#F3F4F1', // Secondary surface
-  border: '#E5E7EB', // Neutral light border
-  borderSubtle: '#EBECE8', // Subtle card border
-  borderDark: '#D1D5DB',
+  // Core Brand Palette
+  primary: '#2F7D16',
+  primaryDeep: '#24630F',
+  primaryFresh: '#4E9F2F',
+  brandGreen: '#2F7D16',
+  brandGreenDark: '#24630F',
+  brandGreenFresh: '#4E9F2F',
+  brandGreenLight: '#EAF4E3',
+  brandGreenSoft: '#F3F7EE',
 
-  // Deep Forest Green
-  primary: '#1D4D3E',
-  brandGreen: '#1D4D3E', // Primary Forest Green
-  brandGreenDark: '#1B5E20', // Deep Forest Green Variant
-  brandGreenLight: '#E8F2EC', // Soft sage/forest tint
-  brandGreenSoft: '#F0F6F2', // Very soft green tint
+  // Surfaces & Backgrounds
+  canvas: '#FCFDFC',
+  background: '#FCFDFC',
+  surface: '#FFFFFF',
+  surfaceMuted: '#F3F7EE',
+  border: '#E5E7E2',
+  borderSubtle: '#E5E7E2',
+  borderDark: '#D1D5DB',
 
   // Semantic Accent Colors
   amber: '#F59E0B',
   coral: '#EA580C',
-  green: '#22C55E',
+  green: '#4E9F2F',
 
   // Macro Palette
   macros: {
-    protein: '#1D4D3E', // Forest Green (Protein)
-    carbs: '#F59E0B', // Amber (Carbs)
-    fat: '#EA580C', // Coral (Fat)
-    calories: '#EA580C', // Coral / Calories
+    protein: '#2F7D16',
+    carbs: '#F59E0B',
+    fat: '#EA580C',
+    calories: '#24630F',
   },
 
   // Typography / Neutral Colors
   text: {
-    primary: '#111827', // High contrast charcoal/near-black
-    secondary: '#4B5563', // Slate gray
-    muted: '#9CA3AF', // Subtle helper text
-    inverse: '#FFFFFF', // Text on dark/brand backgrounds
-    brand: '#1D4D3E', // Branded text accent
+    primary: '#111111',
+    secondary: '#4B5563',
+    muted: '#6B7280',
+    inverse: '#FFFFFF',
+    brand: '#2F7D16',
   },
 
   // Functional Status
   status: {
-    success: '#22C55E',
-    warning: '#F59E0B',
-    error: '#EF4444',
-    info: '#3B82F6',
+    success: '#2F7D16',
+    successBg: '#EAF4E3',
+    warning: '#D97706',
+    warningBg: '#FEF3C7',
+    error: '#DC2626',
+    errorBg: '#FEF2F2',
+    info: '#0284C7',
+    infoBg: '#E0F2FE',
   },
 
   // Food Indicators
-  veg: '#22C55E',
+  veg: '#2F7D16',
   nonVeg: '#EA580C',
 
   // Interactive
-  overlay: 'rgba(0, 0, 0, 0.45)',
-  ripple: 'rgba(29, 77, 62, 0.12)',
+  overlay: 'rgba(17, 17, 17, 0.45)',
+  ripple: 'rgba(47, 125, 22, 0.12)',
 } as const;
 
 export type Colors = typeof colors;

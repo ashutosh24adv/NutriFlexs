@@ -29,12 +29,12 @@ interface MacroColumnConfig {
 /**
  * MacroRings - 3-column macro progress strips for NutriFlex Health mode.
  * Specification:
- * - Protein (default target: 120g, #1D4D3E Forest Green)
+ * - Protein (default target: 120g, #2F7D16 Forest Green)
  * - Carbohydrates (default target: 250g, #F59E0B Amber)
  * - Fat (default target: 65g, #EA580C Coral)
  * - Zero mock data: defaults to 0g logged with 0% progress bars.
- * - Flat rounded progress pills on #E5E7EB track.
- * - Clean white card with 1px border #EBECE8.
+ * - Flat rounded progress pills on #E5E7E2 track.
+ * - Clean white card with 1px border #E5E7E2.
  */
 export const MacroRings: React.FC<MacroRingsProps> = ({
   carbs,
@@ -61,8 +61,8 @@ export const MacroRings: React.FC<MacroRingsProps> = ({
       shortName: 'Protein',
       current: resolvedProtein.current,
       target: resolvedProtein.target,
-      color: '#1D4D3E', // Forest Green
-      softBg: '#E8F1ED',
+      color: '#2F7D16',
+      softBg: '#EAF4E3',
     },
     {
       key: 'carbs',
@@ -124,7 +124,7 @@ export const MacroRings: React.FC<MacroRingsProps> = ({
                     cx={center}
                     cy={center}
                     r={radius}
-                    stroke="#E5E7EB"
+                    stroke="#E5E7E2"
                     strokeWidth={strokeWidth}
                     fill="none"
                   />
@@ -199,7 +199,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     padding: spacing.lg,
     marginHorizontal: spacing.lg,
     marginBottom: spacing.lg,
@@ -229,12 +229,12 @@ const styles = StyleSheet.create({
   column: {
     flex: 1,
     alignItems: 'center',
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
     borderRadius: 16,
     paddingVertical: spacing.md,
     paddingHorizontal: spacing.xs,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
   },
   miniRingWrapper: {
     width: 44,
@@ -277,7 +277,7 @@ const styles = StyleSheet.create({
   pillTrack: {
     width: '84%',
     height: 6,
-    backgroundColor: '#E5E7EB',
+    backgroundColor: '#E5E7E2',
     borderRadius: radii.pill,
     overflow: 'hidden',
     marginBottom: 8,

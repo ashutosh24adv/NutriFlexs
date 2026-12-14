@@ -256,7 +256,7 @@ export default function HealthConnectionsScreen() {
       permissionGranted: hasPermissions && (permissions?.steps ?? true),
       permissionLabel: hasPermissions ? 'Read Granted' : 'Permission Required',
       icon: 'footsteps-outline',
-      accentColor: '#1D4D3E',
+      accentColor: '#2F7D16',
     },
     {
       id: 'active_calories',
@@ -449,7 +449,7 @@ export default function HealthConnectionsScreen() {
           onPress={() => router.back()}
           style={styles.backButton}
         >
-          <Ionicons name="arrow-back" size={22} color="#1D4D3E" />
+          <Ionicons name="arrow-back" size={22} color="#2F7D16" />
         </TouchableOpacity>
 
         <View style={styles.headerTitleContainer}>
@@ -464,9 +464,9 @@ export default function HealthConnectionsScreen() {
           style={styles.headerSyncButton}
         >
           {isSyncActive ? (
-            <ActivityIndicator size="small" color="#1D4D3E" />
+            <ActivityIndicator size="small" color="#2F7D16" />
           ) : (
-            <Ionicons name="sync-outline" size={20} color="#1D4D3E" />
+            <Ionicons name="sync-outline" size={20} color="#2F7D16" />
           )}
         </TouchableOpacity>
       </View>
@@ -478,10 +478,10 @@ export default function HealthConnectionsScreen() {
         {/* Toast Notice */}
         {toastMessage && (
           <View style={styles.toastBanner}>
-            <Ionicons name="checkmark-circle" size={16} color="#1D4D3E" style={{ marginRight: 6 }} />
+            <Ionicons name="checkmark-circle" size={16} color="#2F7D16" style={{ marginRight: 6 }} />
             <Text style={styles.toastText}>{toastMessage}</Text>
             <TouchableOpacity onPress={() => setToastMessage(null)}>
-              <Ionicons name="close" size={16} color="#1D4D3E" />
+              <Ionicons name="close" size={16} color="#2F7D16" />
             </TouchableOpacity>
           </View>
         )}
@@ -495,7 +495,7 @@ export default function HealthConnectionsScreen() {
               <Ionicons
                 name={isIOS ? 'fitness' : 'heart-circle'}
                 size={28}
-                color="#1D4D3E"
+                color="#2F7D16"
               />
             </View>
             <View style={styles.platformTextCol}>
@@ -536,7 +536,7 @@ export default function HealthConnectionsScreen() {
               onPress={handleOpenSystemSettings}
               style={styles.secondaryActionButton}
             >
-              <Ionicons name="settings-outline" size={16} color="#1D4D3E" style={{ marginRight: 6 }} />
+              <Ionicons name="settings-outline" size={16} color="#2F7D16" style={{ marginRight: 6 }} />
               <Text style={styles.secondaryActionText}>Open System Health Settings</Text>
             </TouchableOpacity>
           </View>
@@ -547,7 +547,7 @@ export default function HealthConnectionsScreen() {
         {/* ========================================================================= */}
         <View style={styles.sectionHeaderRow}>
           <View style={styles.sectionHeaderIcon}>
-            <Ionicons name="git-network-outline" size={18} color="#1D4D3E" />
+            <Ionicons name="git-network-outline" size={18} color="#2F7D16" />
           </View>
           <View>
             <Text style={styles.sectionTitle}>Supported Apps & Devices</Text>
@@ -562,7 +562,7 @@ export default function HealthConnectionsScreen() {
             <View key={source.id} style={styles.sourceCard}>
               <View style={styles.sourceCardHeader}>
                 <View style={styles.sourceIconBubble}>
-                  <Ionicons name={source.icon} size={20} color="#1D4D3E" />
+                  <Ionicons name={source.icon} size={20} color="#2F7D16" />
                 </View>
                 <View style={styles.sourceNameCol}>
                   <Text style={styles.sourceName}>{source.name}</Text>
@@ -604,7 +604,7 @@ export default function HealthConnectionsScreen() {
         {/* ========================================================================= */}
         <View style={styles.sectionHeaderRow}>
           <View style={styles.sectionHeaderIcon}>
-            <Ionicons name="fitness-outline" size={18} color="#1D4D3E" />
+            <Ionicons name="fitness-outline" size={18} color="#2F7D16" />
           </View>
           <View>
             <Text style={styles.sectionTitle}>Activity Metrics</Text>
@@ -640,7 +640,7 @@ export default function HealthConnectionsScreen() {
                   <Ionicons
                     name={stream.permissionGranted ? 'checkmark-circle' : 'alert-circle-outline'}
                     size={14}
-                    color={stream.permissionGranted ? '#1D4D3E' : '#B45309'}
+                    color={stream.permissionGranted ? '#2F7D16' : '#B45309'}
                     style={{ marginRight: 4 }}
                   />
                   <Text
@@ -672,7 +672,7 @@ export default function HealthConnectionsScreen() {
         {/* ========================================================================= */}
         <View style={styles.sectionHeaderRow}>
           <View style={styles.sectionHeaderIcon}>
-            <Ionicons name="cloud-done-outline" size={18} color="#1D4D3E" />
+            <Ionicons name="cloud-done-outline" size={18} color="#2F7D16" />
           </View>
           <View>
             <Text style={styles.sectionTitle}>Sync History</Text>
@@ -705,7 +705,7 @@ export default function HealthConnectionsScreen() {
 
                   <View style={styles.historyStatusCol}>
                     <View style={styles.syncBadge}>
-                      <Ionicons name="checkmark-circle" size={12} color="#1D4D3E" style={{ marginRight: 4 }} />
+                      <Ionicons name="checkmark-circle" size={12} color="#2F7D16" style={{ marginRight: 4 }} />
                       <Text style={styles.syncBadgeText}>{item.syncStatus}</Text>
                     </View>
                   </View>
@@ -751,7 +751,7 @@ export default function HealthConnectionsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6', // Warm Off-White canvas
+    backgroundColor: '#FCFDFC', // Warm Off-White canvas
   },
   header: {
     flexDirection: 'row',
@@ -762,15 +762,15 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#EBECE8',
+    borderBottomColor: '#E5E7E2',
   },
   backButton: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -793,7 +793,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -805,7 +805,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     borderWidth: 1,
     borderColor: '#C6DED4',
     borderRadius: 12,
@@ -816,7 +816,7 @@ const styles = StyleSheet.create({
   toastText: {
     flex: 1,
     fontSize: 12,
-    color: '#1D4D3E',
+    color: '#2F7D16',
     fontWeight: '600',
   },
 
@@ -825,7 +825,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     padding: 16,
     marginBottom: 20,
   },
@@ -838,7 +838,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
@@ -875,7 +875,7 @@ const styles = StyleSheet.create({
   statusPillConnected: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     borderWidth: 1,
     borderColor: '#C6DED4',
     paddingHorizontal: 8,
@@ -892,7 +892,7 @@ const styles = StyleSheet.create({
   statusTextConnected: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   statusPillAmber: {
     flexDirection: 'row',
@@ -944,13 +944,13 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   primaryActionButton: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     height: 48,
     borderRadius: 24,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#1D4D3E',
+    shadowColor: '#2F7D16',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.12,
     shadowRadius: 4,
@@ -966,13 +966,13 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 22,
     borderWidth: 1,
-    borderColor: '#1D4D3E',
+    borderColor: '#2F7D16',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
   },
   secondaryActionText: {
-    color: '#1D4D3E',
+    color: '#2F7D16',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -988,7 +988,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -1013,7 +1013,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     padding: 14,
   },
   sourceCardHeader: {
@@ -1025,9 +1025,9 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -1048,7 +1048,7 @@ const styles = StyleSheet.create({
   sourceStatusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 999,
@@ -1069,7 +1069,7 @@ const styles = StyleSheet.create({
   sourceStatusText: {
     fontSize: 9,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   sourceStatusTextStandby: {
     color: '#6B7280',
@@ -1089,7 +1089,7 @@ const styles = StyleSheet.create({
   },
   sourceSyncText: {
     fontSize: 10,
-    color: '#1D4D3E',
+    color: '#2F7D16',
     fontWeight: '600',
   },
 
@@ -1102,7 +1102,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     padding: 14,
   },
   streamTopRow: {
@@ -1146,7 +1146,7 @@ const styles = StyleSheet.create({
   permissionBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 999,
@@ -1157,7 +1157,7 @@ const styles = StyleSheet.create({
   permissionText: {
     fontSize: 9,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   permissionTextNeeded: {
     color: '#B45309',
@@ -1185,7 +1185,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     paddingHorizontal: 14,
     marginBottom: 20,
   },
@@ -1231,7 +1231,7 @@ const styles = StyleSheet.create({
   syncBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     borderWidth: 1,
     borderColor: '#C6DED4',
     paddingHorizontal: 8,
@@ -1241,7 +1241,7 @@ const styles = StyleSheet.create({
   syncBadgeText: {
     fontSize: 9,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   httpStatusText: {
     fontSize: 9,
@@ -1253,7 +1253,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     padding: 24,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1278,13 +1278,13 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   bottomSyncButton: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     height: 52,
     borderRadius: 26,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#1D4D3E',
+    shadowColor: '#2F7D16',
     shadowOffset: { width: 0, height: 3 },
     shadowOpacity: 0.15,
     shadowRadius: 6,

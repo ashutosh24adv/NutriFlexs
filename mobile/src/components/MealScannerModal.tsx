@@ -402,7 +402,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
         <View style={styles.header}>
           <View style={styles.headerLeft}>
             <View style={styles.headerIconCircle}>
-              <Ionicons name="camera" size={20} color="#1D4D3E" />
+              <Ionicons name="camera" size={20} color="#2F7D16" />
             </View>
             <View>
               <Text style={styles.headerTitle}>AI Snap-to-Calorie</Text>
@@ -435,7 +435,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
           {!imageUri ? (
             <View style={styles.pickerHeroCard}>
               <View style={styles.heroCameraCircle}>
-                <Ionicons name="scan-outline" size={40} color="#1D4D3E" />
+                <Ionicons name="scan-outline" size={40} color="#2F7D16" />
               </View>
               <Text style={styles.pickerHeroTitle}>Scan Any Meal or Snack</Text>
               <Text style={styles.pickerHeroSubtitle}>
@@ -458,7 +458,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
                   style={styles.secondaryGalleryBtn}
                   onPress={() => handlePickImage(false)}
                 >
-                  <Ionicons name="images-outline" size={18} color="#1D4D3E" style={{ marginRight: 8 }} />
+                  <Ionicons name="images-outline" size={18} color="#2F7D16" style={{ marginRight: 8 }} />
                   <Text style={styles.secondaryGalleryText}>Choose from Gallery</Text>
                 </TouchableOpacity>
               </View>
@@ -514,7 +514,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
                 </View>
                 <View style={styles.statDivider} />
                 <View style={styles.totalStatBox}>
-                  <Text style={[styles.totalStatVal, { color: '#1D4D3E' }]}>
+                  <Text style={[styles.totalStatVal, { color: '#2F7D16' }]}>
                     {Math.round(scanResult.totals.protein * portionMultiplier * 10) / 10}g
                   </Text>
                   <Text style={styles.totalStatLabel}>Protein</Text>
@@ -567,7 +567,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
 
               {/* Itemized Breakdown List */}
               <View style={styles.breakdownHeader}>
-                <Ionicons name="list" size={15} color="#1D4D3E" style={{ marginRight: 6 }} />
+                <Ionicons name="list" size={15} color="#2F7D16" style={{ marginRight: 6 }} />
                 <Text style={styles.breakdownTitle}>Itemized Dish Breakdown</Text>
               </View>
 
@@ -639,7 +639,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6', // Off-white canvas
+    backgroundColor: '#FCFDFC', // Off-white canvas
   },
   header: {
     flexDirection: 'row',
@@ -650,7 +650,7 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.md,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: '#EBECE8',
+    borderBottomColor: '#E5E7E2',
   },
   headerLeft: {
     flexDirection: 'row',
@@ -660,7 +660,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: radii.pill,
-    backgroundColor: '#E8F2EC',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
@@ -668,7 +668,7 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontSize: 17,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   headerSubtitle: {
     fontSize: 12,
@@ -679,7 +679,7 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: radii.pill,
-    backgroundColor: '#F3F4F1',
+    backgroundColor: '#F3F7EE',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -712,14 +712,14 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     marginTop: 8,
   },
   heroCameraCircle: {
     width: 80,
     height: 80,
     borderRadius: 40,
-    backgroundColor: '#E8F2EC',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.md,
@@ -727,7 +727,7 @@ const styles = StyleSheet.create({
   pickerHeroTitle: {
     fontSize: 19,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
     marginBottom: 8,
     textAlign: 'center',
   },
@@ -747,7 +747,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     height: 48,
     borderRadius: radii.pill,
   },
@@ -762,14 +762,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: '#FFFFFF',
     borderWidth: 1.5,
-    borderColor: '#1D4D3E',
+    borderColor: '#2F7D16',
     height: 48,
     borderRadius: radii.pill,
   },
   secondaryGalleryText: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   previewContainer: {
     marginBottom: spacing.lg,
@@ -779,7 +779,7 @@ const styles = StyleSheet.create({
     height: 220,
     borderRadius: radii.lg,
     overflow: 'hidden',
-    backgroundColor: '#E5E7EB',
+    backgroundColor: '#E5E7E2',
     position: 'relative',
     borderWidth: 1,
     borderColor: '#D1D5DB',
@@ -825,14 +825,14 @@ const styles = StyleSheet.create({
   scanningSubtext: {
     marginTop: 4,
     fontSize: 12,
-    color: '#E8F2EC',
+    color: '#EAF4E3',
     textAlign: 'center',
   },
   resultsCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: radii.lg,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     padding: spacing.lg,
   },
   cardHeaderRow: {
@@ -844,7 +844,7 @@ const styles = StyleSheet.create({
   detectedMealTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   detectedMealSubtitle: {
     fontSize: 12,
@@ -884,13 +884,13 @@ const styles = StyleSheet.create({
   },
   totalsBanner: {
     flexDirection: 'row',
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
     borderRadius: radii.md,
     paddingVertical: 12,
     paddingHorizontal: 8,
     marginBottom: spacing.lg,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
   },
   totalStatBox: {
     flex: 1,
@@ -899,7 +899,7 @@ const styles = StyleSheet.create({
   totalStatVal: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   totalStatLabel: {
     fontSize: 11,
@@ -910,7 +910,7 @@ const styles = StyleSheet.create({
   statDivider: {
     width: 1,
     height: '70%',
-    backgroundColor: '#E5E7EB',
+    backgroundColor: '#E5E7E2',
     alignSelf: 'center',
   },
   breakdownHeader: {
@@ -921,7 +921,7 @@ const styles = StyleSheet.create({
   breakdownTitle: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
     textTransform: 'uppercase',
     letterSpacing: 0.4,
   },
@@ -929,7 +929,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FAFBF9',
     borderRadius: radii.md,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     padding: 10,
     marginBottom: spacing.lg,
   },
@@ -944,7 +944,7 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     marginTop: 6,
     marginRight: 10,
   },
@@ -959,7 +959,7 @@ const styles = StyleSheet.create({
   itemName: {
     fontSize: 14,
     fontWeight: '600',
-    color: '#111827',
+    color: '#111111',
     flex: 1,
   },
   itemCalories: {
@@ -1004,15 +1004,15 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 36,
     borderRadius: radii.pill,
-    backgroundColor: '#F3F4F1',
+    backgroundColor: '#F3F7EE',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     alignItems: 'center',
     justifyContent: 'center',
   },
   multiplierCapsuleActive: {
-    backgroundColor: '#1D4D3E',
-    borderColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
+    borderColor: '#2F7D16',
   },
   multiplierCapsuleText: {
     fontSize: 13,
@@ -1037,15 +1037,15 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 36,
     borderRadius: radii.pill,
-    backgroundColor: '#F3F4F1',
+    backgroundColor: '#F3F7EE',
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     alignItems: 'center',
     justifyContent: 'center',
   },
   slotCapsuleActive: {
-    backgroundColor: '#1D4D3E',
-    borderColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
+    borderColor: '#2F7D16',
   },
   slotCapsuleText: {
     fontSize: 12,
@@ -1060,7 +1060,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     height: 50,
     borderRadius: radii.pill,
   },

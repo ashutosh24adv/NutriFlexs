@@ -15,9 +15,9 @@ interface FolderTabsProps {
 }
 
 /**
- * Swiggy-style folder tabs embedded at the bottom of the solid brand header band (#1D4D3E).
+ * Swiggy-style folder tabs embedded at the bottom of the solid brand header band (#2F7D16).
  * Clicking either tab immediately and visually highlights the active pill and triggers mode switch.
- * The active tab is crisp off-white (#F7F8F6) and flows into the canvas page below.
+ * The active tab is crisp off-white (#FCFDFC) and flows into the canvas page below.
  */
 export const FolderTabs: React.FC<FolderTabsProps> = ({
   activeTab,
@@ -87,7 +87,7 @@ export const FolderTabs: React.FC<FolderTabsProps> = ({
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
-    backgroundColor: '#1D4D3E', // Forest Green header band
+    backgroundColor: '#2F7D16', // Forest Green header band
     paddingHorizontal: spacing.md,
     gap: spacing.sm,
     paddingTop: spacing.xs,
@@ -103,7 +103,7 @@ const styles = StyleSheet.create({
     minHeight: spacing.touchTargetMin,
   },
   tabActive: {
-    backgroundColor: colors.canvas, // Off-white #F7F8F6 flows into page
+    backgroundColor: colors.canvas, // Off-white #FCFDFC flows into page
     elevation: 4,
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: -2 },
@@ -118,7 +118,7 @@ const styles = StyleSheet.create({
     fontWeight: typography.weights.bold,
   },
   titleActive: {
-    color: '#1D4D3E', // Forest green text for active tab
+    color: '#2F7D16', // Forest green text for active tab
   },
   titleInactive: {
     color: 'rgba(255, 255, 255, 0.85)',

@@ -450,7 +450,7 @@ export default function CartScreen() {
         contact: isAuthed && user?.phone ? user.phone : '',
         name: isAuthed && user?.name ? user.name : '',
       },
-      theme: { color: '#1D4D3E' },
+      theme: { color: '#2F7D16' },
     };
 
     try {
@@ -507,7 +507,7 @@ export default function CartScreen() {
           onPress={() => router.back()}
           style={styles.backButton}
         >
-          <ArrowLeft size={20} color="#111827" />
+          <ArrowLeft size={20} color="#111111" />
           <Text style={styles.backText}>Menu</Text>
         </TouchableOpacity>
 
@@ -529,13 +529,13 @@ export default function CartScreen() {
         {/* Pickup Kiosk Banner */}
         <View style={styles.kioskBanner}>
           <View style={styles.kioskIconContainer}>
-            <MapPin size={20} color="#1D4D3E" />
+            <MapPin size={20} color="#2F7D16" />
           </View>
           <View style={styles.kioskInfo}>
             <View style={styles.kioskTitleRow}>
               <Text style={styles.kioskName}>{kioskLocation}</Text>
               <View style={styles.readyPill}>
-                <Clock size={11} color="#1D4D3E" />
+                <Clock size={11} color="#2F7D16" />
                 <Text style={styles.readyPillText}>Ready in ~5 mins</Text>
               </View>
             </View>
@@ -626,7 +626,7 @@ export default function CartScreen() {
 
               {/* Total Meal Fuel Macro Summary Bar */}
               <View style={styles.macroSummaryBar}>
-                <Sparkles size={16} color="#1D4D3E" />
+                <Sparkles size={16} color="#2F7D16" />
                 <Text style={styles.macroSummaryText}>
                   Total Meal Fuel:{' '}
                   <Text style={styles.macroSummaryHighlight}>
@@ -640,7 +640,7 @@ export default function CartScreen() {
             <View style={styles.optionCard}>
               <View style={styles.optionLeft}>
                 <View style={styles.optionIconPill}>
-                  <CheckCircle size={18} color="#1D4D3E" />
+                  <CheckCircle size={18} color="#2F7D16" />
                 </View>
                 <View style={styles.optionTexts}>
                   <Text style={styles.optionTitle}>
@@ -654,7 +654,7 @@ export default function CartScreen() {
               <Switch
                 value={autoLogToDiary}
                 onValueChange={setAutoLogToDiary}
-                trackColor={{ false: '#D1D5DB', true: '#1D4D3E' }}
+                trackColor={{ false: '#D1D5DB', true: '#2F7D16' }}
                 thumbColor={autoLogToDiary ? '#FFFFFF' : '#F9FAFB'}
               />
             </View>
@@ -662,14 +662,14 @@ export default function CartScreen() {
             {/* NutriFlexs Wallet & Coupon Section */}
             <View style={styles.benefitsCard}>
               <View style={styles.benefitsHeader}>
-                <Tag size={18} color="#1D4D3E" />
+                <Tag size={18} color="#2F7D16" />
                 <Text style={styles.benefitsTitle}>Wallet & Offers</Text>
               </View>
 
               {/* NutriFlexs Wallet Balance Toggle */}
               <View style={styles.walletRow}>
                 <View style={styles.walletIconBox}>
-                  <Wallet size={18} color="#1D4D3E" />
+                  <Wallet size={18} color="#2F7D16" />
                 </View>
                 <View style={styles.walletDetails}>
                   <Text style={styles.walletName}>
@@ -687,7 +687,7 @@ export default function CartScreen() {
                   value={walletBalance > 0 ? useWallet : false}
                   onValueChange={walletBalance > 0 ? setUseWallet : undefined}
                   disabled={walletBalance <= 0}
-                  trackColor={{ false: '#D1D5DB', true: '#1D4D3E' }}
+                  trackColor={{ false: '#D1D5DB', true: '#2F7D16' }}
                   thumbColor={useWallet && walletBalance > 0 ? '#FFFFFF' : '#F9FAFB'}
                 />
               </View>
@@ -857,7 +857,7 @@ export default function CartScreen() {
           <View style={styles.paymentSheet}>
             <View style={styles.paymentSheetHeader}>
               <View style={styles.razorpayBrand}>
-                <CreditCard size={20} color="#1D4D3E" />
+                <CreditCard size={20} color="#2F7D16" />
                 <Text style={styles.razorpayBrandText}>100% Secure Payment (Expo Go Preview)</Text>
               </View>
               <TouchableOpacity
@@ -911,7 +911,7 @@ export default function CartScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F7F8F6',
+    backgroundColor: '#FCFDFC',
   },
   header: {
     flexDirection: 'row',
@@ -922,7 +922,7 @@ const styles = StyleSheet.create({
     paddingBottom: 14,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: '#EBECE8',
+    borderBottomColor: '#E5E7E2',
   },
   backButton: {
     flexDirection: 'row',
@@ -933,12 +933,12 @@ const styles = StyleSheet.create({
   backText: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   headerTitle: {
     fontSize: 16,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   clearBtn: {
     paddingVertical: 4,
@@ -960,14 +960,14 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     marginBottom: 14,
   },
   kioskIconContainer: {
     width: 38,
     height: 38,
     borderRadius: 10,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
@@ -984,13 +984,13 @@ const styles = StyleSheet.create({
   kioskName: {
     fontSize: 14.5,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   readyPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 6,
@@ -998,7 +998,7 @@ const styles = StyleSheet.create({
   readyPillText: {
     fontSize: 10.5,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   kioskSubtext: {
     fontSize: 11.5,
@@ -1011,12 +1011,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 24,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
   },
   emptyTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
     marginBottom: 6,
   },
   emptySubtitle: {
@@ -1026,7 +1026,7 @@ const styles = StyleSheet.create({
     marginBottom: 18,
   },
   browseMenuBtn: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: 8,
@@ -1041,13 +1041,13 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     marginBottom: 14,
   },
   cardHeaderTitle: {
     fontSize: 14.5,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
     marginBottom: 12,
   },
   itemRow: {
@@ -1088,11 +1088,11 @@ const styles = StyleSheet.create({
   itemName: {
     fontSize: 13.5,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   itemMacros: {
     fontSize: 11,
-    color: '#1D4D3E',
+    color: '#2F7D16',
     fontWeight: '600',
     marginTop: 2,
   },
@@ -1105,7 +1105,7 @@ const styles = StyleSheet.create({
   stepperContainer: {
     width: 80,
     height: 32,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     borderRadius: 8,
     flexDirection: 'row',
     alignItems: 'center',
@@ -1131,7 +1131,7 @@ const styles = StyleSheet.create({
   macroSummaryBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 9,
@@ -1140,7 +1140,7 @@ const styles = StyleSheet.create({
   },
   macroSummaryText: {
     fontSize: 12,
-    color: '#1D4D3E',
+    color: '#2F7D16',
     fontWeight: '600',
     flex: 1,
   },
@@ -1155,7 +1155,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     marginBottom: 14,
   },
   optionLeft: {
@@ -1168,7 +1168,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 8,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -1179,7 +1179,7 @@ const styles = StyleSheet.create({
   optionTitle: {
     fontSize: 13.5,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   optionSub: {
     fontSize: 11,
@@ -1191,7 +1191,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     marginBottom: 14,
   },
   benefitsHeader: {
@@ -1203,7 +1203,7 @@ const styles = StyleSheet.create({
   benefitsTitle: {
     fontSize: 14.5,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   walletRow: {
     flexDirection: 'row',
@@ -1215,7 +1215,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 8,
-    backgroundColor: '#E8F1ED',
+    backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 10,
@@ -1227,7 +1227,7 @@ const styles = StyleSheet.create({
   walletName: {
     fontSize: 13.5,
     fontWeight: '700',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   walletSub: {
     fontSize: 11,
@@ -1256,13 +1256,13 @@ const styles = StyleSheet.create({
     backgroundColor: '#F9FAFB',
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     paddingHorizontal: 12,
     fontSize: 13,
-    color: '#111827',
+    color: '#111111',
   },
   applyBtn: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     paddingHorizontal: 16,
     borderRadius: 8,
     alignItems: 'center',
@@ -1314,7 +1314,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 16,
     borderWidth: 1,
-    borderColor: '#EBECE8',
+    borderColor: '#E5E7E2',
     marginBottom: 14,
   },
   billRow: {
@@ -1330,19 +1330,19 @@ const styles = StyleSheet.create({
   billValue: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#111827',
+    color: '#111111',
   },
   discountText: {
     color: '#059669',
     fontWeight: '700',
   },
   walletUsedText: {
-    color: '#1D4D3E',
+    color: '#2F7D16',
     fontWeight: '700',
   },
   billDivider: {
     height: 1,
-    backgroundColor: '#EBECE8',
+    backgroundColor: '#E5E7E2',
     marginVertical: 10,
   },
   toPayRow: {
@@ -1354,7 +1354,7 @@ const styles = StyleSheet.create({
   toPayTitle: {
     fontSize: 15,
     fontWeight: '800',
-    color: '#111827',
+    color: '#111111',
   },
   toPaySub: {
     fontSize: 10.5,
@@ -1364,7 +1364,7 @@ const styles = StyleSheet.create({
   toPayAmount: {
     fontSize: 18,
     fontWeight: '900',
-    color: '#111827',
+    color: '#111111',
   },
   trustBadge: {
     flexDirection: 'row',
@@ -1385,13 +1385,13 @@ const styles = StyleSheet.create({
     right: 0,
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: '#EBECE8',
+    borderTopColor: '#E5E7E2',
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: Platform.OS === 'ios' ? 24 : 14,
   },
   payButton: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     borderRadius: 14,
     paddingVertical: 14,
     paddingHorizontal: 18,
@@ -1462,7 +1462,7 @@ const styles = StyleSheet.create({
   razorpayBrandText: {
     fontSize: 15,
     fontWeight: '800',
-    color: '#1D4D3E',
+    color: '#2F7D16',
   },
   cancelPaymentText: {
     fontSize: 13,
@@ -1478,7 +1478,7 @@ const styles = StyleSheet.create({
   sheetPayAmount: {
     fontSize: 28,
     fontWeight: '900',
-    color: '#111827',
+    color: '#111111',
     marginVertical: 4,
   },
   sheetSub: {
@@ -1495,20 +1495,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#E5E7EB',
+    borderColor: '#E5E7E2',
     marginBottom: 8,
     gap: 10,
   },
   upiOptionRowActive: {
-    borderColor: '#1D4D3E',
-    backgroundColor: '#E8F1ED',
+    borderColor: '#2F7D16',
+    backgroundColor: '#EAF4E3',
   },
   radioOuter: {
     width: 18,
     height: 18,
     borderRadius: 9,
     borderWidth: 2,
-    borderColor: '#1D4D3E',
+    borderColor: '#2F7D16',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1516,15 +1516,15 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
   },
   upiMethodText: {
     fontSize: 13.5,
     fontWeight: '700',
-    color: '#111827',
+    color: '#111111',
   },
   confirmPayBtn: {
-    backgroundColor: '#1D4D3E',
+    backgroundColor: '#2F7D16',
     borderRadius: 12,
     paddingVertical: 14,
     alignItems: 'center',
