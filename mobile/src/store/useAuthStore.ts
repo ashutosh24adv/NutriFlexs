@@ -1011,11 +1011,15 @@ export const authActions = {
     };
     notify();
 
-    // 3. Reset cart
+    // 3. Reset cart & health telemetry cache for user isolation
     try {
       cartActions.clearCart();
       cartActions.setPassApplied(false);
       cartActions.removeTrainerCode();
+    } catch {}
+    try {
+      const hs = require('../services/healthSync');
+      hs?.healthSyncService?.resetForUser?.();
     } catch {}
   },
 };

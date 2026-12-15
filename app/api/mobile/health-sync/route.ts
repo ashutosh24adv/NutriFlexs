@@ -29,44 +29,81 @@ const healthSyncSchema = z.object({
   steps: z.coerce
     .number({ invalid_type_error: "steps must be a number" })
     .min(0, "steps cannot be negative")
+    .max(200000, "steps exceeds daily maximum")
     .default(0),
   activeCalories: z.coerce
     .number({ invalid_type_error: "activeCalories must be a number" })
     .min(0, "activeCalories cannot be negative")
+    .max(20000, "activeCalories exceeds daily maximum")
     .default(0),
   heartRate: z.coerce
     .number({ invalid_type_error: "heartRate must be a number" })
     .min(0, "heartRate cannot be negative")
+    .max(250, "heartRate exceeds physiological maximum")
     .default(0),
   distanceMeters: z.coerce
     .number({ invalid_type_error: "distanceMeters must be a number" })
     .min(0, "distanceMeters cannot be negative")
+    .max(500000, "distanceMeters exceeds daily maximum")
     .default(0),
   restingCalories: z.coerce
     .number({ invalid_type_error: "restingCalories must be a number" })
     .min(0, "restingCalories cannot be negative")
+    .max(10000, "restingCalories exceeds daily maximum")
     .optional()
     .default(0),
   totalCalories: z.coerce
     .number({ invalid_type_error: "totalCalories must be a number" })
     .min(0, "totalCalories cannot be negative")
+    .max(30000, "totalCalories exceeds daily maximum")
     .optional(),
   avgHeartRate: z.coerce
     .number({ invalid_type_error: "avgHeartRate must be a number" })
     .min(0, "avgHeartRate cannot be negative")
+    .max(250, "avgHeartRate exceeds physiological maximum")
     .optional(),
   workoutsCount: z.coerce
     .number({ invalid_type_error: "workoutsCount must be a number" })
     .min(0, "workoutsCount cannot be negative")
+    .max(100, "workoutsCount exceeds daily maximum")
     .optional()
     .default(0),
   hydrationMl: z.coerce
     .number({ invalid_type_error: "hydrationMl must be a number" })
     .min(0, "hydrationMl cannot be negative")
+    .max(20000, "hydrationMl exceeds daily maximum")
     .optional()
     .default(0),
-  source: z.string().optional().default("Native Health Bridge"),
+  source: z.string().trim().max(100).optional().default("Native Health Bridge"),
 });
+
+const batchHealthSyncSchema = z.object({
+  summaries: z.array(healthSyncSchema).min(1).max(30),
+});
+
+function normalizeHealthPayload(raw: any) {
+  if (!raw || typeof raw !== "object") return {};
+  // Strip any client-supplied userId/id; identity is always derived from verified auth token
+  const { userId: _ignoredUserId, id: _ignoredId, ...safeRaw } = raw;
+  return {
+    ...safeRaw,
+    steps: safeRaw.steps ?? safeRaw.stepCount ?? 0,
+    activeCalories:
+      safeRaw.activeCalories ?? safeRaw.activeCals ?? safeRaw.activeBurn ?? 0,
+    heartRate:
+      safeRaw.heartRate ?? safeRaw.avgHeartRate ?? safeRaw.bpm ?? 0,
+    distanceMeters: safeRaw.distanceMeters ?? safeRaw.distance ?? 0,
+    date: safeRaw.date ?? safeRaw.dateKey ?? safeRaw.syncedAt,
+  };
+}
+
+function resolveDateKey(input: { date?: string; dateKey?: string }): string {
+  const rawDate = input.date || input.dateKey;
+  if (rawDate && /^\d{4}-\d{2}-\d{2}/.test(String(rawDate))) {
+    return String(rawDate).substring(0, 10);
+  }
+  return getLocalDateString();
+}
 
 type HealthSyncInput = z.infer<typeof healthSyncSchema>;
 
@@ -110,26 +147,53 @@ export async function GET(req: NextRequest) {
 
     const { searchParams } = new URL(req.url);
     const dateParam = searchParams.get("date");
+    const daysParam = Number(searchParams.get("days") || 0);
+    const historyDays = Number.isFinite(daysParam) && daysParam > 0
+      ? Math.min(30, Math.floor(daysParam))
+      : 0;
     const todayStr = getLocalDateString();
     const targetDateKey =
       dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam)
         ? dateParam
         : todayStr;
 
-    // Fetch metric from Neon Postgres
-    const metric = await withDbRetry(() =>
-      prisma.dailyHealthMetric.findFirst({
-        where: {
-          userId: user.id,
-          ...(dateParam ? { dateKey: targetDateKey } : {}),
-        },
-        orderBy: { dateKey: "desc" },
-      })
+    // Fetch metric (and optional lookback history) from Neon Postgres
+    const [metric, history] = await withDbRetry(() =>
+      Promise.all([
+        prisma.dailyHealthMetric.findFirst({
+          where: {
+            userId: user.id,
+            ...(dateParam ? { dateKey: targetDateKey } : {}),
+          },
+          orderBy: { dateKey: "desc" },
+        }),
+        historyDays > 0
+          ? prisma.dailyHealthMetric.findMany({
+              where: { userId: user.id },
+              orderBy: { dateKey: "desc" },
+              take: historyDays,
+              select: {
+                dateKey: true,
+                steps: true,
+                activeCalories: true,
+                restingCalories: true,
+                totalCalories: true,
+                avgHeartRate: true,
+                distanceMeters: true,
+                workoutsCount: true,
+                hydrationMl: true,
+                source: true,
+                syncedAt: true,
+              },
+            })
+          : Promise.resolve([]),
+      ])
     );
 
     return NextResponse.json({
       success: true,
       metric,
+      ...(historyDays > 0 ? { history } : {}),
       user: {
         id: user.id,
         name: user.name,
@@ -218,21 +282,86 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 2. Parse and validate request body with Zod (explicitly allowing 0 values)
+    // 2. Parse and validate request body (supports single summary or batch summaries[])
     const rawBody = await req.json().catch(() => ({}));
 
-    // Normalize field aliases before Zod validation
-    const normalizedBody = {
-      ...rawBody,
-      steps: rawBody.steps ?? rawBody.stepCount ?? 0,
-      activeCalories:
-        rawBody.activeCalories ?? rawBody.activeCals ?? rawBody.activeBurn ?? 0,
-      heartRate:
-        rawBody.heartRate ?? rawBody.avgHeartRate ?? rawBody.bpm ?? 0,
-      distanceMeters: rawBody.distanceMeters ?? rawBody.distance ?? 0,
-      date: rawBody.date ?? rawBody.dateKey ?? rawBody.syncedAt,
-    };
+    if (Array.isArray(rawBody?.summaries)) {
+      const normalizedSummaries = rawBody.summaries.map(normalizeHealthPayload);
+      const batchParsed = batchHealthSyncSchema.safeParse({
+        summaries: normalizedSummaries,
+      });
+      if (!batchParsed.success) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Invalid batch health sync payload",
+            details: batchParsed.error.flatten(),
+          },
+          { status: 400 }
+        );
+      }
 
+      const syncedAt = new Date();
+      const upsertedMetrics = await withDbRetry(() =>
+        prisma.$transaction(
+          batchParsed.data.summaries.map((item) => {
+            const dateKey = resolveDateKey(item);
+            const totalCalories =
+              item.totalCalories ?? (item.activeCalories + (item.restingCalories ?? 0));
+            const sanitizedMeta = JSON.stringify({
+              dateKey,
+              source: item.source || "Native Health Bridge",
+              syncedAt: item.syncedAt || syncedAt.toISOString(),
+            });
+
+            return prisma.dailyHealthMetric.upsert({
+              where: {
+                userId_dateKey: {
+                  userId: targetUser.id,
+                  dateKey,
+                },
+              },
+              create: {
+                userId: targetUser.id,
+                dateKey,
+                steps: Math.round(item.steps),
+                activeCalories: item.activeCalories,
+                restingCalories: item.restingCalories ?? 0,
+                totalCalories,
+                avgHeartRate: item.heartRate,
+                distanceMeters: item.distanceMeters,
+                workoutsCount: Math.round(item.workoutsCount ?? 0),
+                hydrationMl: item.hydrationMl ?? 0,
+                source: item.source || "Native Health Bridge",
+                rawPayload: sanitizedMeta,
+                syncedAt,
+              },
+              update: {
+                steps: Math.round(item.steps),
+                activeCalories: item.activeCalories,
+                restingCalories: item.restingCalories ?? 0,
+                totalCalories,
+                avgHeartRate: item.heartRate,
+                distanceMeters: item.distanceMeters,
+                workoutsCount: Math.round(item.workoutsCount ?? 0),
+                hydrationMl: item.hydrationMl ?? 0,
+                source: item.source || "Native Health Bridge",
+                rawPayload: sanitizedMeta,
+                syncedAt,
+              },
+            });
+          })
+        )
+      );
+
+      return NextResponse.json({
+        success: true,
+        syncedCount: upsertedMetrics.length,
+        metrics: upsertedMetrics,
+      });
+    }
+
+    const normalizedBody = normalizeHealthPayload(rawBody);
     const parseResult = healthSyncSchema.safeParse(normalizedBody);
     if (!parseResult.success) {
       return NextResponse.json(
@@ -260,14 +389,12 @@ export async function POST(req: NextRequest) {
       parseResult.data.totalCalories ??
       (activeCalories + (restingCalories ?? 0));
 
-    // Resolve dateKey: "YYYY-MM-DD"
-    const rawDate = parseResult.data.date || parseResult.data.dateKey;
-    let dateKey: string;
-    if (rawDate && /^\d{4}-\d{2}-\d{2}/.test(String(rawDate))) {
-      dateKey = String(rawDate).substring(0, 10);
-    } else {
-      dateKey = getLocalDateString();
-    }
+    const dateKey = resolveDateKey(parseResult.data);
+    const sanitizedMeta = JSON.stringify({
+      dateKey,
+      source: source || "Native Health Bridge",
+      syncedAt: parseResult.data.syncedAt || new Date().toISOString(),
+    });
 
     // 3. Upsert DailyHealthMetric in Neon Postgres for authenticated userId and date
     const metric = await withDbRetry(() =>
@@ -290,7 +417,7 @@ export async function POST(req: NextRequest) {
           workoutsCount: Math.round(workoutsCount ?? 0),
           hydrationMl: hydrationMl ?? 0,
           source: source || "Native Health Bridge",
-          rawPayload: JSON.stringify(rawBody),
+          rawPayload: sanitizedMeta,
           syncedAt: new Date(),
         },
         update: {
@@ -303,7 +430,7 @@ export async function POST(req: NextRequest) {
           workoutsCount: Math.round(workoutsCount ?? 0),
           hydrationMl: hydrationMl ?? 0,
           source: source || "Native Health Bridge",
-          rawPayload: JSON.stringify(rawBody),
+          rawPayload: sanitizedMeta,
           syncedAt: new Date(),
         },
       })

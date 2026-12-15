@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { AppState } from 'react-native';
 import {
   healthSyncService,
   Haptics,
@@ -83,7 +84,7 @@ export function useHealthSync(): UseHealthSyncReturn {
   );
 
   useEffect(() => {
-    // Check existing permissions on mount
+    // Check existing permissions on mount and run throttled foreground sync if granted
     healthSyncService
       .checkExistingPermissions()
       .then((granted) => {
@@ -91,11 +92,18 @@ export function useHealthSync(): UseHealthSyncReturn {
           setHasPermissions(true);
           setGrantedPermissions(healthSyncService.getGrantedPermissions());
           setPermissions(healthSyncService.getPermissions());
+          healthSyncService.syncIfStale().catch(() => {});
         }
       })
       .catch((err) => {
         console.warn('[useHealthSync] Failed checking existing permissions:', err);
       });
+
+    const appStateSub = AppState?.addEventListener?.('change', (nextState: string) => {
+      if (nextState === 'active') {
+        healthSyncService.syncIfStale().catch(() => {});
+      }
+    });
 
     const unsubscribe = healthSyncService.subscribe(() => {
       const latest = healthSyncService.getTelemetry();
@@ -109,7 +117,10 @@ export function useHealthSync(): UseHealthSyncReturn {
       setConnections(healthSyncService.getConnections());
       setTargets(healthSyncService.getTargets());
     });
-    return unsubscribe;
+    return () => {
+      appStateSub?.remove?.();
+      unsubscribe();
+    };
   }, []);
 
   const syncNow = useCallback(async () => {

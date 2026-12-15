@@ -8,7 +8,10 @@
 
 import { Platform, Alert } from 'react-native';
 import * as Linking from 'expo-linking';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getLocalDateString } from '../utils/date';
+import { apiClient } from './apiClient';
+import { useAuthStore } from '../store/useAuthStore';
 
 // Safely resolve native modules across platforms (iOS HealthKit & Android Health Connect)
 let AppleHealthKit: any = null;
@@ -303,7 +306,7 @@ export interface SyncHistoryEntry {
   postgresSynced: boolean;
   postgresStatus: string;
   telemetrySummary: string;
-  postgresRowId: string;
+  postgresRowId?: string;
 }
 
 // Backward-compatibility interfaces for existing components
@@ -397,6 +400,9 @@ class HealthSyncService {
   };
 
   private listeners: Set<() => void> = new Set();
+  private syncInFlightPromise: Promise<HealthTelemetry> | null = null;
+  private lastSuccessfulSyncAt: number = 0;
+  private readonly defaultLookbackDays: number = 7;
 
   constructor() {
     this.initializeDefaultSources();
@@ -639,6 +645,27 @@ class HealthSyncService {
   public async checkExistingPermissions(): Promise<boolean> {
     if (Platform.OS === 'android' && HealthConnect) {
       try {
+        if (typeof HealthConnect.getSdkStatus === 'function') {
+          const sdkStatus = await HealthConnect.getSdkStatus();
+          if (sdkStatus === 1 || sdkStatus === 2) {
+            this.grantedPermissions = [];
+            this.permissions = {
+              steps: false,
+              activeCalories: false,
+              totalCalories: false,
+              distance: false,
+              heartRate: false,
+              workouts: false,
+              hydration: false,
+              nutritionWrite: false,
+              overallStatus: 'sdk_unavailable',
+            };
+            const hc = this.detectedSources.get('healthConnect');
+            if (hc) hc.isConnected = false;
+            this.notify();
+            return false;
+          }
+        }
         if (typeof HealthConnect.initialize === 'function') {
           await HealthConnect.initialize();
         }
@@ -656,7 +683,7 @@ class HealthSyncService {
               heartRate: this.grantedPermissions.includes('HeartRate'),
               workouts: this.grantedPermissions.includes('ExerciseSession'),
               hydration: this.grantedPermissions.includes('Hydration'),
-              nutritionWrite: true,
+              nutritionWrite: false,
               overallStatus: 'granted',
             };
             const hc = this.detectedSources.get('healthConnect');
@@ -664,6 +691,24 @@ class HealthSyncService {
             this.notify();
             return true;
           }
+
+          // Permissions were denied or revoked in Android Settings
+          this.grantedPermissions = [];
+          this.permissions = {
+            steps: false,
+            activeCalories: false,
+            totalCalories: false,
+            distance: false,
+            heartRate: false,
+            workouts: false,
+            hydration: false,
+            nutritionWrite: false,
+            overallStatus: 'denied',
+          };
+          const hc = this.detectedSources.get('healthConnect');
+          if (hc) hc.isConnected = false;
+          this.notify();
+          return false;
         }
       } catch (e) {
         console.warn('[HealthSync] checkExistingPermissions error:', e);
@@ -1053,65 +1098,160 @@ class HealthSyncService {
    * Persists results to backend database via /api/mobile/health-sync.
    * Wrapped in strict try/catch/finally with a 10s timeout so isSyncing ALWAYS resets.
    */
-  public async syncNow(): Promise<HealthTelemetry> {
-    this.telemetry.isSyncing = true;
-    this.telemetry.status = 'syncing';
-    this.notify();
-
-    let timeoutId: any = null;
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutId = setTimeout(() => {
-        reject(new Error('Health sync timed out after 10 seconds'));
-      }, 10000);
-    });
-
-    try {
-      const executeSync = async () => {
-        const realTelemetry = await this.fetchTodayHealthTelemetry();
-        const persisted = await this.syncToBackend(realTelemetry);
-        return { realTelemetry, persisted };
-      };
-
-      const { realTelemetry, persisted } = await Promise.race([
-        executeSync(),
-        timeoutPromise,
-      ]);
-
-      // Record Sync History Entry
-      const historyItem: SyncHistoryEntry = {
-        id: `sync_${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        steps: realTelemetry.steps,
-        activeCalories: realTelemetry.activeCalories,
-        restingCalories: realTelemetry.restingCalories,
-        avgHeartRate: realTelemetry.avgHeartRate,
-        workoutsCount: realTelemetry.workoutsCount,
-        source: realTelemetry.source,
-        status: persisted ? 'confirmed' : 'failed',
-        postgresSynced: persisted,
-        postgresStatus: persisted ? 'confirmed' : 'failed',
-        telemetrySummary: `Synced just now • ${realTelemetry.steps.toLocaleString()} steps, ${realTelemetry.activeCalories} kcal`,
-        postgresRowId: `sync_${Date.now()}`,
-      };
-
-      this.syncHistory = [historyItem, ...this.syncHistory].slice(0, 10);
-      this.telemetry = {
-        ...realTelemetry,
-        isSyncing: false,
-        status: 'synced',
-      };
-
+  public async syncIfStale(minIntervalMs: number = 5 * 60 * 1000): Promise<HealthTelemetry | null> {
+    const granted = await this.checkExistingPermissions();
+    if (!granted) return null;
+    const elapsed = Date.now() - this.lastSuccessfulSyncAt;
+    if (this.lastSuccessfulSyncAt > 0 && elapsed < minIntervalMs) {
       return this.telemetry;
-    } catch (error: any) {
-      console.warn('[HealthSync] syncNow error or timeout:', error);
-      this.telemetry.status = error?.message?.includes('timed out') ? 'synced' : 'error';
-      this.telemetry.errorMessage = error?.message || 'Failed querying health data.';
-      return this.telemetry;
-    } finally {
-      if (timeoutId) clearTimeout(timeoutId);
-      this.telemetry.isSyncing = false;
-      this.notify();
     }
+    return this.syncNow({ lookbackDays: this.defaultLookbackDays });
+  }
+
+  public resetForUser(): void {
+    this.syncInFlightPromise = null;
+    this.lastSuccessfulSyncAt = 0;
+    this.syncHistory = [];
+    this.telemetry = {
+      ...this.telemetry,
+      steps: 0,
+      activeCalories: 0,
+      activeBurned: 0,
+      restingCalories: 0,
+      totalCalories: 0,
+      avgHeartRate: 0,
+      restingHeartRate: 0,
+      workoutsCount: 0,
+      hydrationMl: 0,
+      distanceMeters: 0,
+      lastSyncedAt: null,
+      isSyncing: false,
+      status: 'idle',
+      errorMessage: undefined,
+      history7Days: [],
+    };
+    this.notify();
+  }
+
+  public async syncNow(options?: { lookbackDays?: number }): Promise<HealthTelemetry> {
+    if (this.syncInFlightPromise) {
+      return this.syncInFlightPromise;
+    }
+
+    const runSync = async (): Promise<HealthTelemetry> => {
+      const hasPerm = await this.checkExistingPermissions();
+      if (!hasPerm && Platform.OS === 'android') {
+        this.telemetry = {
+          ...this.telemetry,
+          isSyncing: false,
+          status:
+            this.permissions.overallStatus === 'sdk_unavailable'
+              ? 'sdk_unavailable'
+              : 'error',
+          errorMessage:
+            this.permissions.overallStatus === 'sdk_unavailable'
+              ? 'Google Health Connect is unavailable or needs an update.'
+              : 'Health Connect permissions are missing or revoked.',
+        };
+        this.notify();
+        return this.telemetry;
+      }
+
+      this.telemetry.isSyncing = true;
+      this.telemetry.status = 'syncing';
+      this.telemetry.errorMessage = undefined;
+      this.notify();
+
+      let timeoutId: any = null;
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => {
+          reject(new Error('Health sync timed out after 15 seconds'));
+        }, 15000);
+      });
+
+      try {
+        const executeSync = async () => {
+          const realTelemetry = await this.fetchTodayHealthTelemetry();
+          const persisted = await this.syncToBackend(realTelemetry, options?.lookbackDays);
+          return { realTelemetry, persisted };
+        };
+
+        const { realTelemetry, persisted } = await Promise.race([
+          executeSync(),
+          timeoutPromise,
+        ]);
+
+        if (persisted) {
+          this.lastSuccessfulSyncAt = Date.now();
+        }
+
+        const historyItem: SyncHistoryEntry = {
+          id: `sync_${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          steps: realTelemetry.steps,
+          activeCalories: realTelemetry.activeCalories,
+          restingCalories: realTelemetry.restingCalories,
+          avgHeartRate: realTelemetry.avgHeartRate,
+          workoutsCount: realTelemetry.workoutsCount,
+          source: realTelemetry.source,
+          status: persisted ? 'confirmed' : 'failed',
+          postgresSynced: persisted,
+          postgresStatus: persisted ? 'confirmed' : 'failed',
+          telemetrySummary: persisted
+            ? `Synced • ${realTelemetry.steps.toLocaleString()} steps, ${realTelemetry.activeCalories} kcal`
+            : `Upload failed (saved offline) • ${realTelemetry.steps.toLocaleString()} steps`,
+          postgresRowId: persisted ? `sync_${Date.now()}` : undefined,
+        };
+
+        this.syncHistory = [historyItem, ...this.syncHistory].slice(0, 10);
+        this.telemetry = {
+          ...realTelemetry,
+          lastSyncedAt: persisted ? realTelemetry.lastSyncedAt : this.telemetry.lastSyncedAt,
+          isSyncing: false,
+          status: persisted ? 'synced' : 'error',
+          errorMessage: persisted
+            ? undefined
+            : 'Could not upload telemetry to server. Saved offline for retry.',
+        };
+
+        return this.telemetry;
+      } catch (error: any) {
+        console.warn('[HealthSync] syncNow error or timeout:', error);
+        const message = error?.message || 'Failed querying health data.';
+        this.syncHistory = [
+          {
+            id: `sync_${Date.now()}`,
+            timestamp: new Date().toISOString(),
+            steps: this.telemetry.steps,
+            activeCalories: this.telemetry.activeCalories,
+            restingCalories: this.telemetry.restingCalories,
+            avgHeartRate: this.telemetry.avgHeartRate,
+            workoutsCount: this.telemetry.workoutsCount,
+            source: this.telemetry.source,
+            status: 'failed' as const,
+            postgresSynced: false,
+            postgresStatus: 'failed' as const,
+            telemetrySummary: `Sync failed: ${message}`,
+          },
+          ...this.syncHistory,
+        ].slice(0, 10);
+        this.telemetry = {
+          ...this.telemetry,
+          isSyncing: false,
+          status: 'error',
+          errorMessage: message,
+        };
+        return this.telemetry;
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+        this.telemetry.isSyncing = false;
+        this.syncInFlightPromise = null;
+        this.notify();
+      }
+    };
+
+    this.syncInFlightPromise = runSync();
+    return this.syncInFlightPromise;
   }
 
   // ---------------------------------------------------------------------------
@@ -1786,81 +1926,143 @@ class HealthSyncService {
   // Cloud Telemetry Sync Integration
   // ---------------------------------------------------------------------------
 
-  public async syncToBackend(telemetry: HealthTelemetry): Promise<boolean> {
-    try {
-      const todayDate = telemetry.lastSyncedAt
-        ? getLocalDateString(new Date(telemetry.lastSyncedAt))
-        : getLocalDateString();
+  public async syncToBackend(
+    telemetry: HealthTelemetry,
+    lookbackDays: number = this.defaultLookbackDays
+  ): Promise<boolean> {
+    const authUser = useAuthStore.getState?.()?.user;
+    const userId = authUser?.id;
+    if (!userId || authUser?.isGuest) {
+      return false;
+    }
 
-      let token: string | null = null;
-      try {
-        const SecureStore = typeof require !== 'undefined' ? require('expo-secure-store') : null;
-        if (SecureStore && typeof SecureStore.getItemAsync === 'function') {
-          for (const key of ['token', 'jwt_token', 'auth_token']) {
-            const val = await SecureStore.getItemAsync(key);
-            if (val && typeof val === 'string' && val.trim().length > 0) {
-              token = val.trim();
-              break;
+    const todayDate = telemetry.lastSyncedAt
+      ? getLocalDateString(new Date(telemetry.lastSyncedAt))
+      : getLocalDateString();
+
+    const buildSummaryPayload = (entry: {
+      dateKey: string;
+      steps: number;
+      activeCalories: number;
+      restingCalories?: number;
+      totalCalories?: number;
+      avgHeartRate?: number;
+      distanceMeters?: number;
+      workoutsCount?: number;
+      hydrationMl?: number;
+      source?: string;
+      syncedAt?: string;
+    }) => ({
+      date: entry.dateKey,
+      dateKey: entry.dateKey,
+      steps: Math.max(0, Math.round(Number(entry.steps) || 0)),
+      activeCalories: Math.max(0, Number(entry.activeCalories) || 0),
+      heartRate: Math.max(0, Number(entry.avgHeartRate) || 0),
+      avgHeartRate: Math.max(0, Number(entry.avgHeartRate) || 0),
+      distanceMeters: Math.max(0, Number(entry.distanceMeters) || 0),
+      restingCalories: Math.max(0, Number(entry.restingCalories) || 0),
+      totalCalories: Math.max(0, Number(entry.totalCalories) || 0),
+      workoutsCount: Math.max(0, Math.round(Number(entry.workoutsCount) || 0)),
+      hydrationMl: Math.max(0, Number(entry.hydrationMl) || 0),
+      source: entry.source || telemetry.source || 'Android Health Connect',
+      syncedAt: entry.syncedAt || new Date().toISOString(),
+    });
+
+    const queueKey = `health_sync_queue_v1:${userId}`;
+    const hashesKey = `health_sync_hashes_v1:${userId}`;
+
+    // Build today's summary + changed historical summaries within lookbackDays
+    const candidates = new Map<string, ReturnType<typeof buildSummaryPayload>>();
+
+    // 1. Load any pending offline summaries for this user
+    try {
+      const pendingRaw = await AsyncStorage.getItem(queueKey);
+      if (pendingRaw) {
+        const pendingList = JSON.parse(pendingRaw);
+        if (Array.isArray(pendingList)) {
+          for (const item of pendingList) {
+            if (item?.dateKey) {
+              candidates.set(item.dateKey, item);
             }
           }
         }
-      } catch {}
-
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
       }
+    } catch {}
 
-      const payload = {
-        date: todayDate,
-        steps: Number(telemetry.steps) || 0,
-        activeCalories: Number(telemetry.activeCalories) || 0,
-        heartRate: Number(telemetry.avgHeartRate) || 0,
-        distanceMeters: Number(telemetry.distanceMeters) || 0,
-        restingCalories: Number(telemetry.restingCalories) || 0,
-        totalCalories: Number(telemetry.totalCalories) || 0,
-        avgHeartRate: Number(telemetry.avgHeartRate) || 0,
-        workoutsCount: Number(telemetry.workoutsCount) || 0,
-        hydrationMl: Number(telemetry.hydrationMl) || 0,
-        source: telemetry.source || 'Android Health Connect',
+    // 2. Load previously uploaded historical hashes so unchanged days are skipped
+    let uploadedHashes: Record<string, string> = {};
+    try {
+      const hashesRaw = await AsyncStorage.getItem(hashesKey);
+      if (hashesRaw) {
+        uploadedHashes = JSON.parse(hashesRaw) || {};
+      }
+    } catch {}
+
+    const safeLookback = Math.min(30, Math.max(1, Math.floor(lookbackDays)));
+    const historyItems = (telemetry.history7Days || []).slice(-safeLookback);
+    for (const day of historyItems) {
+      if (!day?.date) continue;
+      const summary = buildSummaryPayload({
+        dateKey: day.date,
+        steps: day.steps,
+        activeCalories: day.activeCalories,
+        totalCalories: day.totalCalories,
+        avgHeartRate: day.avgHeartRate,
+        distanceMeters: day.distanceMeters,
+        source: telemetry.source,
+      });
+      const sig = `${summary.steps}:${summary.activeCalories}:${summary.avgHeartRate}:${summary.distanceMeters}`;
+      if (day.date === todayDate || uploadedHashes[day.date] !== sig) {
+        candidates.set(day.date, summary);
+      }
+    }
+
+    // Always include today's latest summary
+    candidates.set(
+      todayDate,
+      buildSummaryPayload({
+        dateKey: todayDate,
+        steps: telemetry.steps,
+        activeCalories: telemetry.activeCalories,
+        restingCalories: telemetry.restingCalories,
+        totalCalories: telemetry.totalCalories,
+        avgHeartRate: telemetry.avgHeartRate,
+        distanceMeters: telemetry.distanceMeters,
+        workoutsCount: telemetry.workoutsCount,
+        hydrationMl: telemetry.hydrationMl,
+        source: telemetry.source,
         syncedAt: telemetry.lastSyncedAt || new Date().toISOString(),
-      };
+      })
+    );
 
-      const urlsToTry = [
-        process.env.EXPO_PUBLIC_API_URL || 'https://nutri-flexs.vercel.app',
-        'http://localhost:3000',
-        'http://10.91.111.142:3000',
-      ];
+    const summariesToUpload = Array.from(candidates.values());
 
-      let response: any = null;
-      for (const base of urlsToTry) {
-        try {
-          const endpoint = `${base.replace(/\/$/, '')}/api/mobile/health-sync`;
-          const res = await fetch(endpoint, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(payload),
-          });
-          if (res.ok) {
-            response = res;
-            break;
-          }
-        } catch {
-          // Try next url
-        }
-      }
+    try {
+      const res = await apiClient.post<{ success?: boolean }>(
+        '/api/mobile/health-sync',
+        summariesToUpload.length > 1
+          ? { summaries: summariesToUpload }
+          : summariesToUpload[0],
+        { suppressNetworkAlert: true }
+      );
 
-      if (!response || !response.ok) {
-        console.warn(`[HealthSync] Sync backend returned HTTP ${response?.status}`);
+      if (!res?.ok || !res?.data?.success) {
+        await AsyncStorage.setItem(queueKey, JSON.stringify(summariesToUpload)).catch(() => {});
         return false;
       }
 
-      const resJson = await response.json();
-      return Boolean(resJson?.success);
+      // Update uploaded hashes & clear offline queue on success
+      for (const s of summariesToUpload) {
+        uploadedHashes[s.dateKey] = `${s.steps}:${s.activeCalories}:${s.avgHeartRate}:${s.distanceMeters}`;
+      }
+      await Promise.allSettled([
+        AsyncStorage.removeItem(queueKey),
+        AsyncStorage.setItem(hashesKey, JSON.stringify(uploadedHashes)),
+      ]);
+      return true;
     } catch (err) {
-      console.warn('[HealthSync] Backend sync network notice:', err);
+      console.warn('[HealthSync] Backend sync failed, queued offline:', err);
+      await AsyncStorage.setItem(queueKey, JSON.stringify(summariesToUpload)).catch(() => {});
       return false;
     }
   }

@@ -277,6 +277,14 @@ declare module 'react-native' {
     isReduceMotionEnabled: () => Promise<boolean>;
   };
 
+  export const AppState: {
+    currentState: string;
+    addEventListener: (
+      type: 'change',
+      listener: (nextAppState: string) => void
+    ) => { remove: () => void };
+  };
+
   export const Easing: {
     linear: (t: number) => number;
     quad: (t: number) => number;

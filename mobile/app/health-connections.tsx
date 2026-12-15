@@ -68,8 +68,8 @@ export default function HealthConnectionsScreen() {
   const platformName = isIOS ? 'Apple Health' : 'Google Health Connect';
   const platformFramework = isIOS ? 'Apple HealthKit' : 'Health Connect API';
 
-  // Live platform connection state
-  const [connectionStatus, setConnectionStatus] = useState<PlatformConnectionStatus>('connected');
+  // Live platform connection state (never assume connected before OS check)
+  const [connectionStatus, setConnectionStatus] = useState<PlatformConnectionStatus>('permissions_needed');
   const [isRequestingPermission, setIsRequestingPermission] = useState(false);
   const [isManualSyncing, setIsManualSyncing] = useState(false);
   const [isBottomSyncing, setIsBottomSyncing] = useState(false);
@@ -88,19 +88,15 @@ export default function HealthConnectionsScreen() {
   }, [isBottomSyncing, isManualSyncing]);
 
   const computedStatus: PlatformConnectionStatus = (() => {
-    if (hasPermissions || (grantedPermissions && grantedPermissions.length > 0)) return 'connected';
     if (
       permissions?.overallStatus === 'sdk_unavailable' ||
       permissions?.overallStatus === 'not_supported'
-    )
+    ) {
       return 'not_installed';
-    if (
-      permissions?.overallStatus === 'partial' ||
-      permissions?.overallStatus === 'not_determined' ||
-      permissions?.overallStatus === 'denied' ||
-      !hasPermissions
-    )
-      return 'permissions_needed';
+    }
+    if (hasPermissions && grantedPermissions && grantedPermissions.length > 0) {
+      return 'connected';
+    }
     return connectionStatus;
   })();
 

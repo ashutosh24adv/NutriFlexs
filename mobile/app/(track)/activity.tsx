@@ -49,65 +49,23 @@ export default function TrackActivityScreen() {
 
   const handleSyncNow = async () => {
     setIsSyncing(true);
-    let timeoutId: any = null;
     try {
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(() => {
-          reject(new Error('Sync timed out after 10s'));
-        }, 10000);
-      });
-
-      const synced = await Promise.race([syncNow(), timeoutPromise]);
+      const synced = await syncNow();
       const current = synced || telemetry;
       setLiveTelemetry(current);
 
       const steps = Number(current.steps) || 0;
       const kcal = Number(current.activeBurned ?? current.activeCalories ?? 0);
-      const summaryText = `Synced just now • ${steps.toLocaleString()} steps, ${kcal} kcal`;
+      const isFailure = current.status === 'error' || current.status === 'sdk_unavailable';
+      const summaryText = isFailure
+        ? current.errorMessage || 'Health sync failed. Tap Sync Now to retry.'
+        : `Synced • ${steps.toLocaleString()} steps, ${kcal} kcal`;
 
-      const newEntry: SyncHistoryEntry = {
-        id: `sync_${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        steps,
-        activeCalories: kcal,
-        restingCalories: current.restingCalories || 0,
-        avgHeartRate: current.avgHeartRate || 0,
-        workoutsCount: current.workoutsCount || 0,
-        source: current.source || (isIOS ? 'Apple Health' : 'Android Health Connect'),
-        status: 'confirmed',
-        postgresSynced: true,
-        postgresStatus: 'confirmed',
-        telemetrySummary: summaryText,
-        postgresRowId: `sync_${Date.now()}`,
-      };
-
-      setLocalSyncHistory((prev) => [newEntry, ...prev.filter((e) => e.id !== newEntry.id)].slice(0, 10));
       setToastMessage(summaryText);
     } catch (err: any) {
-      console.warn('[ActivityScreen] Manual sync notice:', err);
-      const current = telemetry;
-      const steps = Number(current.steps) || 0;
-      const kcal = Number(current.activeBurned ?? current.activeCalories ?? 0);
-      const summaryText = `Synced just now • ${steps.toLocaleString()} steps, ${kcal} kcal`;
-      const newEntry: SyncHistoryEntry = {
-        id: `sync_${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        steps,
-        activeCalories: kcal,
-        restingCalories: current.restingCalories || 0,
-        avgHeartRate: current.avgHeartRate || 0,
-        workoutsCount: current.workoutsCount || 0,
-        source: current.source || (isIOS ? 'Apple Health' : 'Android Health Connect'),
-        status: 'confirmed',
-        postgresSynced: true,
-        postgresStatus: 'confirmed',
-        telemetrySummary: summaryText,
-        postgresRowId: `sync_${Date.now()}`,
-      };
-      setLocalSyncHistory((prev) => [newEntry, ...prev.filter((e) => e.id !== newEntry.id)].slice(0, 10));
-      setToastMessage(summaryText);
+      console.warn('[ActivityScreen] Manual sync error:', err);
+      setToastMessage(err?.message || 'Health sync failed. Tap Sync Now to retry.');
     } finally {
-      if (timeoutId) clearTimeout(timeoutId);
       setIsSyncing(false);
     }
   };
@@ -242,7 +200,11 @@ export default function TrackActivityScreen() {
                 <Text style={styles.sensorLabel}>Steps Today</Text>
               </View>
               <Text style={styles.sensorValue}>
-                {displayTelemetry.steps > 0 ? displayTelemetry.steps.toLocaleString() : '0'}
+                {!hasPermissions
+                  ? '—'
+                  : displayTelemetry.steps > 0
+                  ? displayTelemetry.steps.toLocaleString()
+                  : '0'}
               </Text>
               <Text style={styles.sensorSub}>
                 {hasPermissions ? 'Daily steps' : 'Tap to Connect'}
