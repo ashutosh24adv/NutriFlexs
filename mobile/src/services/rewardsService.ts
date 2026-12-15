@@ -115,26 +115,48 @@ export interface RewardsHistoryPage {
   nextCursor: string | null;
 }
 
+let dashboardInFlight: Promise<RewardsDashboardData> | null = null;
+
 function extractApiPayload<T>(
-  res: { data?: any; status?: number; success?: boolean; error?: string },
+  res: { data?: any; status?: number; ok?: boolean; success?: boolean; error?: string },
   fallbackMessage: string
 ): T {
   const raw = res?.data;
+  if (raw === null || raw === undefined) {
+    throw new Error(`${fallbackMessage} (empty response ${res?.status ?? ''})`.trim());
+  }
   if (typeof raw === 'string') {
     console.warn('[rewardsService] Non-JSON response:', { status: res?.status, preview: raw.slice(0, 120) });
     throw new Error(`${fallbackMessage} (unexpected response ${res?.status ?? ''})`.trim());
   }
 
-  const payload = (raw && typeof raw === 'object' ? raw : res) as {
-    success?: boolean;
-    data?: T;
-    error?: string;
-  };
-
-  if (!payload?.success || !payload?.data) {
-    throw new Error(payload?.error || fallbackMessage);
+  // Case 1: apiClient spread `...parsedData` overwrote `res.data` with `parsedData.data`
+  // while keeping `res.success === true` at the top level.
+  if (res?.success === true && raw && typeof raw === 'object') {
+    if ('success' in raw && 'data' in raw) {
+      if (!raw.success || raw.data === undefined || raw.data === null) {
+        throw new Error(raw.error || fallbackMessage);
+      }
+      return raw.data as T;
+    }
+    return raw as T;
   }
-  return payload.data;
+
+  // Case 2: Standard `{ success, data }` envelope on `res.data`
+  if (raw && typeof raw === 'object' && 'success' in raw) {
+    if (!raw.success || raw.data === undefined || raw.data === null) {
+      throw new Error(raw.error || fallbackMessage);
+    }
+    return raw.data as T;
+  }
+
+  console.warn('[rewardsService] Unexpected JSON payload:', {
+    status: res?.status,
+    topSuccess: res?.success,
+    keys: raw && typeof raw === 'object' ? Object.keys(raw) : typeof raw,
+    error: res?.error || raw?.error,
+  });
+  throw new Error(res?.error || raw?.error || fallbackMessage);
 }
 
 export async function fetchRewardsBalance(): Promise<FuelPointsAccount> {
@@ -154,11 +176,30 @@ export async function fetchRewardsBalance(): Promise<FuelPointsAccount> {
 }
 
 export async function fetchRewardsDashboard(): Promise<RewardsDashboardData> {
-  const res = await apiClient.get<{ success: boolean; data: RewardsDashboardData; error?: string }>(
-    '/api/rewards',
-    { suppressNetworkAlert: true }
-  );
-  return extractApiPayload<RewardsDashboardData>(res, 'Unable to load FuelPoints rewards');
+  if (dashboardInFlight) {
+    return dashboardInFlight;
+  }
+
+  dashboardInFlight = (async () => {
+    try {
+      const res = await apiClient.get<{ success: boolean; data: RewardsDashboardData; error?: string }>(
+        '/api/rewards',
+        { suppressNetworkAlert: true }
+      );
+      return extractApiPayload<RewardsDashboardData>(res, 'Unable to load FuelPoints rewards');
+    } catch (err: any) {
+      console.warn('[rewardsService] fetchRewardsDashboard failed:', {
+        message: err?.message,
+        status: err?.status,
+        isNetworkError: err?.isNetworkError,
+      });
+      throw err;
+    } finally {
+      dashboardInFlight = null;
+    }
+  })();
+
+  return dashboardInFlight;
 }
 
 export async function fetchRewardsHistoryPage(

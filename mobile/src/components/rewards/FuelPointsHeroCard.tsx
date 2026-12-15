@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { Zap, ArrowUpRight, ArrowDownLeft } from 'lucide-react-native';
+import { Zap } from 'lucide-react-native';
+import { ProgressBar } from '../ui/ProgressBar';
 import type { FuelPointsAccount, NextRewardProgress } from '../../services/rewardsService';
 
 interface FuelPointsHeroCardProps {
@@ -14,10 +15,13 @@ export const FuelPointsHeroCard: React.FC<FuelPointsHeroCardProps> = React.memo(
       <View style={styles.card}>
         <View style={styles.topRow}>
           <View style={styles.badge}>
-            <Zap size={14} color="#2F7D16" />
-            <Text style={styles.badgeText}>MY FUELPOINTS</Text>
+            <Zap size={13} color="#EAF4E3" />
+            <Text style={styles.badgeText}>FUELPOINTS</Text>
           </View>
-          <Text style={styles.unitTag}>1 FP = Loyalty Credit</Text>
+          <Text style={styles.totalsText}>
+            +{account.lifetimeEarned.toLocaleString('en-IN')} earned •{' '}
+            {account.lifetimeRedeemed.toLocaleString('en-IN')} redeemed
+          </Text>
         </View>
 
         <View style={styles.balanceRow}>
@@ -26,53 +30,25 @@ export const FuelPointsHeroCard: React.FC<FuelPointsHeroCardProps> = React.memo(
           </Text>
           <Text style={styles.balanceUnit}>FP</Text>
         </View>
-        <Text style={styles.balanceCaption}>Available Points Balance</Text>
-        <Text style={styles.explainerText}>
-          Earn points from daily check-ins, meal & water goals, and paid kiosk orders. Redeem for instant meal discount coupons.
-        </Text>
-
-        <View style={styles.statsRow}>
-          <View style={styles.statBox}>
-            <View style={styles.statLabelRow}>
-              <ArrowUpRight size={14} color="#2F7D16" />
-              <Text style={styles.statLabel}>Total Earned</Text>
-            </View>
-            <Text style={styles.statValue}>
-              +{account.lifetimeEarned.toLocaleString('en-IN')} FP
-            </Text>
-          </View>
-
-          <View style={styles.statDivider} />
-
-          <View style={styles.statBox}>
-            <View style={styles.statLabelRow}>
-              <ArrowDownLeft size={14} color="#4B5563" />
-              <Text style={styles.statLabel}>Total Redeemed</Text>
-            </View>
-            <Text style={styles.statValue}>
-              {account.lifetimeRedeemed.toLocaleString('en-IN')} FP
-            </Text>
-          </View>
-        </View>
 
         {nextReward ? (
           <View style={styles.progressSection}>
             <View style={styles.progressHeader}>
-              <Text style={styles.progressTitle}>Next Reward: {nextReward.name}</Text>
+              <Text style={styles.progressTitle}>
+                Next: {nextReward.name}
+              </Text>
               <Text style={styles.progressMeta}>
                 {nextReward.pointsNeeded > 0
                   ? `${nextReward.pointsNeeded.toLocaleString('en-IN')} FP to go`
                   : 'Ready to redeem'}
               </Text>
             </View>
-            <View style={styles.progressTrack}>
-              <View
-                style={[
-                  styles.progressFill,
-                  { width: `${Math.min(100, Math.max(4, nextReward.progressPercent))}%` },
-                ]}
-              />
-            </View>
+            <ProgressBar
+              progress={Math.max(4, nextReward.progressPercent)}
+              height={6}
+              color="#4E9F2F"
+              trackColor="rgba(255, 255, 255, 0.2)"
+            />
           </View>
         ) : null}
       </View>
@@ -82,129 +58,77 @@ export const FuelPointsHeroCard: React.FC<FuelPointsHeroCardProps> = React.memo(
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#E5E7E2',
-    padding: 18,
-    marginBottom: 16,
+    backgroundColor: '#24630F',
+    borderRadius: 20,
+    paddingVertical: 18,
+    paddingHorizontal: 18,
+    marginBottom: 20,
+    shadowColor: '#24630F',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.16,
+    shadowRadius: 12,
+    elevation: 4,
   },
   topRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 10,
+    gap: 8,
   },
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EAF4E3',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderRadius: 999,
     gap: 5,
   },
   badgeText: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#24630F',
-    letterSpacing: 0.6,
+    color: '#EAF4E3',
+    letterSpacing: 0.7,
   },
-  unitTag: {
-    fontSize: 11,
+  totalsText: {
+    fontSize: 11.5,
     fontWeight: '500',
-    color: '#4B5563',
+    color: 'rgba(234, 244, 227, 0.85)',
   },
   balanceRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: 6,
+    marginTop: 12,
+    marginBottom: 14,
   },
   balanceValue: {
-    fontSize: 36,
+    fontSize: 38,
     fontWeight: '800',
-    color: '#111111',
-    letterSpacing: -0.5,
+    color: '#FFFFFF',
+    letterSpacing: -0.8,
   },
   balanceUnit: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#2F7D16',
-  },
-  balanceCaption: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#111111',
-    marginTop: 2,
-  },
-  explainerText: {
-    fontSize: 12,
-    color: '#4B5563',
-    lineHeight: 17,
-    marginTop: 4,
-    marginBottom: 14,
-  },
-  statsRow: {
-    flexDirection: 'row',
-    backgroundColor: '#F3F7EE',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E5E7E2',
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-  },
-  statBox: {
-    flex: 1,
-  },
-  statLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginBottom: 4,
-  },
-  statLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#4B5563',
-  },
-  statValue: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#111111',
-  },
-  statDivider: {
-    width: 1,
-    backgroundColor: '#E5E7E2',
-    marginHorizontal: 12,
+    color: '#EAF4E3',
   },
   progressSection: {
-    marginTop: 14,
+    gap: 6,
   },
   progressHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 6,
   },
   progressTitle: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '600',
-    color: '#111111',
+    color: '#FFFFFF',
   },
   progressMeta: {
     fontSize: 12,
-    fontWeight: '600',
-    color: '#2F7D16',
-  },
-  progressTrack: {
-    height: 7,
-    backgroundColor: '#EAF4E3',
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: '#2F7D16',
-    borderRadius: 999,
+    fontWeight: '700',
+    color: '#EAF4E3',
   },
 });

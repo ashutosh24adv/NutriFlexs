@@ -124,6 +124,7 @@ declare module 'react-native' {
     activeOpacity?: number;
     disabled?: boolean;
     hitSlop?: Insets | number;
+    accessibilityLabel?: string;
   }
 
   export interface ImageProps extends ViewProps {

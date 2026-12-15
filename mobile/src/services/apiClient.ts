@@ -313,22 +313,29 @@ export async function apiRequest<T = any>(
     throw new ApiError('Session expired. Please log in again.', 401);
   }
 
-  // Parse JSON response body
+  // Parse response body safely (read text once so non-JSON bodies are never silently lost as null)
   let parsedData: any = null;
   const rawContentType = response.headers?.get ? response.headers.get('content-type') : '';
   const contentType = String(rawContentType || '').toLowerCase();
-  if (!contentType || contentType.includes('application/json')) {
-    try {
-      parsedData = await response.json();
-    } catch {
-      parsedData = null;
+  try {
+    const rawText = await response.text();
+    const trimmed = rawText ? rawText.trim() : '';
+    if (
+      trimmed &&
+      (contentType.includes('application/json') ||
+        trimmed.startsWith('{') ||
+        trimmed.startsWith('['))
+    ) {
+      try {
+        parsedData = JSON.parse(trimmed);
+      } catch {
+        parsedData = trimmed;
+      }
+    } else {
+      parsedData = trimmed || null;
     }
-  } else {
-    try {
-      parsedData = await response.text();
-    } catch {
-      parsedData = null;
-    }
+  } catch {
+    parsedData = null;
   }
 
   if (!response.ok) {
