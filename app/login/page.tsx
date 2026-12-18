@@ -379,9 +379,21 @@ function LoginForm() {
               </div>
 
               <div>
-                <label htmlFor="login-password" className="block text-xs font-bold text-nutri-charcoal mb-1">
-                  Password
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="login-password" className="block text-xs font-bold text-nutri-charcoal">
+                    Password
+                  </label>
+                  <Link
+                    href={
+                      email.trim()
+                        ? `/forgot-password?email=${encodeURIComponent(email.trim())}`
+                        : "/forgot-password"
+                    }
+                    className="text-xs font-semibold text-nutri-green hover:underline cursor-pointer"
+                  >
+                    Forgot password?
+                  </Link>
+                </div>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-nutri-secondary absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input

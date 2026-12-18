@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { formatPrice } from "@/lib/utils";
 import { useSession } from "next-auth/react";
 import { FormattedSubscriptionPlan } from "@/services/subscription.service";
+import { loadRazorpayCheckoutScript } from "@/lib/razorpay-client";
 
 interface PassClientProps {
   initialPlans: FormattedSubscriptionPlan[];
@@ -59,6 +60,10 @@ export function PassClient({ initialPlans }: PassClientProps) {
   }, []);
 
   useEffect(() => {
+    loadRazorpayCheckoutScript();
+  }, []);
+
+  useEffect(() => {
     if (status === "loading") return;
 
     // Only fetch from /api/subscriptions on mount if SSR preload was empty OR user is authenticated (to load personal entitlements)
@@ -82,6 +87,11 @@ export function PassClient({ initialPlans }: PassClientProps) {
     setStatusMessage(null);
 
     try {
+      const sdkLoaded = await loadRazorpayCheckoutScript();
+      if (!sdkLoaded || !(window as any).Razorpay) {
+        throw new Error("Unable to load Razorpay Checkout. Please check your connection and try again.");
+      }
+
       const res = await fetch("/api/subscriptions/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -96,20 +106,64 @@ export function PassClient({ initialPlans }: PassClientProps) {
         throw new Error(orderData.error || "Failed to initialize pass checkout");
       }
 
-      const verifyRes = await fetch("/api/subscriptions/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          razorpayOrderId: orderData.razorpayOrderId,
-          razorpayPaymentId: `pay_demo_${Date.now()}`,
-          razorpaySignature: "demo_sig_valid",
-        }),
-      });
-
-      const verifyData = await verifyRes.json();
-      if (!verifyRes.ok || !verifyData.success) {
-        throw new Error(verifyData.error || "Subscription payment verification failed");
+      if (!orderData.keyId || !orderData.razorpayOrderId) {
+        throw new Error("Razorpay checkout configuration is missing from server response");
       }
+
+      await new Promise<void>((resolve, reject) => {
+        const rzp = new (window as any).Razorpay({
+          key: orderData.keyId,
+          order_id: orderData.razorpayOrderId,
+          amount: Math.round(Number(orderData.amount) * 100),
+          currency: orderData.currency || "INR",
+          name: "NutriFlexs Pass",
+          description: `${plan.name} (${billingPeriod})`,
+          prefill: {
+            name: session.user?.name || "",
+            email: session.user?.email || "",
+          },
+          theme: { color: "#1D4D3E" },
+          handler: async (response: {
+            razorpay_order_id: string;
+            razorpay_payment_id: string;
+            razorpay_signature: string;
+          }) => {
+            try {
+              const verifyRes = await fetch("/api/subscriptions/verify", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  razorpayOrderId: response.razorpay_order_id,
+                  razorpayPaymentId: response.razorpay_payment_id,
+                  razorpaySignature: response.razorpay_signature,
+                }),
+              });
+
+              const verifyData = await verifyRes.json();
+              if (!verifyRes.ok || !verifyData.success) {
+                reject(new Error(verifyData.error || "Subscription payment verification failed"));
+                return;
+              }
+              resolve();
+            } catch (verifyErr) {
+              reject(verifyErr);
+            }
+          },
+          modal: {
+            ondismiss: () => reject(new Error("Payment cancelled")),
+          },
+        });
+
+        rzp.on("payment.failed", (failureResp: any) => {
+          reject(
+            new Error(
+              failureResp?.error?.description || "Subscription payment failed. Please try again."
+            )
+          );
+        });
+
+        rzp.open();
+      });
 
       setStatusMessage({
         type: "success",

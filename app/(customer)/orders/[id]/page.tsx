@@ -4,11 +4,12 @@ import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useParams } from "next/navigation";
-import { Clock, CheckCircle2, MapPin, PhoneCall, ChevronLeft, RefreshCw, ChefHat } from "lucide-react";
+import { Clock, CheckCircle2, MapPin, PhoneCall, ChevronLeft, RefreshCw, ChefHat, CreditCard, AlertCircle } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { formatPrice } from "@/lib/utils";
+import { loadRazorpayCheckoutScript } from "@/lib/razorpay-client";
 
 export default function OrderTrackingPage() {
   const params = useParams();
@@ -16,33 +17,123 @@ export default function OrderTrackingPage() {
   const [order, setOrder] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [paying, setPaying] = useState(false);
+  const [paymentMessage, setPaymentMessage] = useState<string | null>(null);
 
-  const fetchOrderDetails = useCallback(async () => {
+  const fetchOrderDetails = useCallback(async (options?: { background?: boolean }) => {
     if (!orderId) return;
-    setLoading(true);
-    setError(null);
+    const isBackground = Boolean(options?.background);
+    if (!isBackground) {
+      setLoading(true);
+      setError(null);
+    }
     try {
       const res = await fetch(`/api/orders/${orderId}`);
       const data = await res.json();
       if (data.success && data.order) {
         setOrder(data.order);
-      } else {
+        setError(null);
+      } else if (!isBackground) {
         setError(data.error || "Order not found in database");
       }
     } catch (e: any) {
-      setError(e.message || "Failed to load order status from database");
+      if (!isBackground) {
+        setError(e.message || "Failed to load order status from database");
+      }
     } finally {
-      setLoading(false);
+      if (!isBackground) {
+        setLoading(false);
+      }
     }
   }, [orderId]);
+
+  const isTerminalStatus =
+    order?.status === "COMPLETED" || order?.status === "CANCELLED";
 
   useEffect(() => {
     if (orderId) {
       fetchOrderDetails();
-      const interval = setInterval(fetchOrderDetails, 5000);
-      return () => clearInterval(interval);
     }
   }, [orderId, fetchOrderDetails]);
+
+  useEffect(() => {
+    if (!orderId || isTerminalStatus) return;
+    const interval = setInterval(() => {
+      fetchOrderDetails({ background: true });
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [orderId, isTerminalStatus, fetchOrderDetails]);
+
+  const handleCompletePayment = async () => {
+    if (!order?.payment?.razorpayOrderId) return;
+    setPaying(true);
+    setPaymentMessage(null);
+
+    try {
+      const sdkLoaded = await loadRazorpayCheckoutScript();
+      if (!sdkLoaded || !(window as any).Razorpay) {
+        throw new Error("Unable to load Razorpay Checkout. Please try again.");
+      }
+
+      const rzpKey = order.payment.keyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+      if (!rzpKey) {
+        throw new Error("Razorpay public key is not configured.");
+      }
+
+      await new Promise<void>((resolve, reject) => {
+        const rzp = new (window as any).Razorpay({
+          key: rzpKey,
+          order_id: order.payment.razorpayOrderId,
+          amount: Math.round((order.payment.amount || order.totalAmount) * 100),
+          currency: "INR",
+          name: "NutriFlexs",
+          description: `Express Order #${order.orderNumber}`,
+          theme: { color: "#1D4D3E" },
+          handler: async (response: {
+            razorpay_order_id: string;
+            razorpay_payment_id: string;
+            razorpay_signature: string;
+          }) => {
+            try {
+              const verifyRes = await fetch("/api/payments/verify", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  orderId: order.id,
+                  razorpayOrderId: response.razorpay_order_id,
+                  razorpayPaymentId: response.razorpay_payment_id,
+                  razorpaySignature: response.razorpay_signature,
+                }),
+              });
+              const verifyData = await verifyRes.json();
+              if (!verifyRes.ok || !verifyData.success) {
+                reject(new Error(verifyData.error || "Payment verification failed"));
+                return;
+              }
+              resolve();
+            } catch (err) {
+              reject(err);
+            }
+          },
+          modal: {
+            ondismiss: () => reject(new Error("Payment cancelled")),
+          },
+        });
+
+        rzp.on("payment.failed", (failureResp: any) => {
+          reject(new Error(failureResp?.error?.description || "Payment failed"));
+        });
+
+        rzp.open();
+      });
+
+      await fetchOrderDetails();
+    } catch (err: any) {
+      setPaymentMessage(err?.message || "Could not complete payment");
+    } finally {
+      setPaying(false);
+    }
+  };
 
   const stages = [
     { key: "ORDER_PLACED", label: "Order Placed", desc: "Sent to Express Kiosk" },
@@ -100,13 +191,44 @@ export default function OrderTrackingPage() {
         </div>
 
         <button
-          onClick={fetchOrderDetails}
+          onClick={() => fetchOrderDetails()}
           className="p-2 rounded-xl bg-white border border-nutri-border text-nutri-secondary hover:text-nutri-green transition-colors cursor-pointer"
           title="Refresh Live Status"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
         </button>
       </div>
+
+      {/* Pending Payment Action Banner */}
+      {order.paymentStatus !== "PAID" &&
+        order.status !== "CANCELLED" &&
+        order.payment?.razorpayOrderId && (
+          <Card className="p-5 border-amber-200 bg-amber-50 rounded-3xl shadow-xs space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-extrabold text-amber-950">
+                    Payment Pending ({formatPrice(order.payment.amount || order.totalAmount)})
+                  </p>
+                  <p className="text-xs text-amber-800">
+                    Complete your Razorpay payment so the kitchen can begin preparing your order.
+                  </p>
+                </div>
+              </div>
+              <Button
+                onClick={handleCompletePayment}
+                isLoading={paying}
+                className="bg-nutri-green text-white hover:bg-nutri-green-dark font-extrabold text-xs rounded-full px-5 shrink-0 cursor-pointer"
+              >
+                <CreditCard className="w-3.5 h-3.5 mr-1.5" /> Complete Payment
+              </Button>
+            </div>
+            {paymentMessage && (
+              <p className="text-xs font-bold text-rose-700">{paymentMessage}</p>
+            )}
+          </Card>
+        )}
 
       {/* Progress Timeline Stepper */}
       <Card className="p-6 border-nutri-border bg-white rounded-3xl shadow-sm space-y-6">
@@ -213,7 +335,7 @@ export default function OrderTrackingPage() {
             </div>
           )}
           <div className="flex justify-between text-sm font-extrabold text-nutri-charcoal pt-2 border-t border-nutri-border">
-            <span>Total Paid</span>
+            <span>{order.paymentStatus === "PAID" ? "Total Paid" : "Total Payable"}</span>
             <span className="text-nutri-green">{formatPrice(order.totalAmount)}</span>
           </div>
         </div>

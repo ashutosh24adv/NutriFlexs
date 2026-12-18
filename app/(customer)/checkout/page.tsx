@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -13,6 +13,7 @@ import { useCart, resolveSafeProductImage } from "@/components/customer/cart-con
 import { useDietary } from "@/components/customer/dietary-context";
 import { useGym } from "@/components/customer/gym-context";
 import { formatPrice } from "@/lib/utils";
+import { loadRazorpayCheckoutScript } from "@/lib/razorpay-client";
 
 export default function CheckoutPage() {
   const router = useRouter();
@@ -38,6 +39,19 @@ export default function CheckoutPage() {
   const [trainerError, setTrainerError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [dietaryError, setDietaryError] = useState<string | null>(null);
+  const [pendingPaymentOrder, setPendingPaymentOrder] = useState<{
+    orderId: string;
+    orderNumber: string;
+    razorpay: { id: string; amount: number; currency?: string; keyId?: string };
+  } | null>(null);
+
+  useEffect(() => {
+    loadRazorpayCheckoutScript();
+  }, []);
+
+  useEffect(() => {
+    setPendingPaymentOrder(null);
+  }, [cart, appliedCoupon, appliedTrainer, selectedOutletId, selectedOutlet?.id]);
 
   const subtotal = pricing.subtotal;
   const discountAmount = pricing.discount;
@@ -158,7 +172,74 @@ export default function CheckoutPage() {
     }
   };
 
-  // 5. Final Order Submission (PostgreSQL & Server-Side Verified)
+  // 5. Final Order Submission & Razorpay Checkout Verification
+  const openRazorpayForOrder = async (orderPayload: {
+    orderId: string;
+    orderNumber: string;
+    razorpay: { id: string; amount: number; currency?: string; keyId?: string };
+  }) => {
+    const sdkLoaded = await loadRazorpayCheckoutScript();
+    if (!sdkLoaded || !(window as any).Razorpay) {
+      throw new Error("Unable to load Razorpay Checkout. Please check your connection and try again.");
+    }
+
+    const rzpKey = orderPayload.razorpay.keyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+    if (!rzpKey || !orderPayload.razorpay.id) {
+      throw new Error("Razorpay checkout configuration is missing.");
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      const rzp = new (window as any).Razorpay({
+        key: rzpKey,
+        order_id: orderPayload.razorpay.id,
+        amount: orderPayload.razorpay.amount,
+        currency: orderPayload.razorpay.currency || "INR",
+        name: "NutriFlexs",
+        description: `Express Order #${orderPayload.orderNumber}`,
+        prefill: {
+          name: session?.user?.name || "",
+          email: session?.user?.email || "",
+        },
+        theme: { color: "#1D4D3E" },
+        handler: async (response: {
+          razorpay_order_id: string;
+          razorpay_payment_id: string;
+          razorpay_signature: string;
+        }) => {
+          try {
+            const verifyRes = await fetch("/api/payments/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                orderId: orderPayload.orderId,
+                razorpayOrderId: response.razorpay_order_id,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+              }),
+            });
+            const verifyData = await verifyRes.json();
+            if (!verifyRes.ok || !verifyData.success) {
+              reject(new Error(verifyData.error || "Payment verification failed"));
+              return;
+            }
+            resolve();
+          } catch (err) {
+            reject(err);
+          }
+        },
+        modal: {
+          ondismiss: () => reject(new Error("Payment cancelled. Click Pay to retry.")),
+        },
+      });
+
+      rzp.on("payment.failed", (failureResp: any) => {
+        reject(new Error(failureResp?.error?.description || "Payment failed. Please retry."));
+      });
+
+      rzp.open();
+    });
+  };
+
   const handleCreateOrder = async () => {
     if (hasDietaryConflict) {
       setDietaryError("One or more items in your cart are non-vegetarian. Please remove them to place an order in Vegetarian Mode.");
@@ -174,32 +255,57 @@ export default function CheckoutPage() {
     setIsSubmitting(true);
     setDietaryError(null);
     try {
-      const items = cart.map((c) => ({
-        productId: c.product.id,
-        quantity: c.quantity,
-      }));
+      let orderPayload = pendingPaymentOrder;
 
-      const res = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          outletId: activeOutletId,
-          items,
-          couponCode: appliedCoupon?.code || null,
-          trainerCode: appliedTrainer?.code || null,
-          isVegetarian,
-        }),
-      });
+      if (!orderPayload) {
+        const items = cart.map((c) => ({
+          productId: c.product.id,
+          quantity: c.quantity,
+        }));
 
-      const data = await res.json();
-      if (data.success && data.order) {
-        clearCart();
-        router.push(`/orders/${data.order.id}`);
-      } else {
-        setDietaryError(data.error || "Failed to create order");
+        const res = await fetch("/api/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            outletId: activeOutletId,
+            items,
+            couponCode: appliedCoupon?.code || undefined,
+            trainerReferralCode: appliedTrainer?.code || undefined,
+            isVegetarian,
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data.success || !data.order) {
+          setDietaryError(data.error || "Failed to create order");
+          return;
+        }
+
+        if (data.order.paymentStatus === "PAID") {
+          clearCart();
+          router.push(`/orders/${data.order.id}`);
+          return;
+        }
+
+        if (!data.razorpay?.id) {
+          setDietaryError("Payment initialization failed for this order.");
+          return;
+        }
+
+        orderPayload = {
+          orderId: data.order.id,
+          orderNumber: data.order.orderNumber,
+          razorpay: data.razorpay,
+        };
+        setPendingPaymentOrder(orderPayload);
       }
+
+      await openRazorpayForOrder(orderPayload);
+      setPendingPaymentOrder(null);
+      clearCart();
+      router.push(`/orders/${orderPayload.orderId}`);
     } catch (e: any) {
-      setDietaryError("Network error creating order");
+      setDietaryError(e?.message || "Payment could not be completed");
     } finally {
       setIsSubmitting(false);
     }

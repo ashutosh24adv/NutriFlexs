@@ -22,9 +22,12 @@ import {
   Loader2,
   Check,
   MessageCircle,
+  Wallet,
+  CreditCard,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatPrice } from "@/lib/utils";
+import { loadRazorpayCheckoutScript } from "@/lib/razorpay-client";
 
 interface DietitianProfile {
   id: string;
@@ -69,6 +72,20 @@ export default function DietitianProfilePage({ params }: { params: { id: string 
   const [bookingLoading, setBookingLoading] = useState(false);
   const [bookingError, setBookingError] = useState<string | null>(null);
   const [bookedConsultation, setBookedConsultation] = useState<any | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<"RAZORPAY" | "WALLET">("RAZORPAY");
+  const [walletBalance, setWalletBalance] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!session?.user) return;
+    fetch("/api/consultations")
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success && typeof data.walletBalance === "number") {
+          setWalletBalance(data.walletBalance);
+        }
+      })
+      .catch(() => {});
+  }, [session?.user]);
 
   // Fetch dietitian data
   const fetchDietitian = useCallback(async () => {
@@ -154,19 +171,147 @@ export default function DietitianProfilePage({ params }: { params: { id: string 
           consultationType: selectedFormat,
           primaryConcern: primaryConcern.trim(),
           healthNotes: healthNotes.trim() || undefined,
+          paymentMethod,
         }),
       });
 
       const data = await res.json();
 
-      if (data.success && data.consultation) {
-        setBookedConsultation(data.consultation);
-      } else {
+      if (!res.ok || !data.success || !data.consultation) {
         setBookingError(data.error || "Failed to book appointment. Please select another slot.");
+        setBookingLoading(false);
+        return;
       }
+
+      // Free consultation or paid atomically via wallet
+      if (!data.razorpay) {
+        if (data.paymentMethod === "WALLET" && typeof walletBalance === "number" && dietitian) {
+          setWalletBalance(Math.max(0, walletBalance - dietitian.consultationFee));
+        }
+        setBookedConsultation(data.consultation);
+        setBookingLoading(false);
+        return;
+      }
+
+      // Paid consultation via Razorpay Checkout
+      const scriptLoaded = await loadRazorpayCheckoutScript();
+      if (!scriptLoaded || typeof (window as any).Razorpay !== "function") {
+        await fetch("/api/consultations/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            consultationId: data.consultation.id,
+            action: "CANCELLED",
+            reason: "Razorpay Checkout failed to load",
+          }),
+        }).catch(() => {});
+        await fetchSlots();
+        setBookingError("Unable to load payment gateway. Please try again.");
+        setBookingLoading(false);
+        return;
+      }
+
+      const consultationId = data.consultation.id;
+      let checkoutSettled = false;
+
+      const rzp = new (window as any).Razorpay({
+        key: data.razorpay.keyId,
+        amount: data.razorpay.amount,
+        currency: data.razorpay.currency || "INR",
+        name: "NutriFlexs",
+        description: `1-on-1 Consultation with ${dietitian?.fullName || "Health Coach"}`,
+        order_id: data.razorpay.orderId,
+        prefill: {
+          name: session.user.name || undefined,
+          email: session.user.email || undefined,
+        },
+        theme: { color: "#2F7D16" },
+        handler: async (response: {
+          razorpay_order_id: string;
+          razorpay_payment_id: string;
+          razorpay_signature: string;
+        }) => {
+          checkoutSettled = true;
+          try {
+            const verifyRes = await fetch("/api/consultations/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                consultationId,
+                action: "VERIFY",
+                razorpayOrderId: response.razorpay_order_id,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+              }),
+            });
+            const verifyData = await verifyRes.json();
+            if (verifyRes.ok && verifyData.success && verifyData.consultation) {
+              setBookedConsultation(verifyData.consultation);
+            } else {
+              setBookingError(
+                verifyData.error ||
+                  "Payment verification failed. Please check My Consultations or retry."
+              );
+              await fetchSlots();
+            }
+          } catch {
+            setBookingError(
+              "Network error verifying payment. Please check My Consultations before retrying."
+            );
+          } finally {
+            setBookingLoading(false);
+          }
+        },
+        modal: {
+          ondismiss: async () => {
+            if (checkoutSettled) return;
+            checkoutSettled = true;
+            try {
+              await fetch("/api/consultations/verify", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  consultationId,
+                  action: "CANCELLED",
+                  reason: "Razorpay checkout dismissed by customer",
+                }),
+              });
+              await fetchSlots();
+            } finally {
+              setBookingError("Payment cancelled. Your selected slot has been released.");
+              setBookingLoading(false);
+            }
+          },
+        },
+      });
+
+      if (typeof rzp.on === "function") {
+        rzp.on("payment.failed", async (resp: any) => {
+          if (checkoutSettled) return;
+          checkoutSettled = true;
+          try {
+            await fetch("/api/consultations/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                consultationId,
+                action: "FAILED",
+                reason: resp?.error?.description || "Payment failed in Razorpay Checkout",
+              }),
+            });
+            await fetchSlots();
+          } finally {
+            setBookingError(
+              resp?.error?.description || "Payment failed. Please retry or use another method."
+            );
+            setBookingLoading(false);
+          }
+        });
+      }
+
+      rzp.open();
     } catch {
       setBookingError("Network error while submitting booking. Please retry.");
-    } finally {
       setBookingLoading(false);
     }
   };
@@ -375,7 +520,11 @@ export default function DietitianProfilePage({ params }: { params: { id: string 
                   </div>
                   <div className="space-y-1">
                     <h3 className="text-lg font-extrabold font-heading text-nutri-charcoal">
-                      Appointment Confirmed!
+                      {bookedConsultation.status === "CONFIRMED"
+                        ? "Appointment Confirmed!"
+                        : bookedConsultation.status === "CANCELLED"
+                        ? "Booking Cancelled"
+                        : "Appointment Pending Payment"}
                     </h3>
                     <p className="text-xs text-nutri-secondary">
                       Your consultation with {dietitian.fullName} is scheduled for:
@@ -396,10 +545,34 @@ export default function DietitianProfilePage({ params }: { params: { id: string 
                       <strong className="capitalize">{bookedConsultation.consultationType.toLowerCase()}</strong>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-nutri-secondary">Fee Paid:</span>
-                      <strong className="text-[#2F7D16]">{formatPrice(bookedConsultation.fee)}</strong>
+                      <span className="text-nutri-secondary">Consultation Status:</span>
+                      <strong
+                        className={
+                          bookedConsultation.status === "CONFIRMED"
+                            ? "text-emerald-700"
+                            : bookedConsultation.status === "CANCELLED"
+                            ? "text-rose-700"
+                            : "text-amber-700"
+                        }
+                      >
+                        {bookedConsultation.status}
+                      </strong>
                     </div>
-                    {bookedConsultation.meetingLink && (
+                    <div className="flex justify-between">
+                      <span className="text-nutri-secondary">Payment Status:</span>
+                      <strong
+                        className={
+                          bookedConsultation.paymentStatus === "PAID"
+                            ? "text-[#2F7D16]"
+                            : bookedConsultation.paymentStatus === "FAILED"
+                            ? "text-rose-700"
+                            : "text-amber-700"
+                        }
+                      >
+                        {formatPrice(bookedConsultation.fee)} · {bookedConsultation.paymentStatus}
+                      </strong>
+                    </div>
+                    {bookedConsultation.meetingLink && bookedConsultation.paymentStatus === "PAID" && (
                       <div className="pt-1.5 border-t border-[#E5E7E2]/70 text-right">
                         <a
                           href={bookedConsultation.meetingLink}
@@ -598,6 +771,53 @@ export default function DietitianProfilePage({ params }: { params: { id: string 
                     />
                   </div>
 
+                  {/* 6. Payment Method (for Paid Consultations) */}
+                  {dietitian.consultationFee > 0 && (
+                    <div className="space-y-2">
+                      <label className="text-xs font-bold text-nutri-charcoal block">
+                        6. Payment Method:
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod("RAZORPAY")}
+                          className={`p-2.5 rounded-2xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                            paymentMethod === "RAZORPAY"
+                              ? "bg-[#EAF4E3] border-[#2F7D16] text-[#2F7D16] shadow-2xs"
+                              : "bg-white border-[#E5E7E2] text-nutri-secondary hover:border-[#2F7D16]"
+                          }`}
+                        >
+                          <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                          <span>Razorpay Checkout</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPaymentMethod("WALLET")}
+                          disabled={
+                            walletBalance !== null && walletBalance < dietitian.consultationFee
+                          }
+                          className={`p-2.5 rounded-2xl border text-xs font-bold flex flex-col items-center justify-center gap-0.5 transition-all ${
+                            walletBalance !== null && walletBalance < dietitian.consultationFee
+                              ? "bg-neutral-50 border-[#E5E7E2] text-neutral-400 cursor-not-allowed opacity-70"
+                              : paymentMethod === "WALLET"
+                              ? "bg-[#EAF4E3] border-[#2F7D16] text-[#2F7D16] shadow-2xs cursor-pointer"
+                              : "bg-white border-[#E5E7E2] text-nutri-secondary hover:border-[#2F7D16] cursor-pointer"
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1">
+                            <Wallet className="w-3.5 h-3.5 shrink-0" />
+                            <span>Wallet</span>
+                          </span>
+                          {walletBalance !== null && (
+                            <span className="text-[10px] font-medium">
+                              Bal: {formatPrice(walletBalance)}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Submit Button */}
                   <Button
                     type="submit"
@@ -606,10 +826,17 @@ export default function DietitianProfilePage({ params }: { params: { id: string 
                   >
                     {bookingLoading ? (
                       <span className="inline-flex items-center gap-2">
-                        <Loader2 className="w-4 h-4 animate-spin" /> Verifying &amp; Reserving Slot...
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        {paymentMethod === "RAZORPAY" && dietitian.consultationFee > 0
+                          ? "Processing Payment..."
+                          : "Verifying & Reserving Slot..."}
                       </span>
+                    ) : dietitian.consultationFee === 0 ? (
+                      "Confirm Free Consultation"
+                    ) : paymentMethod === "WALLET" ? (
+                      `Pay via Wallet & Book · ${formatPrice(dietitian.consultationFee)}`
                     ) : (
-                      `Confirm & Book Consultation · ${formatPrice(dietitian.consultationFee)}`
+                      `Proceed to Pay · ${formatPrice(dietitian.consultationFee)}`
                     )}
                   </Button>
 
