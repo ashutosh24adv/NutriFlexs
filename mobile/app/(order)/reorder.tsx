@@ -5,23 +5,19 @@ import {
   ScrollView,
   TouchableOpacity,
   StyleSheet,
-  Platform,
-  ActivityIndicator,
   RefreshControl,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { RotateCcw, UtensilsCrossed } from 'lucide-react-native';
+import { RotateCcw } from 'lucide-react-native';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 import { spacing } from '../../src/theme/spacing';
 import { radii } from '../../src/theme/radii';
 import { useCartStore } from '../../src/store/cartStore';
 import { useAuthStore } from '../../src/store/authStore';
-import { getAuthToken } from '../../src/services/apiClient';
-import { API_BASE_URL } from '../../src/config/api';
-
-declare const __DEV__: boolean;
-const isDev = typeof __DEV__ !== 'undefined' ? __DEV__ : process.env.NODE_ENV !== 'production';
+import { apiClient, ApiError } from '../../src/services/apiClient';
+import { getCandidateApiUrls, API_BASE_URL } from '../../src/config/api';
+import { CardSkeleton, StateView } from '../../src/components/ui';
 
 interface ParsedItem {
   id: string;
@@ -70,6 +66,17 @@ interface ReorderFavoriteItem {
   lastOrderedKiosk: string;
 }
 
+const DEFAULT_FOOD_IMAGE =
+  'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80';
+
+function resolveImage(url?: string | null): string {
+  if (!url || typeof url !== 'string' || !url.trim()) return DEFAULT_FOOD_IMAGE;
+  const trimmed = url.trim();
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
+  if (trimmed.startsWith('/')) return `${API_BASE_URL.replace(/\/+$/, '')}${trimmed}`;
+  return DEFAULT_FOOD_IMAGE;
+}
+
 function parseOrderItems(items: any[] = []): ParsedItem[] {
   return items.map((item, idx) => {
     let meta: any = null;
@@ -91,11 +98,9 @@ function parseOrderItems(items: any[] = []): ParsedItem[] {
       item.product?.calories ?? meta?.calories ?? item.calories ?? 0;
     const prepTimeMinutes = item.product?.preparationTimeMinutes ?? 5;
     const isVeg = item.product?.isVeg ?? (meta?.isVeg ?? true);
-    const imageUrl =
-      item.product?.imageUrl ||
-      meta?.imageUrl ||
-      item.imageUrl ||
-      'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80';
+    const imageUrl = resolveImage(
+      item.product?.imageUrl || meta?.imageUrl || item.imageUrl
+    );
 
     return {
       id: item.productId || item.product?.id || `item-${idx}`,
@@ -147,115 +152,67 @@ function formatOrderDate(dateInput?: string | Date): string {
 
 export default function ReorderScreen() {
   const router = useRouter();
-  const { addItem } = useCartStore();
+  const { addItem, kioskName } = useCartStore();
   const { user, isAuthenticated } = useAuthStore();
+  const isAuthed = Boolean(isAuthenticated && user && !user.isGuest);
 
   const [orders, setOrders] = useState<RawOrder[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchOrders = useCallback(async () => {
-    setIsLoading(true);
+    if (!isAuthed) {
+      setOrders([]);
+      setError(null);
+      setIsLoading(false);
+      setRefreshing(false);
+      return;
+    }
+
+    setError(null);
     try {
-      if (!isAuthenticated || !user) {
-        setOrders([]);
-        return;
-      }
-
-      const token = await getAuthToken();
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      };
-      if (token) {
-        const cleanToken = token.startsWith('Bearer ') ? token.slice(7).trim() : token.trim();
-        headers['Authorization'] = `Bearer ${cleanToken}`;
-      }
-
-      const bases = Array.from(
-        new Set(
-          [
-            API_BASE_URL,
-            process.env.EXPO_PUBLIC_API_URL,
-            'https://nutri-flexs.vercel.app',
-            isDev ? 'http://localhost:3000' : undefined,
-          ].filter((b): b is string => Boolean(b && typeof b === 'string'))
-        )
-      );
-
+      const mobileOrderUrls = getCandidateApiUrls('/api/mobile/orders');
       let fetched: RawOrder[] = [];
       let success = false;
+      let lastErrorMessage = 'Could not load your past favorites.';
 
-      // 1. Primary endpoint: GET /api/mobile/orders
-      for (const base of bases) {
+      for (const url of mobileOrderUrls) {
+        if (!url) continue;
         try {
-          const cleanBase = base.replace(/\/$/, '');
-          const url = `${cleanBase}/api/mobile/orders?userId=${encodeURIComponent(
-            user.id || ''
-          )}&email=${encodeURIComponent(user.email || '')}`;
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 6000);
-          const res = await fetch(url, {
-            method: 'GET',
-            headers,
-            signal: controller.signal,
+          const res = await apiClient.get<{ orders?: RawOrder[] }>(url, {
+            suppressNetworkAlert: true,
           });
-          clearTimeout(timer);
-          if (res.ok) {
-            const data = await res.json();
-            const list = Array.isArray(data?.orders)
-              ? data.orders
-              : Array.isArray(data)
-              ? data
-              : [];
-            fetched = list;
-            success = true;
-            break;
+          const payload = res.data ?? res;
+          const list = Array.isArray((payload as any)?.orders)
+            ? (payload as any).orders
+            : Array.isArray(payload)
+            ? payload
+            : [];
+          fetched = list;
+          success = true;
+          break;
+        } catch (err: any) {
+          if (err instanceof ApiError && err.isUnauthorized) {
+            setOrders([]);
+            return;
           }
-        } catch {
-          // try next base
+          lastErrorMessage = err?.message || lastErrorMessage;
         }
       }
 
-      // 2. Fallback: GET /api/orders
       if (!success) {
-        for (const base of bases) {
-          try {
-            const cleanBase = base.replace(/\/$/, '');
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 6000);
-            const res = await fetch(`${cleanBase}/api/orders`, {
-              method: 'GET',
-              headers,
-              signal: controller.signal,
-            });
-            clearTimeout(timer);
-            if (res.ok) {
-              const data = await res.json();
-              const list = Array.isArray(data?.orders)
-                ? data.orders
-                : Array.isArray(data)
-                ? data
-                : [];
-              fetched = list;
-              success = true;
-              break;
-            }
-          } catch {
-            // ignore
-          }
-        }
+        setError(lastErrorMessage);
+      } else {
+        setOrders(fetched);
       }
-
-      setOrders(fetched);
-    } catch (err) {
-      console.error('[ReorderScreen] Error fetching orders:', err);
-      setOrders([]);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to load past favorites.');
     } finally {
       setIsLoading(false);
       setRefreshing(false);
     }
-  }, [isAuthenticated, user]);
+  }, [isAuthed]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -263,6 +220,7 @@ export default function ReorderScreen() {
   }, [fetchOrders]);
 
   useEffect(() => {
+    setIsLoading(true);
     fetchOrders();
   }, [fetchOrders]);
 
@@ -286,7 +244,8 @@ export default function ReorderScreen() {
     const kiosk =
       order.outlet?.name ||
       order.outlet?.gym?.name ||
-      'Cult.fit HSR Express Counter';
+      kioskName ||
+      'Express Kiosk';
     const dateFormatted = formatOrderDate(order.createdAt);
     const parsedItems = parseOrderItems(order.items);
 
@@ -310,7 +269,6 @@ export default function ReorderScreen() {
   }
 
   const favoriteItems = Array.from(itemMap.values());
-  const hasZeroOrders = !isAuthenticated || !user || orders.length === 0;
 
   return (
     <View style={styles.container}>
@@ -321,8 +279,8 @@ export default function ReorderScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor="#2F7D16"
-            colors={['#2F7D16']}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
           />
         }
       >
@@ -330,39 +288,52 @@ export default function ReorderScreen() {
           <Text style={styles.title}>Past Favorites & Quick Reorder</Text>
           <TouchableOpacity
             activeOpacity={0.7}
-            onPress={fetchOrders}
+            onPress={() => {
+              setIsLoading(true);
+              fetchOrders();
+            }}
             style={styles.refreshButton}
           >
-            <RotateCcw size={14} color="#2F7D16" />
+            <RotateCcw size={14} color={colors.primary} />
           </TouchableOpacity>
         </View>
         <Text style={styles.subtitle}>
           One-tap reorder your gym recovery fuel
         </Text>
 
-        {isLoading ? (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="small" color="#2F7D16" />
-            <Text style={styles.loadingText}>Fetching your past favorites...</Text>
+        {!isAuthed ? (
+          <StateView
+            variant="empty"
+            title="Sign in to reorder favorites"
+            description="Sign in to quickly reorder meals from your previous gym pickups."
+            actionLabel="Sign In"
+            onAction={() => router.push('/auth/login')}
+          />
+        ) : isLoading && !refreshing ? (
+          <View style={styles.cardsList}>
+            <CardSkeleton height={116} />
+            <CardSkeleton height={116} />
+            <CardSkeleton height={116} />
           </View>
+        ) : error ? (
+          <StateView
+            variant="error"
+            title="Could not load favorites"
+            description={error}
+            actionLabel="Retry"
+            onAction={() => {
+              setIsLoading(true);
+              fetchOrders();
+            }}
+          />
         ) : orders.length === 0 || favoriteItems.length === 0 ? (
-          /* Clean Empty State */
-          <View style={styles.emptyContainer}>
-            <View style={styles.emptyIconCircle}>
-              <UtensilsCrossed size={32} color="#2F7D16" />
-            </View>
-            <Text style={styles.emptyTitle}>No orders yet</Text>
-            <Text style={styles.emptySubtitle}>
-              Grab a fresh high-protein meal ready in 5 mins.
-            </Text>
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => router.push('/(order)')}
-              style={styles.browseMenuButton}
-            >
-              <Text style={styles.browseMenuButtonText}>Browse Menu</Text>
-            </TouchableOpacity>
-          </View>
+          <StateView
+            variant="empty"
+            title="No orders yet"
+            description="Grab a fresh high-protein meal ready in 5 mins."
+            actionLabel="Browse Menu"
+            onAction={() => router.push('/(order)')}
+          />
         ) : (
           <View style={styles.cardsList}>
             {favoriteItems.map((item) => (
@@ -424,86 +395,6 @@ const styles = StyleSheet.create({
     color: colors.text.muted,
     marginTop: 4,
     marginBottom: spacing.lg,
-  },
-  loadingContainer: {
-    paddingVertical: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  loadingText: {
-    fontSize: 13,
-    color: '#6B7280',
-    fontWeight: '500',
-  },
-  emptyContainer: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 20,
-    borderWidth: 1,
-    borderColor: '#E5E7E2',
-    ...Platform.select({
-      ios: {
-        shadowColor: '#000000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.04,
-        shadowRadius: 6,
-      },
-      android: {
-        elevation: 2,
-      },
-      default: {},
-    }),
-  },
-  emptyIconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: '#EAF4E3',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#111111',
-    textAlign: 'center',
-    marginBottom: 6,
-  },
-  emptySubtitle: {
-    fontSize: 13.5,
-    fontWeight: '500',
-    color: '#6B7280',
-    textAlign: 'center',
-    lineHeight: 20,
-    marginBottom: 20,
-    maxWidth: 280,
-  },
-  emptyText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#374151',
-    textAlign: 'center',
-    lineHeight: 22,
-    marginBottom: 20,
-    maxWidth: 280,
-  },
-  browseMenuButton: {
-    backgroundColor: '#2F7D16',
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  browseMenuButtonText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '800',
   },
   cardsList: {
     gap: spacing.md,

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,16 +8,28 @@ import {
   Switch,
   StyleSheet,
   Platform,
+  RefreshControl,
+  Image,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Search } from 'lucide-react-native';
+import { Search, Sparkles } from 'lucide-react-native';
 import { ProductCard } from '../../src/components/ProductCard';
 import { QuickReorderStrip, QuickReorderItem } from '../../src/components/QuickReorderStrip';
 import { FloatingCartBar } from '../../src/components/FloatingCartBar';
 import { FuelPointsBanner } from '../../src/components/rewards/FuelPointsBanner';
+import { AppCard, CardSkeleton, Skeleton, StateView } from '../../src/components/ui';
 import { useCartStore } from '../../src/store/cartStore';
 import { useAuthStore } from '../../src/store/authStore';
 import { getAuthToken } from '../../src/services/apiClient';
+import { getCandidateApiUrls, API_BASE_URL } from '../../src/config/api';
+import { colors } from '../../src/theme/colors';
+
+interface CategoryItem {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string | null;
+}
 
 interface MenuItem {
   id: string;
@@ -30,179 +42,252 @@ interface MenuItem {
   price: number;
   description: string;
   imageUrl: string;
-  isColdPressed?: boolean;
+  categoryId?: string | null;
+  categorySlug?: string | null;
+  categoryName?: string | null;
+  isFeatured?: boolean;
+  isPopular?: boolean;
 }
 
-const MENU_ITEMS: MenuItem[] = [
-  {
-    id: '1',
-    name: 'High Protein Peanut Butter Banana Shake',
-    isVeg: true,
-    rating: 4.8,
-    prepTimeMinutes: 5,
-    proteinGrams: 32,
-    calories: 420,
-    price: 199,
-    description: 'Raw whey isolate, roasted peanut butter, banana, chia seeds.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1553530666-ba11a7da3888?auto=format&fit=crop&w=400&q=80',
-  },
-  {
-    id: '2',
-    name: 'Low-Fat Paneer Quinoa Power Bowl',
-    isVeg: true,
-    rating: 4.9,
-    prepTimeMinutes: 7,
-    proteinGrams: 28,
-    calories: 380,
-    price: 249,
-    description: 'Low-fat malai paneer, quinoa, broccoli, bell peppers, mint dip.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80',
-  },
-  {
-    id: '3',
-    name: 'Cold-Pressed Citrus Electrolyte Booster',
-    isVeg: true,
-    rating: 4.7,
-    prepTimeMinutes: 3,
-    proteinGrams: 4,
-    calories: 120,
-    price: 149,
-    isColdPressed: true,
-    description: 'Valencia orange, amla, pink salt, fresh tender coconut water.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1622597467836-f3285f2131b7?auto=format&fit=crop&w=400&q=80',
-  },
-  {
-    id: '4',
-    name: 'Whey Isolate Berry Blast Recovery',
-    isVeg: true,
-    rating: 4.9,
-    prepTimeMinutes: 5,
-    proteinGrams: 36,
-    calories: 280,
-    price: 229,
-    description: 'Hydrolyzed whey isolate, blueberries, strawberries, almond milk.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1505252585461-04db1eb84625?auto=format&fit=crop&w=400&q=80',
-  },
-  {
-    id: '5',
-    name: 'Smoked Tofu Teriyaki Quinoa Bowl',
-    isVeg: true,
-    rating: 4.8,
-    prepTimeMinutes: 5,
-    proteinGrams: 31,
-    calories: 350,
-    price: 189,
-    description: 'High-protein pressed tofu, edamame, tri-color quinoa, sesame glaze.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=400&q=80',
-  },
-  {
-    id: '6',
-    name: 'Herb Grilled Chicken & Avocado Salad',
-    isVeg: false,
-    rating: 4.9,
-    prepTimeMinutes: 8,
-    proteinGrams: 42,
-    calories: 410,
-    price: 299,
-    description: 'Sous-vide chicken breast, Hass avocado, baby spinach, citrus mustard.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=400&q=80',
-  },
-  {
-    id: '7',
-    name: 'Cold-Pressed Green Alkaline Cleanser',
-    isVeg: true,
-    rating: 4.8,
-    prepTimeMinutes: 3,
-    proteinGrams: 3,
-    calories: 95,
-    price: 159,
-    isColdPressed: true,
-    description: 'Celery, green apple, cucumber, moringa, lemon & ginger.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1613478223719-2ab802602423?auto=format&fit=crop&w=400&q=80',
-  },
-];
+interface RecommendationEntry {
+  product: MenuItem;
+  primaryReason: string;
+  isPersonalized: boolean;
+}
 
-const FILTER_CHIPS = [
-  'All',
+const DEFAULT_FOOD_IMAGE =
+  'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80';
+
+const QUICK_CHIPS = [
   '⚡ Under 5 Mins',
   'High Protein 30g+',
   'Under ₹199',
-  'Cold-Pressed',
 ] as const;
 
-type FilterChip = (typeof FILTER_CHIPS)[number];
+function resolveProductImageUrl(url?: string | null, baseUrl: string = API_BASE_URL): string {
+  if (!url || typeof url !== 'string' || !url.trim()) return DEFAULT_FOOD_IMAGE;
+  const trimmed = url.trim();
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/')) {
+    return `${baseUrl.replace(/\/+$/, '')}${trimmed}`;
+  }
+  return DEFAULT_FOOD_IMAGE;
+}
+
+function normalizeProduct(raw: any, baseUrl: string = API_BASE_URL): MenuItem {
+  return {
+    id: String(raw.id),
+    name: raw.name || 'NutriFlexs Fuel Item',
+    isVeg: Boolean(raw.isVeg ?? true),
+    rating: typeof raw.rating === 'number' ? raw.rating : raw.isFeatured ? 4.9 : 4.8,
+    prepTimeMinutes: Number(raw.preparationTimeMinutes ?? raw.prepTimeMinutes) || 5,
+    proteinGrams: Number(raw.protein ?? raw.proteinGrams) || 0,
+    calories: Number(raw.calories) || 0,
+    price: Number(raw.price) || 0,
+    description: raw.description || '',
+    imageUrl: resolveProductImageUrl(raw.imageUrl, baseUrl),
+    categoryId: raw.categoryId || raw.category?.id || null,
+    categorySlug: raw.category?.slug || null,
+    categoryName: raw.category?.name || null,
+    isFeatured: Boolean(raw.isFeatured),
+    isPopular: Boolean(raw.isPopular),
+  };
+}
+
+async function fetchFromCandidates(
+  path: string,
+  headers: Record<string, string> = {},
+  timeoutMs = 7000
+): Promise<{ data: any; baseUrl: string } | null> {
+  const urls = getCandidateApiUrls(path);
+  const bases = getCandidateApiUrls('');
+
+  for (let i = 0; i < urls.length; i++) {
+    const url = urls[i];
+    const baseUrl = bases[i] || API_BASE_URL;
+    if (!url) continue;
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          ...headers,
+        },
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      if (res.ok) {
+        const data = await res.json();
+        return { data, baseUrl };
+      }
+    } catch {
+      // Try next candidate URL
+    }
+  }
+  return null;
+}
 
 export default function OrderHomeScreen() {
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const [pureVegOnly, setPureVegOnly] = useState(false);
-  const [selectedFilter, setSelectedFilter] = useState<FilterChip>('All');
+  const [selectedFilter, setSelectedFilter] = useState<string>('All');
 
   const { user, isAuthenticated } = useAuthStore();
+  const [products, setProducts] = useState<MenuItem[]>([]);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [recommendations, setRecommendations] = useState<RecommendationEntry[]>([]);
+  const [recContextLabel, setRecContextLabel] = useState<string>('Recommended For You');
   const [pastOrders, setPastOrders] = useState<any[]>([]);
 
-  useEffect(() => {
-    if (!isAuthenticated || !user) {
+  const [isLoadingMenu, setIsLoadingMenu] = useState<boolean>(true);
+  const [isLoadingRecs, setIsLoadingRecs] = useState<boolean>(true);
+  const [menuError, setMenuError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+
+  const loadCatalog = useCallback(async () => {
+    setMenuError(null);
+    try {
+      const [prodResult, catResult] = await Promise.all([
+        fetchFromCandidates('/api/products'),
+        fetchFromCandidates('/api/categories'),
+      ]);
+
+      if (!prodResult) {
+        setMenuError('Unable to load the fresh fuel menu. Please check your connection and try again.');
+        return;
+      }
+
+      const rawProducts = Array.isArray(prodResult.data?.products)
+        ? prodResult.data.products
+        : Array.isArray(prodResult.data)
+        ? prodResult.data
+        : [];
+      setProducts(
+        rawProducts
+          .filter((p: any) => p?.isAvailable !== false)
+          .map((p: any) => normalizeProduct(p, prodResult.baseUrl))
+      );
+
+      if (catResult) {
+        const rawCats = Array.isArray(catResult.data?.categories)
+          ? catResult.data.categories
+          : Array.isArray(catResult.data)
+          ? catResult.data
+          : [];
+        setCategories(
+          rawCats.map((c: any) => ({
+            id: String(c.id),
+            name: String(c.name),
+            slug: String(c.slug || c.name).toLowerCase(),
+            description: c.description || null,
+          }))
+        );
+      }
+    } catch {
+      setMenuError('Unable to load the fresh fuel menu. Please check your connection and try again.');
+    } finally {
+      setIsLoadingMenu(false);
+    }
+  }, []);
+
+  const loadRecommendations = useCallback(async () => {
+    setIsLoadingRecs(true);
+    try {
+      const token = await getAuthToken().catch(() => null);
+      const headers: Record<string, string> = {};
+      if (token) {
+        const clean = token.startsWith('Bearer ') ? token.slice(7).trim() : token.trim();
+        if (clean) headers.Authorization = `Bearer ${clean}`;
+      }
+
+      const query = pureVegOnly ? '?vegMode=true&limit=6' : '?limit=6';
+      const recResult = await fetchFromCandidates(`/api/recommendations${query}`, headers, 6000);
+      if (recResult?.data) {
+        const rawRecs = Array.isArray(recResult.data?.recommendations)
+          ? recResult.data.recommendations
+          : [];
+        const mapped: RecommendationEntry[] = rawRecs
+          .filter((r: any) => r?.product?.id)
+          .map((r: any) => ({
+            product: normalizeProduct(r.product, recResult.baseUrl),
+            primaryReason: r.primaryReason || 'Curated for your workout fuel',
+            isPersonalized: Boolean(r.isPersonalized),
+          }));
+        setRecommendations(mapped);
+
+        const mealLabel = recResult.data?.context?.mealPeriodLabel;
+        if (mealLabel) {
+          setRecContextLabel(
+            recResult.data?.context?.isPersonalized
+              ? `Picked for Your ${mealLabel}`
+              : `Top ${mealLabel} Fuel`
+          );
+        } else {
+          setRecContextLabel('Recommended For You');
+        }
+      }
+    } catch {
+      // Non-fatal: omit recommendations gracefully if offline
+    } finally {
+      setIsLoadingRecs(false);
+    }
+  }, [pureVegOnly]);
+
+  const loadPastOrders = useCallback(async () => {
+    if (!isAuthenticated || !user || user.isGuest) {
       setPastOrders([]);
       return;
     }
-    let isMounted = true;
-    const fetchPastOrders = async () => {
-      try {
-        const token = await getAuthToken();
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        };
-        if (token) {
-          const clean = token.startsWith('Bearer ') ? token.slice(7).trim() : token.trim();
-          headers['Authorization'] = `Bearer ${clean}`;
-        }
-        const bases = [
-          process.env.EXPO_PUBLIC_API_URL,
-          'http://localhost:3000',
-          'https://nutri-flexs.vercel.app',
-        ].filter((b): b is string => Boolean(b && typeof b === 'string'));
-
-        for (const base of bases) {
-          try {
-            const cleanBase = base.replace(/\/$/, '');
-            const url = `${cleanBase}/api/mobile/orders?userId=${encodeURIComponent(
-              user.id || ''
-            )}&email=${encodeURIComponent(user.email || '')}`;
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 5000);
-            const res = await fetch(url, { method: 'GET', headers, signal: controller.signal });
-            clearTimeout(timer);
-            if (res.ok) {
-              const data = await res.json();
-              const list = Array.isArray(data?.orders)
-                ? data.orders
-                : Array.isArray(data)
-                ? data
-                : [];
-              if (isMounted) setPastOrders(list);
-              return;
-            }
-          } catch {}
-        }
-        if (isMounted) setPastOrders([]);
-      } catch {
-        if (isMounted) setPastOrders([]);
+    try {
+      const token = await getAuthToken();
+      if (!token) {
+        setPastOrders([]);
+        return;
       }
-    };
-    fetchPastOrders();
-    return () => {
-      isMounted = false;
-    };
-  }, [isAuthenticated, user?.id, user?.email]);
+      const clean = token.startsWith('Bearer ') ? token.slice(7).trim() : token.trim();
+      const res = await fetchFromCandidates(
+        '/api/mobile/orders',
+        { Authorization: `Bearer ${clean}` },
+        5000
+      );
+      if (res?.data) {
+        const list = Array.isArray(res.data?.orders)
+          ? res.data.orders
+          : Array.isArray(res.data)
+          ? res.data
+          : [];
+        setPastOrders(list);
+      }
+    } catch {
+      setPastOrders([]);
+    }
+  }, [isAuthenticated, user]);
+
+  useEffect(() => {
+    setIsLoadingMenu(true);
+    loadCatalog();
+  }, [loadCatalog]);
+
+  useEffect(() => {
+    loadRecommendations();
+  }, [loadRecommendations, isAuthenticated, user?.id]);
+
+  useEffect(() => {
+    loadPastOrders();
+  }, [loadPastOrders]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await Promise.all([loadCatalog(), loadRecommendations(), loadPastOrders()]);
+    setRefreshing(false);
+  }, [loadCatalog, loadRecommendations, loadPastOrders]);
 
   const reorderItems = useMemo<QuickReorderItem[]>(() => {
     if (!pastOrders || pastOrders.length === 0) return [];
@@ -226,7 +311,9 @@ export default function OrderHomeScreen() {
             prepTimeMinutes: item.product?.preparationTimeMinutes ?? 5,
             proteinGrams: item.product?.protein ?? meta?.protein ?? item.proteinGrams ?? 0,
             calories: item.product?.calories ?? meta?.calories ?? item.calories ?? 0,
-            imageUrl: item.product?.imageUrl || meta?.imageUrl || item.imageUrl,
+            imageUrl: resolveProductImageUrl(
+              item.product?.imageUrl || meta?.imageUrl || item.imageUrl
+            ),
             lastOrderedText: 'Previously ordered',
           });
         }
@@ -240,27 +327,50 @@ export default function OrderHomeScreen() {
     items: cartItemsMap,
     totalCount,
     totalAmount,
+    kioskName,
+    kioskLocation,
     addItem,
     increment,
     decrement,
   } = useCartStore();
 
+  const activeKioskDisplay = kioskName || kioskLocation || 'Express Kiosk';
+
   const handleIncrement = (id: string) => {
-    const item = MENU_ITEMS.find((m) => m.id === id);
-    if (item) {
+    const product =
+      products.find((m) => m.id === id) ||
+      recommendations.find((r) => r.product.id === id)?.product;
+
+    if (product) {
       addItem({
-        id: item.id,
-        name: item.name,
-        price: item.price,
-        proteinGrams: item.proteinGrams,
-        calories: item.calories,
-        prepTimeMinutes: item.prepTimeMinutes,
-        isVeg: item.isVeg,
-        imageUrl: item.imageUrl,
+        id: product.id,
+        name: product.name,
+        price: product.price,
+        proteinGrams: product.proteinGrams,
+        calories: product.calories,
+        prepTimeMinutes: product.prepTimeMinutes,
+        isVeg: product.isVeg,
+        imageUrl: product.imageUrl,
       });
-    } else {
-      increment(id);
+      return;
     }
+
+    const reorderMatch = reorderItems.find((r) => r.id === id);
+    if (reorderMatch) {
+      addItem({
+        id: reorderMatch.id,
+        name: reorderMatch.name,
+        price: reorderMatch.price,
+        proteinGrams: reorderMatch.proteinGrams,
+        calories: reorderMatch.calories,
+        prepTimeMinutes: reorderMatch.prepTimeMinutes,
+        isVeg: reorderMatch.isVeg,
+        imageUrl: reorderMatch.imageUrl || DEFAULT_FOOD_IMAGE,
+      });
+      return;
+    }
+
+    increment(id);
   };
 
   const handleDecrement = (id: string) => {
@@ -271,43 +381,45 @@ export default function OrderHomeScreen() {
     handleIncrement(item.id);
   };
 
-  // Filter items based on Pure Veg toggle, active chip, and search query
+  // Dynamic Filter Chips combining "All", live categories, and quick macro filters
+  const filterChips = useMemo(() => {
+    const categoryNames = categories.map((c) => c.name);
+    return ['All', ...categoryNames, ...QUICK_CHIPS];
+  }, [categories]);
+
   const filteredMenu = useMemo(() => {
-    return MENU_ITEMS.filter((item) => {
-      // Pure Veg toggle filter
+    return products.filter((item) => {
       if (pureVegOnly && !item.isVeg) return false;
 
-      // Filter Chips
-      if (selectedFilter === '⚡ Under 5 Mins' && item.prepTimeMinutes > 5) {
-        return false;
-      }
-      if (selectedFilter === 'High Protein 30g+' && item.proteinGrams < 30) {
-        return false;
-      }
-      if (selectedFilter === 'Under ₹199' && item.price > 199) {
-        return false;
-      }
-      if (
-        selectedFilter === 'Cold-Pressed' &&
-        !item.isColdPressed &&
-        !item.name.toLowerCase().includes('cold-pressed')
-      ) {
-        return false;
+      if (selectedFilter === '⚡ Under 5 Mins') {
+        if (item.prepTimeMinutes > 5) return false;
+      } else if (selectedFilter === 'High Protein 30g+') {
+        if (item.proteinGrams < 30) return false;
+      } else if (selectedFilter === 'Under ₹199') {
+        if (item.price > 199) return false;
+      } else if (selectedFilter !== 'All') {
+        const matchesCat =
+          item.categoryName?.toLowerCase() === selectedFilter.toLowerCase() ||
+          item.categorySlug?.toLowerCase() === selectedFilter.toLowerCase();
+        if (!matchesCat) return false;
       }
 
-      // Search Query filter
       if (searchQuery.trim().length > 0) {
         const query = searchQuery.toLowerCase().trim();
         const matchesName = item.name.toLowerCase().includes(query);
         const matchesDesc = item.description.toLowerCase().includes(query);
-        if (!matchesName && !matchesDesc) return false;
+        const matchesCat = item.categoryName?.toLowerCase().includes(query);
+        if (!matchesName && !matchesDesc && !matchesCat) return false;
       }
 
       return true;
     });
-  }, [pureVegOnly, selectedFilter, searchQuery]);
+  }, [products, pureVegOnly, selectedFilter, searchQuery]);
 
-  // Map quantities for quick lookup
+  const filteredRecommendations = useMemo(() => {
+    return recommendations.filter((r) => (!pureVegOnly ? true : r.product.isVeg));
+  }, [recommendations, pureVegOnly]);
+
   const cartQuantities = useMemo(() => {
     const res: Record<string, number> = {};
     for (const [id, item] of Object.entries(cartItemsMap)) {
@@ -318,9 +430,8 @@ export default function OrderHomeScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Sticky Header: Search Bar + Pure Veg Toggle + Filter Chips */}
+      {/* Sticky Header: Search Bar + Pure Veg Toggle + Category & Filter Chips */}
       <View style={styles.stickyHeader}>
-        {/* Search Bar Row with Pure Veg Toggle Switch on right */}
         <View style={styles.searchBarRow}>
           <View style={styles.searchInputWrapper}>
             <Search size={18} color="#6B7280" style={styles.searchIcon} />
@@ -334,7 +445,6 @@ export default function OrderHomeScreen() {
             />
           </View>
 
-          {/* Pure Veg Toggle Switch on right */}
           <View style={styles.pureVegContainer}>
             <View style={styles.fssaiDotWrapper}>
               <View style={styles.fssaiDot} />
@@ -358,13 +468,12 @@ export default function OrderHomeScreen() {
           </View>
         </View>
 
-        {/* Horizontal Filter Chips */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterChipsScroll}
         >
-          {FILTER_CHIPS.map((chip) => {
+          {filterChips.map((chip) => {
             const isSelected = selectedFilter === chip;
             return (
               <TouchableOpacity
@@ -394,9 +503,112 @@ export default function OrderHomeScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
         {/* Prominent FuelPoints Rewards Entry */}
         <FuelPointsBanner style={{ marginHorizontal: 16, marginTop: 12, marginBottom: 4 }} />
+
+        {/* Personalized Fuel Recommendations */}
+        {isLoadingRecs && recommendations.length === 0 ? (
+          <View style={styles.recSection}>
+            <Skeleton width="55%" height={18} style={{ marginHorizontal: 16, marginBottom: 10 }} />
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.recScroll}
+            >
+              <CardSkeleton height={138} style={{ width: 240 }} />
+              <CardSkeleton height={138} style={{ width: 240 }} />
+            </ScrollView>
+          </View>
+        ) : filteredRecommendations.length > 0 ? (
+          <View style={styles.recSection}>
+            <View style={styles.recHeaderRow}>
+              <View style={styles.recTitleRow}>
+                <Sparkles size={15} color={colors.primary} />
+                <Text style={styles.recSectionTitle}>{recContextLabel}</Text>
+              </View>
+              <Text style={styles.recSectionSub}>Personalized Fuel</Text>
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.recScroll}
+            >
+              {filteredRecommendations.map((rec, index) => {
+                const item = rec.product;
+                const qty = cartQuantities[item.id] || 0;
+                return (
+                  <AppCard
+                    key={item.id}
+                    variant={index === 0 ? 'highlight' : 'sage'}
+                    padding="sm"
+                    style={styles.recCard}
+                  >
+                    <View style={styles.recTopRow}>
+                      <Image
+                        source={{ uri: item.imageUrl }}
+                        style={styles.recImage}
+                        resizeMode="cover"
+                      />
+                      <View style={styles.recInfo}>
+                        <Text style={styles.recName} numberOfLines={2}>
+                          {item.name}
+                        </Text>
+                        <Text style={styles.recReason} numberOfLines={2}>
+                          {rec.primaryReason}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={styles.recBottomRow}>
+                      <View>
+                        <Text style={styles.recMacros}>
+                          {item.proteinGrams}g P • {item.calories} kcal
+                        </Text>
+                        <Text style={styles.recPrice}>₹{item.price}</Text>
+                      </View>
+
+                      {qty === 0 ? (
+                        <TouchableOpacity
+                          activeOpacity={0.8}
+                          onPress={() => handleIncrement(item.id)}
+                          style={styles.recAddBtn}
+                        >
+                          <Text style={styles.recAddBtnText}>ADD</Text>
+                        </TouchableOpacity>
+                      ) : (
+                        <View style={styles.recStepper}>
+                          <TouchableOpacity
+                            onPress={() => handleDecrement(item.id)}
+                            style={styles.recStepperBtn}
+                          >
+                            <Text style={styles.recStepperText}>−</Text>
+                          </TouchableOpacity>
+                          <Text style={styles.recStepperText}>{qty}</Text>
+                          <TouchableOpacity
+                            onPress={() => handleIncrement(item.id)}
+                            style={styles.recStepperBtn}
+                          >
+                            <Text style={styles.recStepperText}>+</Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </View>
+                  </AppCard>
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : null}
 
         {/* Horizontal Quick Reorder Strip: 'Order Again in 1 Tap' (only when past orders exist) */}
         {pastOrders.length > 0 && reorderItems.length > 0 && (
@@ -409,44 +621,74 @@ export default function OrderHomeScreen() {
 
         {/* Menu Section Header */}
         <View style={styles.sectionHeader}>
-          <View>
-            <Text style={styles.sectionTitle}>Fresh at Cult.fit HSR</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.sectionTitle} numberOfLines={1}>
+              Fresh at {activeKioskDisplay}
+            </Text>
             <Text style={styles.sectionSubtitle}>
-              {filteredMenu.length}{' '}
-              {filteredMenu.length === 1 ? 'item' : 'items'} available • Express Pickup
+              {isLoadingMenu
+                ? 'Loading fresh menu...'
+                : `${filteredMenu.length} ${filteredMenu.length === 1 ? 'item' : 'items'} available • Express Pickup`}
             </Text>
           </View>
         </View>
 
-        {/* Full-Width Horizontal Dish Cards */}
+        {/* Full-Width Horizontal Dish Cards / Loading / Error / Empty */}
         <View style={styles.menuList}>
-          {filteredMenu.map((item) => (
-            <ProductCard
-              key={item.id}
-              id={item.id}
-              name={item.name}
-              isVeg={item.isVeg}
-              rating={item.rating}
-              prepTimeMinutes={item.prepTimeMinutes}
-              proteinGrams={item.proteinGrams}
-              calories={item.calories}
-              price={item.price}
-              description={item.description}
-              imageUrl={item.imageUrl}
-              quantity={cartQuantities[item.id] || 0}
-              onAdd={() => handleIncrement(item.id)}
-              onIncrement={() => handleIncrement(item.id)}
-              onDecrement={() => handleDecrement(item.id)}
+          {isLoadingMenu && products.length === 0 ? (
+            <>
+              <CardSkeleton height={138} style={{ marginBottom: 12 }} />
+              <CardSkeleton height={138} style={{ marginBottom: 12 }} />
+              <CardSkeleton height={138} style={{ marginBottom: 12 }} />
+            </>
+          ) : menuError && products.length === 0 ? (
+            <StateView
+              variant="error"
+              title="Menu temporarily unavailable"
+              description={menuError}
+              actionLabel="Retry"
+              onAction={() => {
+                setIsLoadingMenu(true);
+                loadCatalog();
+                loadRecommendations();
+              }}
             />
-          ))}
-
-          {filteredMenu.length === 0 && (
-            <View style={styles.emptyStateContainer}>
-              <Text style={styles.emptyTitle}>No matching fuel items</Text>
-              <Text style={styles.emptySubtitle}>
-                Try adjusting your search or filters to see more delicious options.
-              </Text>
-            </View>
+          ) : filteredMenu.length === 0 ? (
+            <StateView
+              variant="empty"
+              title="No matching fuel items"
+              description="Try adjusting your search or filters to see more fresh options."
+              actionLabel={
+                selectedFilter !== 'All' || pureVegOnly || searchQuery
+                  ? 'Reset Filters'
+                  : undefined
+              }
+              onAction={() => {
+                setSelectedFilter('All');
+                setPureVegOnly(false);
+                setSearchQuery('');
+              }}
+            />
+          ) : (
+            filteredMenu.map((item) => (
+              <ProductCard
+                key={item.id}
+                id={item.id}
+                name={item.name}
+                isVeg={item.isVeg}
+                rating={item.rating}
+                prepTimeMinutes={item.prepTimeMinutes}
+                proteinGrams={item.proteinGrams}
+                calories={item.calories}
+                price={item.price}
+                description={item.description}
+                imageUrl={item.imageUrl}
+                quantity={cartQuantities[item.id] || 0}
+                onAdd={() => handleIncrement(item.id)}
+                onIncrement={() => handleIncrement(item.id)}
+                onDecrement={() => handleDecrement(item.id)}
+              />
+            ))
           )}
         </View>
       </ScrollView>
@@ -465,7 +707,7 @@ export default function OrderHomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FCFDFC', // Off-white canvas
+    backgroundColor: '#FCFDFC',
   },
   stickyHeader: {
     backgroundColor: '#FCFDFC',
@@ -486,7 +728,7 @@ const styles = StyleSheet.create({
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF', // Pure white
+    backgroundColor: '#FFFFFF',
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#E5E7E2',
@@ -568,7 +810,7 @@ const styles = StyleSheet.create({
     borderColor: '#E5E7E2',
   },
   filterChipActive: {
-    backgroundColor: '#2F7D16', // Deep Forest Green
+    backgroundColor: '#2F7D16',
     borderColor: '#2F7D16',
   },
   filterChipText: {
@@ -581,14 +823,122 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   scrollContent: {
-    paddingBottom: 110, // Generous padding so floating cart bar never covers cards
+    paddingBottom: 110,
+  },
+  recSection: {
+    marginTop: 10,
+    marginBottom: 4,
+  },
+  recHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    marginBottom: 8,
+  },
+  recTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  recSectionTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#111111',
+  },
+  recSectionSub: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#2F7D16',
+  },
+  recScroll: {
+    paddingHorizontal: 16,
+    gap: 12,
+  },
+  recCard: {
+    width: 248,
+    justifyContent: 'space-between',
+  },
+  recTopRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 10,
+  },
+  recImage: {
+    width: 56,
+    height: 56,
+    borderRadius: 12,
+    backgroundColor: '#F3F4F6',
+  },
+  recInfo: {
+    flex: 1,
+  },
+  recName: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#111111',
+    lineHeight: 18,
+  },
+  recReason: {
+    fontSize: 11,
+    color: '#4B5563',
+    marginTop: 2,
+    lineHeight: 15,
+  },
+  recBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  recMacros: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#24630F',
+  },
+  recPrice: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#111111',
+    marginTop: 1,
+  },
+  recAddBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#2F7D16',
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+  },
+  recAddBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#2F7D16',
+  },
+  recStepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#2F7D16',
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    height: 30,
+    gap: 10,
+  },
+  recStepperBtn: {
+    paddingHorizontal: 4,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  recStepperText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
   },
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
-    marginTop: 10,
+    marginTop: 12,
     marginBottom: 12,
   },
   sectionTitle: {
@@ -604,25 +954,5 @@ const styles = StyleSheet.create({
   },
   menuList: {
     paddingHorizontal: 16,
-  },
-  emptyStateContainer: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 24,
-    alignItems: 'center',
-    marginTop: 16,
-    borderWidth: 1,
-    borderColor: '#E5E7E2',
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#111111',
-    marginBottom: 4,
-  },
-  emptySubtitle: {
-    fontSize: 12,
-    color: '#6B7280',
-    textAlign: 'center',
   },
 });

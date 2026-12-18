@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,64 +6,335 @@ import {
   TouchableOpacity,
   StyleSheet,
   Platform,
+  RefreshControl,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft,
   Check,
   CheckCircle2,
-  Clock,
-  MapPin,
   Utensils,
-  Dumbbell,
   Sparkles,
   ChevronRight,
+  XCircle,
 } from 'lucide-react-native';
 import Svg, { Circle, Rect } from 'react-native-svg';
+import { getAuthToken } from '../../src/services/apiClient';
+import { getCandidateApiUrls } from '../../src/config/api';
+import { useCartStore } from '../../src/store/cartStore';
+import { CardSkeleton, StateView } from '../../src/components/ui';
+import { colors } from '../../src/theme/colors';
+
+interface OrderItemSummary {
+  id: string;
+  name: string;
+  quantity: number;
+  protein: number;
+  calories: number;
+}
+
+interface TrackedOrder {
+  id: string;
+  orderNumber: string;
+  status: string;
+  estimatedPrepMinutes?: number;
+  createdAt?: string;
+  totalAmount?: number;
+  totalProtein?: number;
+  totalCalories?: number;
+  outlet?: {
+    id?: string;
+    name?: string;
+    address?: string;
+    gym?: {
+      id?: string;
+      name?: string;
+      address?: string;
+    };
+  };
+  items?: any[];
+}
+
+function parseOrderItems(items: any[] = []): OrderItemSummary[] {
+  return items.map((item, idx) => {
+    let meta: any = null;
+    if (typeof item.productJson === 'string') {
+      try {
+        meta = JSON.parse(item.productJson);
+      } catch {
+        meta = null;
+      }
+    }
+    const quantity = Number(item.quantity) || 1;
+    const unitProtein = Number(item.product?.protein ?? meta?.protein ?? item.proteinGrams ?? 0);
+    const unitCalories = Number(item.product?.calories ?? meta?.calories ?? item.calories ?? 0);
+
+    return {
+      id: String(item.productId || item.product?.id || item.id || `item-${idx}`),
+      name: item.product?.name || meta?.name || item.name || 'NutriFlexs Fuel Item',
+      quantity,
+      protein: Math.round(unitProtein * quantity * 10) / 10,
+      calories: Math.round(unitCalories * quantity),
+    };
+  });
+}
+
+function isTerminalStatus(status?: string): boolean {
+  const upper = (status || '').toUpperCase();
+  return upper === 'COMPLETED' || upper === 'CANCELLED';
+}
+
+function computeRemainingSeconds(order: TrackedOrder | null): number {
+  if (!order) return 0;
+  const upper = (order.status || '').toUpperCase();
+  if (upper === 'READY_FOR_PICKUP' || upper === 'COMPLETED' || upper === 'CANCELLED') {
+    return 0;
+  }
+  const totalSec = Math.max(60, (Number(order.estimatedPrepMinutes) || 5) * 60);
+  if (!order.createdAt) return totalSec;
+  const createdMs = new Date(order.createdAt).getTime();
+  if (isNaN(createdMs)) return totalSec;
+  const elapsed = Math.max(0, Math.floor((Date.now() - createdMs) / 1000));
+  return Math.max(0, totalSec - elapsed);
+}
 
 export default function OrderTrackerScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id?: string }>();
-  const orderId = params?.id || 'NF-Latest';
+  const rawParamId = Array.isArray(params?.id) ? params.id[0] : params?.id;
+  const orderId = rawParamId || '';
+  const { kioskName } = useCartStore();
 
-  // 5-minute countdown (300 seconds initial, starting at 252s for realistic ~4m12s)
-  const [secondsRemaining, setSecondsRemaining] = useState(252);
+  const [order, setOrder] = useState<TrackedOrder | null>(null);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const [secondsRemaining, setSecondsRemaining] = useState<number>(300);
+
+  const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const orderLoadedRef = useRef<boolean>(false);
+
+  const stopPolling = useCallback(() => {
+    if (pollIntervalRef.current) {
+      clearInterval(pollIntervalRef.current);
+      pollIntervalRef.current = null;
+    }
+  }, []);
+
+  const fetchOrderStatus = useCallback(
+    async (isInitialOrManual = false) => {
+      if (!orderId) {
+        setError('Missing order identifier.');
+        setIsLoading(false);
+        setRefreshing(false);
+        stopPolling();
+        return;
+      }
+
+      if (isInitialOrManual && !orderLoadedRef.current) {
+        setIsLoading(true);
+      }
+
+      try {
+        const token = await getAuthToken();
+        const headers: Record<string, string> = {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        };
+        if (token) {
+          const clean = token.startsWith('Bearer ') ? token.slice(7).trim() : token.trim();
+          if (clean) headers.Authorization = `Bearer ${clean}`;
+        }
+
+        let resolvedOrder: TrackedOrder | null = null;
+
+        // 1. Primary: GET /api/orders/[id]/status
+        const statusUrls = getCandidateApiUrls(
+          `/api/orders/${encodeURIComponent(orderId)}/status`
+        );
+        for (const url of statusUrls) {
+          if (!url) continue;
+          try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 6000);
+            const res = await fetch(url, {
+              method: 'GET',
+              headers,
+              signal: controller.signal,
+            });
+            clearTimeout(timer);
+
+            if (res.ok) {
+              const data = await res.json();
+              const candidate = data?.order || (data?.status ? data : null);
+              if (candidate) {
+                resolvedOrder = {
+                  id: candidate.id || orderId,
+                  orderNumber: candidate.orderNumber || orderId,
+                  status: candidate.status || 'ORDER_PLACED',
+                  estimatedPrepMinutes: candidate.estimatedPrepMinutes ?? 5,
+                  createdAt: candidate.createdAt,
+                  totalAmount: candidate.totalAmount,
+                  totalProtein: candidate.totalProtein,
+                  totalCalories: candidate.totalCalories,
+                  outlet: candidate.outlet,
+                  items: candidate.items,
+                };
+                break;
+              }
+            }
+          } catch {
+            // Try next candidate
+          }
+        }
+
+        // 2. Fallback: GET /api/mobile/orders and match by id or orderNumber
+        if (!resolvedOrder) {
+          const mobileOrderUrls = getCandidateApiUrls('/api/mobile/orders');
+          for (const url of mobileOrderUrls) {
+            if (!url) continue;
+            try {
+              const controller = new AbortController();
+              const timer = setTimeout(() => controller.abort(), 6000);
+              const res = await fetch(url, {
+                method: 'GET',
+                headers,
+                signal: controller.signal,
+              });
+              clearTimeout(timer);
+
+              if (res.ok) {
+                const data = await res.json();
+                const list: any[] = Array.isArray(data?.orders)
+                  ? data.orders
+                  : Array.isArray(data)
+                  ? data
+                  : [];
+                const match = list.find(
+                  (o) => o?.id === orderId || o?.orderNumber === orderId
+                );
+                if (match) {
+                  resolvedOrder = match;
+                  break;
+                }
+              }
+            } catch {
+              // Try next candidate
+            }
+          }
+        }
+
+        if (resolvedOrder) {
+          orderLoadedRef.current = true;
+          setOrder(resolvedOrder);
+          setError(null);
+          setSecondsRemaining(computeRemainingSeconds(resolvedOrder));
+
+          if (isTerminalStatus(resolvedOrder.status)) {
+            stopPolling();
+          }
+        } else if (!orderLoadedRef.current) {
+          setError('Unable to locate live status for this order. Please retry.');
+        }
+      } catch {
+        if (!orderLoadedRef.current) {
+          setError('Unable to reach NutriFlexs servers. Please check your connection.');
+        }
+      } finally {
+        setIsLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [orderId, stopPolling]
+  );
+
+  // Initial fetch + 5-second background polling (stops on COMPLETED / CANCELLED)
+  useEffect(() => {
+    orderLoadedRef.current = false;
+    fetchOrderStatus(true);
+
+    pollIntervalRef.current = setInterval(() => {
+      fetchOrderStatus(false);
+    }, 5000);
+
+    return () => {
+      stopPolling();
+    };
+  }, [fetchOrderStatus, stopPolling]);
+
+  // 1-second countdown display tick while order is actively preparing
+  const statusUpper = (order?.status || 'ORDER_PLACED').toUpperCase();
+  const isTerminal = isTerminalStatus(statusUpper);
+  const isReady = statusUpper === 'READY_FOR_PICKUP';
 
   useEffect(() => {
+    if (isTerminal || isReady || !order) return;
     const timer = setInterval(() => {
       setSecondsRemaining((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [isTerminal, isReady, order]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await fetchOrderStatus(true);
+  }, [fetchOrderStatus]);
 
   const minutes = Math.floor(secondsRemaining / 60);
   const seconds = secondsRemaining % 60;
   const timeFormatted = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 
-  // SVG Ring calculations
-  const totalDuration = 300;
+  const totalDuration = Math.max(60, (Number(order?.estimatedPrepMinutes) || 5) * 60);
   const radius = 64;
   const circumference = 2 * Math.PI * radius;
-  const progress = Math.min(1, Math.max(0, (totalDuration - secondsRemaining) / totalDuration));
+  const progress =
+    isReady || statusUpper === 'COMPLETED'
+      ? 1
+      : statusUpper === 'CANCELLED'
+      ? 0
+      : Math.min(1, Math.max(0, (totalDuration - secondsRemaining) / totalDuration));
   const strokeDashoffset = circumference * (1 - progress);
 
-  // Status mapping based on remaining time
-  let statusKey: 'ORDER_PLACED' | 'PREPARING' | 'READY_FOR_PICKUP' = 'ORDER_PLACED';
+  const displayKiosk =
+    order?.outlet?.name ||
+    order?.outlet?.gym?.name ||
+    kioskName ||
+    'Express Kiosk';
+  const displayPin = order?.orderNumber || orderId || '---';
+
   let statusText = 'ORDER PLACED';
-  let statusDesc = 'Kitchen display confirmed at Cult.fit HSR';
+  let statusDesc = `Kitchen display confirmed at ${displayKiosk}`;
   let activeStep = 1;
 
-  if (secondsRemaining <= 45) {
-    statusKey = 'READY_FOR_PICKUP';
+  if (statusUpper === 'CANCELLED') {
+    statusText = 'ORDER CANCELLED';
+    statusDesc = 'This order was cancelled. Any wallet amount is refunded.';
+    activeStep = 0;
+  } else if (statusUpper === 'COMPLETED') {
+    statusText = 'PICKED UP';
+    statusDesc = `Order collected from ${displayKiosk}. Enjoy your fuel!`;
+    activeStep = 4;
+  } else if (statusUpper === 'READY_FOR_PICKUP') {
     statusText = 'READY FOR PICKUP';
-    statusDesc = 'Your fresh order is at the Express Counter!';
+    statusDesc = `Your fresh order is waiting at ${displayKiosk}!`;
     activeStep = 3;
-  } else if (secondsRemaining <= 260) {
-    statusKey = 'PREPARING';
+  } else if (statusUpper === 'PREPARING') {
     statusText = 'PREPARING FRESH';
-    statusDesc = 'Chef is grilling paneer & cold-pressing shakes';
+    statusDesc = 'Kitchen team is freshly preparing your fuel order';
     activeStep = 2;
+  } else if (statusUpper === 'CONFIRMED') {
+    statusText = 'CONFIRMED';
+    statusDesc = `Payment confirmed • Queued at ${displayKiosk}`;
+    activeStep = 1;
   }
+
+  const parsedItems = parseOrderItems(order?.items || []);
+  const computedProtein =
+    order?.totalProtein ??
+    Math.round(parsedItems.reduce((sum, i) => sum + i.protein, 0) * 10) / 10;
+  const computedCalories =
+    order?.totalCalories ??
+    Math.round(parsedItems.reduce((sum, i) => sum + i.calories, 0));
 
   return (
     <View style={styles.container}>
@@ -79,311 +350,372 @@ export default function OrderTrackerScreen() {
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Live Express Tracker</Text>
         <View style={styles.kioskPill}>
-          <Text style={styles.kioskPillText}>Cult.fit HSR</Text>
+          <Text style={styles.kioskPillText} numberOfLines={1}>
+            {displayKiosk}
+          </Text>
         </View>
       </View>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
       >
-        {/* Countdown Hero Card with Circular SVG Ring */}
-        <View style={styles.heroCard}>
-          <View style={styles.statusBadgeRow}>
-            <View
-              style={[
-                styles.statusBadge,
-                statusKey === 'READY_FOR_PICKUP'
-                  ? styles.statusReady
-                  : statusKey === 'PREPARING'
-                  ? styles.statusPreparing
-                  : styles.statusPlaced,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.statusBadgeText,
-                  statusKey === 'READY_FOR_PICKUP'
-                    ? styles.statusReadyText
-                    : statusKey === 'PREPARING'
-                    ? styles.statusPreparingText
-                    : styles.statusPlacedText,
-                ]}
-              >
-                ● {statusText}
-              </Text>
-            </View>
-            <Text style={styles.kioskCounterText}>Express Counter #1</Text>
+        {isLoading && !order ? (
+          <View style={styles.skeletonWrap}>
+            <CardSkeleton height={240} />
+            <CardSkeleton height={220} />
+            <CardSkeleton height={160} />
           </View>
-
-          {/* SVG Circular Countdown Ring */}
-          <View style={styles.ringWrapper}>
-            <Svg width={160} height={160} viewBox="0 0 160 160">
-              {/* Background Track */}
-              <Circle
-                cx={80}
-                cy={80}
-                r={radius}
-                stroke="#E5E7E2"
-                strokeWidth={10}
-                fill="none"
-              />
-              {/* Dynamic Progress Circle */}
-              <Circle
-                cx={80}
-                cy={80}
-                r={radius}
-                stroke="#2F7D16"
-                strokeWidth={10}
-                strokeDasharray={`${circumference} ${circumference}`}
-                strokeDashoffset={strokeDashoffset}
-                strokeLinecap="round"
-                fill="none"
-                transform="rotate(-90 80 80)"
-              />
-            </Svg>
-
-            {/* Centered Countdown Readout */}
-            <View style={styles.centerReadout}>
-              <Text style={styles.timeText}>{timeFormatted}</Text>
-              <Text style={styles.timeSubtext}>remaining</Text>
-            </View>
-          </View>
-
-          <Text style={styles.statusDescription}>{statusDesc}</Text>
-          <Text style={styles.pickupLocationSub}>
-            📍 Outside Cult.fit Gym Exit Gate • Ready in ~5 mins
-          </Text>
-        </View>
-
-        {/* Counter Pickup Ticket Card */}
-        <View style={styles.ticketCard}>
-          <View style={styles.ticketHeader}>
-            <View>
-              <Text style={styles.ticketLabel}>COUNTER PICKUP TICKET</Text>
-              <Text style={styles.kioskTitle}>Cult.fit HSR Express Kiosk</Text>
-            </View>
-            <View style={styles.ticketPinPill}>
-              <Text style={styles.pinLabel}>PIN</Text>
-            </View>
-          </View>
-
-          {/* Huge Prominent PIN */}
-          <View style={styles.pinSection}>
-            <Text style={styles.pinNumber}>#{orderId}</Text>
-            <Text style={styles.pinInstruction}>
-              Show this PIN or scan QR code at pickup counter
-            </Text>
-          </View>
-
-          {/* Scannable SVG QR Code */}
-          <View style={styles.qrContainer}>
-            <Svg width={130} height={130} viewBox="0 0 130 130">
-              {/* White background */}
-              <Rect x={0} y={0} width={130} height={130} fill="#FFFFFF" />
-
-              {/* Top-Left Finder */}
-              <Rect x={10} y={10} width={34} height={34} fill="#2F7D16" rx={6} />
-              <Rect x={15} y={15} width={24} height={24} fill="#FFFFFF" rx={4} />
-              <Rect x={20} y={20} width={14} height={14} fill="#2F7D16" rx={2} />
-
-              {/* Top-Right Finder */}
-              <Rect x={86} y={10} width={34} height={34} fill="#2F7D16" rx={6} />
-              <Rect x={91} y={15} width={24} height={24} fill="#FFFFFF" rx={4} />
-              <Rect x={96} y={20} width={14} height={14} fill="#2F7D16" rx={2} />
-
-              {/* Bottom-Left Finder */}
-              <Rect x={10} y={86} width={34} height={34} fill="#2F7D16" rx={6} />
-              <Rect x={15} y={91} width={24} height={24} fill="#FFFFFF" rx={4} />
-              <Rect x={20} y={96} width={14} height={14} fill="#2F7D16" rx={2} />
-
-              {/* Central / Data Matrix Blocks */}
-              <Rect x={52} y={14} width={8} height={8} fill="#2F7D16" />
-              <Rect x={66} y={14} width={8} height={8} fill="#2F7D16" />
-              <Rect x={52} y={28} width={8} height={8} fill="#2F7D16" />
-              <Rect x={66} y={28} width={8} height={8} fill="#2F7D16" />
-              <Rect x={52} y={42} width={22} height={8} fill="#2F7D16" />
-
-              <Rect x={14} y={54} width={8} height={8} fill="#2F7D16" />
-              <Rect x={28} y={54} width={8} height={8} fill="#2F7D16" />
-              <Rect x={42} y={54} width={8} height={8} fill="#2F7D16" />
-              <Rect x={56} y={54} width={8} height={8} fill="#2F7D16" />
-              <Rect x={70} y={54} width={8} height={8} fill="#2F7D16" />
-              <Rect x={84} y={54} width={8} height={8} fill="#2F7D16" />
-              <Rect x={98} y={54} width={8} height={8} fill="#2F7D16" />
-              <Rect x={112} y={54} width={8} height={8} fill="#2F7D16" />
-
-              <Rect x={14} y={68} width={14} height={8} fill="#2F7D16" />
-              <Rect x={38} y={68} width={8} height={8} fill="#2F7D16" />
-              <Rect x={54} y={68} width={22} height={8} fill="#2F7D16" />
-              <Rect x={86} y={68} width={14} height={8} fill="#2F7D16" />
-              <Rect x={108} y={68} width={12} height={8} fill="#2F7D16" />
-
-              <Rect x={52} y={86} width={8} height={8} fill="#2F7D16" />
-              <Rect x={66} y={86} width={8} height={8} fill="#2F7D16" />
-              <Rect x={80} y={86} width={8} height={8} fill="#2F7D16" />
-              <Rect x={100} y={86} width={16} height={8} fill="#2F7D16" />
-
-              <Rect x={52} y={100} width={22} height={8} fill="#2F7D16" />
-              <Rect x={82} y={100} width={8} height={8} fill="#2F7D16" />
-              <Rect x={100} y={100} width={16} height={8} fill="#2F7D16" />
-
-              <Rect x={52} y={114} width={8} height={8} fill="#2F7D16" />
-              <Rect x={68} y={114} width={16} height={8} fill="#2F7D16" />
-              <Rect x={92} y={114} width={24} height={8} fill="#2F7D16" />
-            </Svg>
-          </View>
-
-          {/* Confirmed Auto-Logged to Health Diary Green Badge */}
-          <View style={styles.autoLogBadge}>
-            <CheckCircle2 size={16} color="#2F7D16" />
-            <Text style={styles.autoLogBadgeText}>
-              Confirmed Auto-Logged to Health Diary
-            </Text>
-          </View>
-        </View>
-
-        {/* 3-Step Kitchen Progress Stepper */}
-        <View style={styles.stepperCard}>
-          <Text style={styles.stepperCardTitle}>Kitchen Live Status</Text>
-
-          {/* Step 1 */}
-          <View style={styles.stepItem}>
-            <View style={styles.stepLeft}>
-              <View
-                style={[
-                  styles.stepDot,
-                  activeStep >= 1 ? styles.stepDotDone : styles.stepDotPending,
-                ]}
-              >
-                <Check size={14} color="#FFFFFF" />
+        ) : error && !order ? (
+          <StateView
+            variant="error"
+            title="Could not load order"
+            description={error}
+            actionLabel="Retry"
+            onAction={() => fetchOrderStatus(true)}
+          />
+        ) : (
+          <>
+            {/* Countdown Hero Card with Circular SVG Ring */}
+            <View style={styles.heroCard}>
+              <View style={styles.statusBadgeRow}>
+                <View
+                  style={[
+                    styles.statusBadge,
+                    statusUpper === 'CANCELLED'
+                      ? styles.statusCancelled
+                      : statusUpper === 'READY_FOR_PICKUP' || statusUpper === 'COMPLETED'
+                      ? styles.statusReady
+                      : statusUpper === 'PREPARING'
+                      ? styles.statusPreparing
+                      : styles.statusPlaced,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.statusBadgeText,
+                      statusUpper === 'CANCELLED'
+                        ? styles.statusCancelledText
+                        : statusUpper === 'READY_FOR_PICKUP' || statusUpper === 'COMPLETED'
+                        ? styles.statusReadyText
+                        : statusUpper === 'PREPARING'
+                        ? styles.statusPreparingText
+                        : styles.statusPlacedText,
+                    ]}
+                  >
+                    ● {statusText}
+                  </Text>
+                </View>
+                <Text style={styles.kioskCounterText}>
+                  {order?.outlet?.address ? 'Express Kiosk' : 'Express Counter'}
+                </Text>
               </View>
-              <View
-                style={[
-                  styles.stepLine,
-                  activeStep >= 2 ? styles.stepLineDone : styles.stepLinePending,
-                ]}
-              />
-            </View>
-            <View style={styles.stepContent}>
-              <Text
-                style={[
-                  styles.stepTitle,
-                  activeStep >= 1 && styles.stepTitleActive,
-                ]}
-              >
-                1. Order Received
-              </Text>
-              <Text style={styles.stepSub}>
-                Kiosk kitchen display confirmed • Order #{orderId}
-              </Text>
-            </View>
-          </View>
 
-          {/* Step 2 */}
-          <View style={styles.stepItem}>
-            <View style={styles.stepLeft}>
-              <View
-                style={[
-                  styles.stepDot,
-                  activeStep >= 2
-                    ? activeStep === 2
-                      ? styles.stepDotActive
-                      : styles.stepDotDone
-                    : styles.stepDotPending,
-                ]}
-              >
-                {activeStep > 2 ? (
-                  <Check size={14} color="#FFFFFF" />
-                ) : (
-                  <Utensils size={13} color="#FFFFFF" />
-                )}
+              {/* SVG Circular Countdown Ring */}
+              <View style={styles.ringWrapper}>
+                <Svg width={160} height={160} viewBox="0 0 160 160">
+                  <Circle
+                    cx={80}
+                    cy={80}
+                    r={radius}
+                    stroke="#E5E7E2"
+                    strokeWidth={10}
+                    fill="none"
+                  />
+                  <Circle
+                    cx={80}
+                    cy={80}
+                    r={radius}
+                    stroke={statusUpper === 'CANCELLED' ? colors.status.error : '#2F7D16'}
+                    strokeWidth={10}
+                    strokeDasharray={`${circumference} ${circumference}`}
+                    strokeDashoffset={strokeDashoffset}
+                    strokeLinecap="round"
+                    fill="none"
+                    transform="rotate(-90 80 80)"
+                  />
+                </Svg>
+
+                <View style={styles.centerReadout}>
+                  {statusUpper === 'COMPLETED' ? (
+                    <>
+                      <CheckCircle2 size={34} color="#2F7D16" />
+                      <Text style={styles.timeSubtext}>Picked up</Text>
+                    </>
+                  ) : statusUpper === 'CANCELLED' ? (
+                    <>
+                      <XCircle size={34} color={colors.status.error} />
+                      <Text style={[styles.timeSubtext, { color: colors.status.error }]}>
+                        Cancelled
+                      </Text>
+                    </>
+                  ) : isReady ? (
+                    <>
+                      <Text style={[styles.timeText, { color: '#2F7D16', fontSize: 22 }]}>
+                        READY
+                      </Text>
+                      <Text style={styles.timeSubtext}>at counter</Text>
+                    </>
+                  ) : (
+                    <>
+                      <Text style={styles.timeText}>{timeFormatted}</Text>
+                      <Text style={styles.timeSubtext}>est. remaining</Text>
+                    </>
+                  )}
+                </View>
               </View>
-              <View
-                style={[
-                  styles.stepLine,
-                  activeStep >= 3 ? styles.stepLineDone : styles.stepLinePending,
-                ]}
-              />
-            </View>
-            <View style={styles.stepContent}>
-              <Text
-                style={[
-                  styles.stepTitle,
-                  activeStep >= 2 && styles.stepTitleActive,
-                ]}
-              >
-                2. Grilling / Cold-Pressing Fresh
-              </Text>
-              <Text style={styles.stepSub}>
-                Chef assembling paneer bowl & blending protein shake
-              </Text>
-            </View>
-          </View>
 
-          {/* Step 3 */}
-          <View style={styles.stepItemLast}>
-            <View style={styles.stepLeft}>
-              <View
-                style={[
-                  styles.stepDot,
-                  activeStep >= 3 ? styles.stepDotDone : styles.stepDotPending,
-                ]}
-              >
-                <Check size={14} color={activeStep >= 3 ? '#FFFFFF' : '#9CA3AF'} />
+              <Text style={styles.statusDescription}>{statusDesc}</Text>
+              <Text style={styles.pickupLocationSub}>
+                📍 {order?.outlet?.address || displayKiosk}
+              </Text>
+            </View>
+
+            {/* Counter Pickup Ticket Card */}
+            <View style={styles.ticketCard}>
+              <View style={styles.ticketHeader}>
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={styles.ticketLabel}>COUNTER PICKUP TICKET</Text>
+                  <Text style={styles.kioskTitle} numberOfLines={1}>
+                    {displayKiosk}
+                  </Text>
+                </View>
+                <View style={styles.ticketPinPill}>
+                  <Text style={styles.pinLabel}>PIN</Text>
+                </View>
+              </View>
+
+              <View style={styles.pinSection}>
+                <Text style={styles.pinNumber}>#{displayPin}</Text>
+                <Text style={styles.pinInstruction}>
+                  Show this PIN or scan QR code at pickup counter
+                </Text>
+              </View>
+
+              <View style={styles.qrContainer}>
+                <Svg width={130} height={130} viewBox="0 0 130 130">
+                  <Rect x={0} y={0} width={130} height={130} fill="#FFFFFF" />
+                  <Rect x={10} y={10} width={34} height={34} fill="#2F7D16" rx={6} />
+                  <Rect x={15} y={15} width={24} height={24} fill="#FFFFFF" rx={4} />
+                  <Rect x={20} y={20} width={14} height={14} fill="#2F7D16" rx={2} />
+
+                  <Rect x={86} y={10} width={34} height={34} fill="#2F7D16" rx={6} />
+                  <Rect x={91} y={15} width={24} height={24} fill="#FFFFFF" rx={4} />
+                  <Rect x={96} y={20} width={14} height={14} fill="#2F7D16" rx={2} />
+
+                  <Rect x={10} y={86} width={34} height={34} fill="#2F7D16" rx={6} />
+                  <Rect x={15} y={91} width={24} height={24} fill="#FFFFFF" rx={4} />
+                  <Rect x={20} y={96} width={14} height={14} fill="#2F7D16" rx={2} />
+
+                  <Rect x={52} y={14} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={66} y={14} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={52} y={28} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={66} y={28} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={52} y={42} width={22} height={8} fill="#2F7D16" />
+
+                  <Rect x={14} y={54} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={28} y={54} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={42} y={54} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={56} y={54} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={70} y={54} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={84} y={54} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={98} y={54} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={112} y={54} width={8} height={8} fill="#2F7D16" />
+
+                  <Rect x={14} y={68} width={14} height={8} fill="#2F7D16" />
+                  <Rect x={38} y={68} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={54} y={68} width={22} height={8} fill="#2F7D16" />
+                  <Rect x={86} y={68} width={14} height={8} fill="#2F7D16" />
+                  <Rect x={108} y={68} width={12} height={8} fill="#2F7D16" />
+
+                  <Rect x={52} y={86} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={66} y={86} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={80} y={86} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={100} y={86} width={16} height={8} fill="#2F7D16" />
+
+                  <Rect x={52} y={100} width={22} height={8} fill="#2F7D16" />
+                  <Rect x={82} y={100} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={100} y={100} width={16} height={8} fill="#2F7D16" />
+
+                  <Rect x={52} y={114} width={8} height={8} fill="#2F7D16" />
+                  <Rect x={68} y={114} width={16} height={8} fill="#2F7D16" />
+                  <Rect x={92} y={114} width={24} height={8} fill="#2F7D16" />
+                </Svg>
+              </View>
+
+              <View style={styles.autoLogBadge}>
+                <CheckCircle2 size={16} color="#2F7D16" />
+                <Text style={styles.autoLogBadgeText}>
+                  {statusUpper === 'COMPLETED'
+                    ? 'Synced to Health Diary'
+                    : 'Auto-Syncs with Health Diary'}
+                </Text>
               </View>
             </View>
-            <View style={styles.stepContent}>
-              <Text
-                style={[
-                  styles.stepTitle,
-                  activeStep >= 3 && styles.stepTitleActive,
-                ]}
+
+            {/* 3-Step Kitchen Progress Stepper */}
+            {statusUpper !== 'CANCELLED' && (
+              <View style={styles.stepperCard}>
+                <Text style={styles.stepperCardTitle}>Kitchen Live Status</Text>
+
+                {/* Step 1 */}
+                <View style={styles.stepItem}>
+                  <View style={styles.stepLeft}>
+                    <View
+                      style={[
+                        styles.stepDot,
+                        activeStep >= 1 ? styles.stepDotDone : styles.stepDotPending,
+                      ]}
+                    >
+                      <Check size={14} color="#FFFFFF" />
+                    </View>
+                    <View
+                      style={[
+                        styles.stepLine,
+                        activeStep >= 2 ? styles.stepLineDone : styles.stepLinePending,
+                      ]}
+                    />
+                  </View>
+                  <View style={styles.stepContent}>
+                    <Text
+                      style={[
+                        styles.stepTitle,
+                        activeStep >= 1 && styles.stepTitleActive,
+                      ]}
+                    >
+                      1. Order Received
+                    </Text>
+                    <Text style={styles.stepSub}>
+                      Kiosk kitchen display confirmed • #{displayPin}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Step 2 */}
+                <View style={styles.stepItem}>
+                  <View style={styles.stepLeft}>
+                    <View
+                      style={[
+                        styles.stepDot,
+                        activeStep >= 2
+                          ? activeStep === 2
+                            ? styles.stepDotActive
+                            : styles.stepDotDone
+                          : styles.stepDotPending,
+                      ]}
+                    >
+                      {activeStep > 2 ? (
+                        <Check size={14} color="#FFFFFF" />
+                      ) : (
+                        <Utensils size={13} color="#FFFFFF" />
+                      )}
+                    </View>
+                    <View
+                      style={[
+                        styles.stepLine,
+                        activeStep >= 3 ? styles.stepLineDone : styles.stepLinePending,
+                      ]}
+                    />
+                  </View>
+                  <View style={styles.stepContent}>
+                    <Text
+                      style={[
+                        styles.stepTitle,
+                        activeStep >= 2 && styles.stepTitleActive,
+                      ]}
+                    >
+                      2. Preparing Fresh
+                    </Text>
+                    <Text style={styles.stepSub}>
+                      Freshly preparing your order at {displayKiosk}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Step 3 */}
+                <View style={styles.stepItemLast}>
+                  <View style={styles.stepLeft}>
+                    <View
+                      style={[
+                        styles.stepDot,
+                        activeStep >= 3 ? styles.stepDotDone : styles.stepDotPending,
+                      ]}
+                    >
+                      <Check size={14} color={activeStep >= 3 ? '#FFFFFF' : '#9CA3AF'} />
+                    </View>
+                  </View>
+                  <View style={styles.stepContent}>
+                    <Text
+                      style={[
+                        styles.stepTitle,
+                        activeStep >= 3 && styles.stepTitleActive,
+                      ]}
+                    >
+                      3. Ready at Express Counter
+                    </Text>
+                    <Text style={styles.stepSub}>
+                      {statusUpper === 'COMPLETED'
+                        ? 'Order collected — enjoy your meal!'
+                        : `Collect at ${displayKiosk}`}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {/* Order Details & Health Integration Summary */}
+            <View style={styles.orderSummaryCard}>
+              <Text style={styles.summaryTitle}>Meal Nutrition Breakdown</Text>
+
+              {parsedItems.length > 0 ? (
+                parsedItems.map((item) => (
+                  <View key={item.id} style={styles.summaryItemRow}>
+                    <Text style={styles.summaryItemName}>
+                      {item.quantity}x {item.name}
+                    </Text>
+                    <Text style={styles.summaryItemMacro}>
+                      {item.protein}g P • {item.calories} kcal
+                    </Text>
+                  </View>
+                ))
+              ) : (
+                <View style={styles.summaryItemRow}>
+                  <Text style={styles.summaryItemName}>NutriFlexs Fuel Order</Text>
+                  <Text style={styles.summaryItemMacro}>
+                    {computedProtein}g P • {computedCalories} kcal
+                  </Text>
+                </View>
+              )}
+
+              <View style={styles.summaryDivider} />
+
+              <View style={styles.summaryTotalRow}>
+                <Text style={styles.summaryTotalLabel}>Total Fuel Macros</Text>
+                <Text style={styles.summaryTotalValue}>
+                  {computedProtein}g Protein • {computedCalories} kcal
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => router.push('/(track)')}
+                style={styles.diaryLinkBtn}
               >
-                3. Ready at Express Counter
-              </Text>
-              <Text style={styles.stepSub}>
-                Collect immediately outside Cult.fit exit gate
-              </Text>
+                <Sparkles size={16} color="#2F7D16" />
+                <Text style={styles.diaryLinkText}>View in Health Diary</Text>
+                <ChevronRight size={16} color="#2F7D16" />
+              </TouchableOpacity>
             </View>
-          </View>
-        </View>
-
-        {/* Order Details & Health Integration Summary */}
-        <View style={styles.orderSummaryCard}>
-          <Text style={styles.summaryTitle}>Meal Nutrition Breakdown</Text>
-
-          <View style={styles.summaryItemRow}>
-            <Text style={styles.summaryItemName}>
-              1x High Protein Peanut Butter Banana Shake
-            </Text>
-            <Text style={styles.summaryItemMacro}>32g P • 420 kcal</Text>
-          </View>
-
-          <View style={styles.summaryItemRow}>
-            <Text style={styles.summaryItemName}>
-              1x Low-Fat Paneer Quinoa Power Bowl
-            </Text>
-            <Text style={styles.summaryItemMacro}>28g P • 380 kcal</Text>
-          </View>
-
-          <View style={styles.summaryDivider} />
-
-          <View style={styles.summaryTotalRow}>
-            <Text style={styles.summaryTotalLabel}>Total Nutrients Logged</Text>
-            <Text style={styles.summaryTotalValue}>60g Protein • 800 kcal</Text>
-          </View>
-
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => router.push('/(track)')}
-            style={styles.diaryLinkBtn}
-          >
-            <Sparkles size={16} color="#2F7D16" />
-            <Text style={styles.diaryLinkText}>View in Health Diary</Text>
-            <ChevronRight size={16} color="#2F7D16" />
-          </TouchableOpacity>
-        </View>
+          </>
+        )}
       </ScrollView>
 
       {/* Bottom Sticky Action */}
@@ -403,7 +735,7 @@ export default function OrderTrackerScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FCFDFC', // Off-white canvas
+    backgroundColor: '#FCFDFC',
   },
   header: {
     flexDirection: 'row',
@@ -436,6 +768,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
+    maxWidth: 110,
   },
   kioskPillText: {
     fontSize: 11,
@@ -445,6 +778,9 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: 16,
     paddingBottom: 90,
+  },
+  skeletonWrap: {
+    gap: 14,
   },
   heroCard: {
     backgroundColor: '#FFFFFF',
@@ -504,6 +840,14 @@ const styles = StyleSheet.create({
   },
   statusReadyText: {
     color: '#065F46',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  statusCancelled: {
+    backgroundColor: '#FEF2F2',
+  },
+  statusCancelledText: {
+    color: '#DC2626',
     fontSize: 11,
     fontWeight: '800',
   },
@@ -596,10 +940,11 @@ const styles = StyleSheet.create({
     marginVertical: 14,
   },
   pinNumber: {
-    fontSize: 34,
+    fontSize: 28,
     fontWeight: '900',
     color: '#2F7D16',
-    letterSpacing: 2,
+    letterSpacing: 1.5,
+    textAlign: 'center',
   },
   pinInstruction: {
     fontSize: 11.5,

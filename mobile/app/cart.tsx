@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -20,26 +20,95 @@ import {
   ShieldCheck,
   CheckCircle,
   Tag,
-  CreditCard,
   ChevronRight,
-  Info,
   Wallet,
 } from 'lucide-react-native';
 import Svg, { Polygon } from 'react-native-svg';
 import RazorpayCheckout from 'react-native-razorpay';
-import { useCartStore } from '../src/store/cartStore';
+import { useCartStore, type CartItem } from '../src/store/cartStore';
 import { useAuthStore } from '../src/store/authStore';
 import { getAuthToken } from '../src/services/apiClient';
+import { sendLocalOrderNotification } from '../src/services/notifications';
 import {
   validateCoupon,
   checkoutWithWallet,
 } from '../src/services/walletService';
 import {
   API_BASE_URL,
-  LOCAL_USB_URL,
-  LOCAL_LAN_URL,
+  CONFIG,
   showDiagnosticAlert,
 } from '../src/constants/config';
+import { getCandidateApiUrls } from '../src/config/api';
+import { getLocalDateString } from '../src/utils/date';
+import { KioskPickerModal } from '../src/components/KioskPickerModal';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(val?: string | null): val is string {
+  return typeof val === 'string' && UUID_REGEX.test(val.trim());
+}
+
+function inferMealType(): 'BREAKFAST' | 'LUNCH' | 'SNACKS' | 'DINNER' {
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour < 11) return 'BREAKFAST';
+  if (hour >= 11 && hour < 16) return 'LUNCH';
+  if (hour >= 16 && hour < 19) return 'SNACKS';
+  return 'DINNER';
+}
+
+function roundMoney(value: number): number {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+async function autoLogOrderedItems(
+  items: CartItem[],
+  token: string | null
+): Promise<void> {
+  if (!token || items.length === 0) return;
+  const cleanToken = token.startsWith('Bearer ') ? token.slice(7).trim() : token.trim();
+  if (!cleanToken) return;
+
+  const urls = getCandidateApiUrls('/api/mobile/nutrition/food-log');
+  const dateKey = getLocalDateString();
+  const mealType = inferMealType();
+
+  for (const item of items) {
+    const payload = {
+      foodName: item.name,
+      ...(isUuid(item.id) ? { productId: item.id } : {}),
+      quantity: item.quantity,
+      unit: 'serving',
+      mealType,
+      calories: Math.round((item.calories || 0) * item.quantity),
+      protein: Math.round((item.proteinGrams || 0) * item.quantity * 10) / 10,
+      dateKey,
+    };
+
+    for (const url of urls) {
+      if (!url) continue;
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${cleanToken}`,
+          },
+          signal: controller.signal,
+          body: JSON.stringify(payload),
+        });
+        clearTimeout(timer);
+        if (res.ok || (res.status >= 400 && res.status < 500)) {
+          break;
+        }
+      } catch {
+        // Try next candidate URL
+      }
+    }
+  }
+}
 
 export default function CartScreen() {
   const router = useRouter();
@@ -54,13 +123,21 @@ export default function CartScreen() {
     totalProtein,
     totalCalories,
     autoLogToDiary,
+    outletId,
+    kioskName,
     kioskLocation,
     increment,
     decrement,
     clearCart,
     setAutoLogToDiary,
+    setSelectedOutlet,
     placeOrder,
   } = useCartStore();
+
+  const activeKioskName = kioskName || kioskLocation || 'Cult.fit HSR Layout';
+
+  // Kiosk picker modal state
+  const [kioskModalVisible, setKioskModalVisible] = useState(false);
 
   // Coupon State
   const [couponInput, setCouponInput] = useState('');
@@ -75,32 +152,29 @@ export default function CartScreen() {
   // Payment State
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [processingStatus, setProcessingStatus] = useState<string>('');
-  const [showSimulatedSheet, setShowSimulatedSheet] = useState(false);
   const [pendingOrderData, setPendingOrderData] = useState<{
     orderId: string;
     razorpayOrderId: string;
     amount: number;
   } | null>(null);
-  const [selectedUpi, setSelectedUpi] = useState('Google Pay');
 
   // Detect whether native Razorpay module is linked or running in standard Expo Go
   const isNativeRazorpayAvailable =
     typeof RazorpayCheckout !== 'undefined' &&
     typeof (RazorpayCheckout as any)?.open === 'function';
 
-  // Bill Calculations
-  const subtotal = itemTotal;
-  const discount = Math.min(subtotal, couponDiscount);
-  const netFood = Math.max(0, subtotal - discount);
-  const taxesAndPackaging = netFood > 0 ? Math.round(netFood * 0.05) + 15 : 0;
-  const netAmount = netFood + taxesAndPackaging;
+  // Bill Calculations aligned strictly with backend: subtotal - discount
+  const subtotal = roundMoney(itemTotal);
+  const discount = Math.min(subtotal, Math.max(0, roundMoney(couponDiscount)));
+  const netAmount = Math.max(0, roundMoney(subtotal - discount));
   const totalBill = netAmount;
 
   // Wallet deduction: can cover up to 100% of netAmount
-  const walletUsed = (useWallet && walletBalance > 0)
-    ? Math.min(walletBalance, netAmount)
-    : 0;
-  const finalPayable = Math.max(0, netAmount - walletUsed);
+  const walletUsed =
+    useWallet && walletBalance > 0
+      ? roundMoney(Math.min(walletBalance, netAmount))
+      : 0;
+  const finalPayable = Math.max(0, roundMoney(netAmount - walletUsed));
 
   /**
    * Applies coupon via POST /api/mobile/coupons/validate
@@ -153,101 +227,158 @@ export default function CartScreen() {
    */
   const handlePaymentVerificationSuccess = async (
     paymentResult: {
-      razorpay_payment_id: string;
-      razorpay_order_id: string;
-      razorpay_signature: string;
+      razorpay_payment_id?: string;
+      razorpay_order_id?: string;
+      razorpay_signature?: string;
+      [key: string]: any;
     },
-    orderId: string
+    orderId: string,
+    orderedItemsSnapshot: CartItem[]
   ) => {
     setProcessingStatus('Verifying payment with bank...');
-    const API_BASE = (process.env.EXPO_PUBLIC_API_URL || API_BASE_URL || 'https://nutri-flexs.vercel.app').replace(/\/$/, '');
     const token = await getAuthToken();
 
+    const rzpOrderId =
+      paymentResult.razorpay_order_id ||
+      (paymentResult as any).razorpayOrderId ||
+      pendingOrderData?.razorpayOrderId ||
+      '';
+    const rzpPaymentId =
+      paymentResult.razorpay_payment_id ||
+      (paymentResult as any).razorpayPaymentId ||
+      '';
+    const rzpSignature =
+      paymentResult.razorpay_signature ||
+      (paymentResult as any).razorpaySignature ||
+      '';
+
+    if (!rzpOrderId || !rzpPaymentId || !rzpSignature) {
+      setIsProcessingPayment(false);
+      setProcessingStatus('');
+      Alert.alert(
+        'Payment Verification Failed',
+        'Incomplete Razorpay verification credentials received. Your order has not been confirmed.'
+      );
+      return;
+    }
+
     try {
-      try {
-        await fetch(`${API_BASE}/api/payments/verify`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          body: JSON.stringify({
-            orderId,
-            razorpayOrderId: paymentResult.razorpay_order_id,
-            razorpayPaymentId: paymentResult.razorpay_payment_id,
-            razorpaySignature: paymentResult.razorpay_signature,
-          }),
-        });
-      } catch (verifyErr) {
-        console.warn('Backend payment verification fetch warning:', verifyErr);
-      }
+      const verifyUrls = getCandidateApiUrls('/api/mobile/orders/verify');
+      let verifyRes: Response | null = null;
+      let verifyData: any = {};
 
-      // If wallet balance was used for part of payment, deduct from authStore
-      if (walletUsed > 0) {
-        const remaining = Math.max(0, walletBalance - walletUsed);
-        updateProfile({ passBalance: remaining });
-      }
-
-      // Auto-log to health diary if toggled
-      if (autoLogToDiary) {
-        setProcessingStatus('Logging meal to Health Diary...');
+      for (const url of verifyUrls) {
+        if (!url) continue;
         try {
-          await fetch(`${API_BASE}/api/nutrition/logs`, {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 10000);
+          const res = await fetch(url, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
               ...(token ? { Authorization: `Bearer ${token}` } : {}),
             },
+            signal: controller.signal,
             body: JSON.stringify({
-              mealType: 'LUNCH',
-              notes: `NutriFlexs Express Order (${orderId}) at ${kioskLocation}`,
-              calories: totalCalories,
-              protein: totalProtein,
-              items: itemsList.map((i) => ({
-                name: i.name,
-                calories: i.calories,
-                protein: i.proteinGrams,
-                quantity: i.quantity,
-              })),
+              orderId,
+              razorpayOrderId: rzpOrderId,
+              razorpayPaymentId: rzpPaymentId,
+              razorpaySignature: rzpSignature,
             }),
-          }).catch(() => null);
+          });
+          clearTimeout(timer);
+          verifyRes = res;
+          verifyData = await res.json().catch(() => ({}));
+          break;
+        } catch {
+          // Try next candidate URL
+        }
+      }
+
+      if (!verifyRes || !verifyRes.ok || !verifyData?.success) {
+        setIsProcessingPayment(false);
+        setProcessingStatus('');
+        Alert.alert(
+          'Payment Verification Failed',
+          verifyData?.error || 'Could not verify payment with the server.'
+        );
+        return;
+      }
+
+      if (typeof verifyData?.passBalance === 'number') {
+        updateProfile({ passBalance: verifyData.passBalance });
+      } else if (walletUsed > 0) {
+        const remaining = Math.max(0, walletBalance - walletUsed);
+        updateProfile({ passBalance: remaining });
+      }
+
+      // Auto-log to health diary via Bearer-authenticated mobile food-log API
+      if (autoLogToDiary) {
+        setProcessingStatus('Logging meal to Health Diary...');
+        try {
+          await autoLogOrderedItems(orderedItemsSnapshot, token);
         } catch (diaryErr) {
           console.warn('Auto-log to health diary warning:', diaryErr);
         }
       }
 
-      // Clear cart & update store order status
       placeOrder(orderId);
       setIsProcessingPayment(false);
-      setShowSimulatedSheet(false);
+      setProcessingStatus('');
 
-      // Navigate to order screen
+      sendLocalOrderNotification(
+        'Order Confirmed! 🥗',
+        `Order Confirmed! Preparing your meal at ${activeKioskName}`,
+        { orderId, kioskLocation: activeKioskName }
+      ).catch((notifErr) => console.warn('[Cart] Order notification warning:', notifErr));
+
       router.push(`/orders/${orderId}`);
     } catch (err: any) {
-      console.error('Post-verification handling error:', err);
-      placeOrder(orderId);
+      console.error('Payment verification error:', err);
       setIsProcessingPayment(false);
-      setShowSimulatedSheet(false);
-      router.push(`/orders/${orderId}`);
+      setProcessingStatus('');
+      Alert.alert(
+        'Verification Error',
+        err?.message || 'Network error while verifying payment. Please check your orders page.'
+      );
     }
   };
 
   /**
    * Main checkout entry point:
-   * - If wallet covers 100% (finalPayable === 0), checkout directly via POST /api/mobile/orders/wallet-checkout
-   * - If partial or no wallet, pay remainder via Razorpay
+   * - Requires authenticated non-guest user
+   * - Case A (finalPayable === 0): 100% Wallet checkout via POST /api/mobile/orders/wallet-checkout
+   * - Case B (finalPayable > 0): Online / Partial payment via Razorpay
    */
   const handleInitiateCheckout = async () => {
     if (itemsList.length === 0) return;
 
+    if (!isAuthed) {
+      Alert.alert(
+        'Sign In Required',
+        'Please sign in or create an account to complete your order.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Sign In',
+            style: 'default',
+            onPress: () => router.push('/auth/login?redirect=cart'),
+          },
+        ]
+      );
+      return;
+    }
+
+    const orderedItemsSnapshot = [...itemsList];
+    const selectedOutletId = isUuid(outletId) ? outletId : undefined;
     setIsProcessingPayment(true);
 
     // CASE A: 100% Covered by Wallet (finalPayable === 0)
     if (finalPayable === 0 && (walletUsed > 0 || totalBill === 0)) {
       setProcessingStatus('Processing 100% Wallet Payment...');
       try {
-        const walletResult = await checkoutWithWallet({
-          items: itemsList.map((item) => ({
+        const walletPayload: any = {
+          items: orderedItemsSnapshot.map((item) => ({
             id: item.id,
             productId: item.id,
             name: item.name,
@@ -257,52 +388,47 @@ export default function CartScreen() {
             calories: item.calories,
             imageUrl: item.imageUrl,
           })),
-          kioskLocation,
+          outletId: selectedOutletId,
+          kioskLocation: activeKioskName,
           totalAmount: totalBill,
           discount,
           couponCode: appliedCoupon || undefined,
-          user: isAuthed && user
+          user: user
             ? { name: user.name, email: user.email, phone: user.phone || '' }
             : undefined,
-        });
+        };
+
+        const walletResult = await checkoutWithWallet(walletPayload);
 
         if (walletResult.success) {
-          // Deduct from wallet balance in authStore
-          const remaining = typeof walletResult.passBalance === 'number'
-            ? walletResult.passBalance
-            : Math.max(0, walletBalance - walletUsed);
+          const remaining =
+            typeof walletResult.passBalance === 'number'
+              ? walletResult.passBalance
+              : Math.max(0, walletBalance - walletUsed);
           updateProfile({ passBalance: remaining });
 
-          const orderId = walletResult.orderId || walletResult.order?.id || `NF-${Math.floor(1000 + Math.random() * 9000)}`;
+          const orderId =
+            walletResult.orderId ||
+            walletResult.order?.id ||
+            `NF-${Math.floor(1000 + Math.random() * 9000)}`;
 
-          // Auto-log to diary if toggled
+          // Auto-log to health diary via Bearer-authenticated mobile food-log API
           if (autoLogToDiary) {
-            const API_BASE = (process.env.EXPO_PUBLIC_API_URL || API_BASE_URL || 'https://nutri-flexs.vercel.app').replace(/\/$/, '');
+            setProcessingStatus('Logging meal to Health Diary...');
             const token = await getAuthToken();
-            fetch(`${API_BASE}/api/nutrition/logs`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                ...(token ? { Authorization: `Bearer ${token}` } : {}),
-              },
-              body: JSON.stringify({
-                mealType: 'LUNCH',
-                notes: `NutriFlexs Express Order (${orderId}) at ${kioskLocation}`,
-                calories: totalCalories,
-                protein: totalProtein,
-                items: itemsList.map((i) => ({
-                  name: i.name,
-                  calories: i.calories,
-                  protein: i.proteinGrams,
-                  quantity: i.quantity,
-                })),
-              }),
-            }).catch(() => null);
+            autoLogOrderedItems(orderedItemsSnapshot, token).catch(() => {});
           }
 
-          clearCart();
           placeOrder(orderId);
           setIsProcessingPayment(false);
+          setProcessingStatus('');
+
+          sendLocalOrderNotification(
+            'Order Confirmed! 🥗',
+            `Order Confirmed! Preparing your meal at ${activeKioskName}`,
+            { orderId, kioskLocation: activeKioskName }
+          ).catch((notifErr) => console.warn('[Cart] Order notification warning:', notifErr));
+
           router.push(`/orders/${orderId}`);
           return;
         } else {
@@ -310,6 +436,7 @@ export default function CartScreen() {
         }
       } catch (walletErr: any) {
         setIsProcessingPayment(false);
+        setProcessingStatus('');
         Alert.alert(
           'Wallet Checkout Failed',
           walletErr?.message || 'Wallet checkout could not be completed. You can pay with Razorpay or retry.'
@@ -321,17 +448,16 @@ export default function CartScreen() {
     // CASE B: Pay via Razorpay (either full or remainder)
     setProcessingStatus('Creating your order...');
 
-    const candidateUrls = [API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL];
+    const candidateUrls = getCandidateApiUrls('/api/mobile/orders');
     const totalAmountInPaise = Math.round(finalPayable * 100);
     const token = await getAuthToken();
 
     let res: Response | null = null;
     let lastError: any = null;
 
-    for (const baseUrl of candidateUrls) {
-      if (!baseUrl) continue;
+    for (const targetUrl of candidateUrls) {
+      if (!targetUrl) continue;
       try {
-        const targetUrl = `${baseUrl.replace(/\/$/, '')}/api/mobile/orders`;
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 12000);
 
@@ -343,7 +469,7 @@ export default function CartScreen() {
           },
           signal: controller.signal,
           body: JSON.stringify({
-            items: itemsList.map((item) => ({
+            items: orderedItemsSnapshot.map((item) => ({
               id: item.id,
               productId: item.id,
               name: item.name,
@@ -353,14 +479,15 @@ export default function CartScreen() {
               calories: item.calories,
               imageUrl: item.imageUrl,
             })),
-            kioskLocation,
+            outletId: selectedOutletId,
+            kioskLocation: activeKioskName,
             totalAmount: finalPayable,
             discount,
             couponCode: appliedCoupon || undefined,
             walletAmountUsed: walletUsed,
-            user: isAuthed && user
+            user: user
               ? { name: user.name, email: user.email, phone: user.phone || '' }
-              : { name: 'Guest', email: 'guest@nutriflexs.com', phone: '9999999999' },
+              : undefined,
           }),
         });
 
@@ -369,12 +496,13 @@ export default function CartScreen() {
         break;
       } catch (fetchErr: any) {
         lastError = fetchErr;
-        console.warn(`[CartCheckout] Failed connecting to ${baseUrl}:`, fetchErr?.message || fetchErr);
+        console.warn(`[CartCheckout] Failed connecting to ${targetUrl}:`, fetchErr?.message || fetchErr);
       }
     }
 
     if (!res) {
       setIsProcessingPayment(false);
+      setProcessingStatus('');
       showDiagnosticAlert(lastError, API_BASE_URL, () => {
         handleInitiateCheckout();
       });
@@ -390,6 +518,7 @@ export default function CartScreen() {
 
     if (!res.ok || !data?.razorpayOrderId) {
       setIsProcessingPayment(false);
+      setProcessingStatus('');
       const errorMessage =
         data?.error ||
         data?.message ||
@@ -401,6 +530,7 @@ export default function CartScreen() {
     const razorpayOrderId = String(data.razorpayOrderId).trim();
     if (!razorpayOrderId.startsWith('order_')) {
       setIsProcessingPayment(false);
+      setProcessingStatus('');
       Alert.alert(
         'Order Creation Failed',
         `Invalid Razorpay order ID (${razorpayOrderId}). Expected identifier to start with 'order_'.`
@@ -418,46 +548,52 @@ export default function CartScreen() {
     };
     setPendingOrderData(orderPayload);
 
-    // If native Razorpay is unavailable (Expo Go without dev build)
     if (!isNativeRazorpayAvailable) {
       setIsProcessingPayment(false);
+      setProcessingStatus('');
       Alert.alert(
-        'Native Razorpay Notice',
-        'Native Razorpay module requires a Development Build. In Expo Go, simulated verification can be enabled for testing.',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Simulate Payment',
-            onPress: () => setShowSimulatedSheet(true),
-          },
-        ]
+        'Razorpay Unavailable',
+        'Native Razorpay checkout is not available in Expo Go. Please use an Expo Development Build or native device to complete payment.'
       );
       return;
     }
 
-    // Real Native Razorpay Checkout
+    const rzpKey =
+      data.keyId ||
+      data.key ||
+      CONFIG.razorpayKeyId ||
+      process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID;
+    if (!rzpKey) {
+      setIsProcessingPayment(false);
+      setProcessingStatus('');
+      Alert.alert('Configuration Error', 'Razorpay checkout key is not configured.');
+      return;
+    }
+
     setProcessingStatus('Launching 100% Secure Payment...');
     const options = {
-      key: data.keyId || process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_nutriflexs_demo',
+      key: rzpKey,
       order_id: razorpayOrderId,
       amount: amountInPaise,
       currency: 'INR',
       name: 'NutriFlexs',
       description: 'NutriFlexs Fresh Meal Order',
-      image: 'https://nutriflexs.com/logo.png',
+      image: 'https://nutri-flexs.vercel.app/logo.png',
       prefill: {
-        email: isAuthed && user?.email ? user.email : '',
-        contact: isAuthed && user?.phone ? user.phone : '',
-        name: isAuthed && user?.name ? user.name : '',
+        email: user?.email || '',
+        contact: user?.phone || '',
+        name: user?.name || '',
       },
       theme: { color: '#2F7D16' },
+      retry: { enabled: true, max_count: 2 },
     };
 
     try {
       const paymentResult = await RazorpayCheckout.open(options);
-      await handlePaymentVerificationSuccess(paymentResult, orderId);
+      await handlePaymentVerificationSuccess(paymentResult, orderId, orderedItemsSnapshot);
     } catch (error: any) {
       setIsProcessingPayment(false);
+      setProcessingStatus('');
       const errorDescription =
         error?.error?.description ||
         error?.description ||
@@ -467,7 +603,8 @@ export default function CartScreen() {
         errorDescription.toLowerCase().includes('cancel') ||
         errorDescription.toLowerCase().includes('dismiss') ||
         errorDescription.toLowerCase().includes('closed') ||
-        error?.code === 0;
+        error?.code === 0 ||
+        error?.code === 2;
 
       Alert.alert(
         isCancellation ? 'Payment Cancelled' : 'Payment Status',
@@ -476,26 +613,6 @@ export default function CartScreen() {
           : errorDescription
       );
     }
-  };
-
-  /**
-   * Simulated payment confirmation handler for Expo Go preview mode
-   */
-  const handleConfirmSimulatedPayment = async () => {
-    if (!pendingOrderData) return;
-    setIsProcessingPayment(true);
-    setProcessingStatus('Verifying simulated payment...');
-
-    setTimeout(async () => {
-      await handlePaymentVerificationSuccess(
-        {
-          razorpay_payment_id: `pay_sim_${Date.now()}`,
-          razorpay_order_id: pendingOrderData.razorpayOrderId,
-          razorpay_signature: 'demo_sig_valid',
-        },
-        pendingOrderData.orderId
-      );
-    }, 1000);
   };
 
   return (
@@ -526,24 +643,48 @@ export default function CartScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {/* Pickup Kiosk Banner */}
-        <View style={styles.kioskBanner}>
+        {/* Interactive Pickup Kiosk Banner */}
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={() => setKioskModalVisible(true)}
+          style={styles.kioskBanner}
+        >
           <View style={styles.kioskIconContainer}>
             <MapPin size={20} color="#2F7D16" />
           </View>
           <View style={styles.kioskInfo}>
             <View style={styles.kioskTitleRow}>
-              <Text style={styles.kioskName}>{kioskLocation}</Text>
+              <Text style={styles.kioskName} numberOfLines={1}>
+                {activeKioskName}
+              </Text>
               <View style={styles.readyPill}>
                 <Clock size={11} color="#2F7D16" />
                 <Text style={styles.readyPillText}>Ready in ~5 mins</Text>
               </View>
             </View>
             <Text style={styles.kioskSubtext}>
-              Express Counter outside Gym Exit • Fast Pickup
+              Tap to change pickup kiosk • Express Counter
             </Text>
           </View>
-        </View>
+        </TouchableOpacity>
+
+        {/* Sign-in prompt if guest/unauthenticated */}
+        {!isAuthed && itemsList.length > 0 && (
+          <View style={styles.authPromptCard}>
+            <View style={{ flex: 1, paddingRight: 10 }}>
+              <Text style={styles.authPromptTitle}>Sign in to complete order</Text>
+              <Text style={styles.authPromptSub}>
+                Sign in or create an account to place your express pickup order.
+              </Text>
+            </View>
+            <TouchableOpacity
+              style={styles.authPromptBtn}
+              onPress={() => router.push('/auth/login?redirect=cart')}
+            >
+              <Text style={styles.authPromptBtnText}>Sign In</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* Empty Cart State */}
         {itemsList.length === 0 ? (
@@ -647,7 +788,7 @@ export default function CartScreen() {
                     Auto-log this meal to Health Diary
                   </Text>
                   <Text style={styles.optionSub}>
-                    Directly updates today's Calorie Budget & Macro Rings upon counter scan
+                    Directly updates today's Calorie Budget & Macro Rings upon order confirmation
                   </Text>
                 </View>
               </View>
@@ -752,7 +893,7 @@ export default function CartScreen() {
               </View>
             </View>
 
-            {/* Itemized Bill Details */}
+            {/* Itemized Bill Details (aligned with backend: subtotal - discount) */}
             <View style={styles.billCard}>
               <Text style={styles.cardHeaderTitle}>Bill Details</Text>
 
@@ -772,13 +913,6 @@ export default function CartScreen() {
                 </View>
               )}
 
-              <View style={styles.billRow}>
-                <Text style={styles.billLabel}>
-                  Taxes & Eco Packaging (5% F&B GST + ₹15)
-                </Text>
-                <Text style={styles.billValue}>₹{taxesAndPackaging}</Text>
-              </View>
-
               {walletUsed > 0 && (
                 <View style={styles.billRow}>
                   <Text style={[styles.billLabel, styles.walletUsedText]}>
@@ -795,7 +929,7 @@ export default function CartScreen() {
               <View style={styles.toPayRow}>
                 <View>
                   <Text style={styles.toPayTitle}>To Pay</Text>
-                  <Text style={styles.toPaySub}>Includes all taxes & packaging</Text>
+                  <Text style={styles.toPaySub}>Matches exact server charge</Text>
                 </View>
                 <Text style={styles.toPayAmount}>₹{finalPayable}</Text>
               </View>
@@ -832,16 +966,20 @@ export default function CartScreen() {
               <>
                 <View style={styles.payBtnLeft}>
                   <Text style={styles.payBtnAmount}>₹{finalPayable}</Text>
-                  <Text style={styles.payBtnItems}>
+                  <Text style={styles.payBtnItems} numberOfLines={1}>
                     {totalCount} {totalCount === 1 ? 'Item' : 'Items'}
-                    {walletUsed > 0 ? ` • ₹${walletUsed} from wallet` : ' • Cult.fit HSR'}
+                    {walletUsed > 0
+                      ? ` • ₹${walletUsed} from wallet`
+                      : ` • ${activeKioskName}`}
                   </Text>
                 </View>
                 <View style={styles.payBtnRight}>
                   <Text style={styles.payBtnText}>
-                    {finalPayable === 0
+                    {!isAuthed
+                      ? 'Sign in to Checkout'
+                      : finalPayable === 0
                       ? 'Pay with NutriFlexs Wallet'
-                      : `Pay ₹${finalPayable} via Razorpay / UPI`}
+                      : `Pay ₹${finalPayable} via Razorpay`}
                   </Text>
                   <ChevronRight size={18} color="#FFFFFF" />
                 </View>
@@ -851,59 +989,15 @@ export default function CartScreen() {
         </View>
       )}
 
-      {/* Fallback Simulated Verification Sheet for Expo Go UI Review */}
-      {showSimulatedSheet && pendingOrderData && (
-        <View style={styles.modalOverlay}>
-          <View style={styles.paymentSheet}>
-            <View style={styles.paymentSheetHeader}>
-              <View style={styles.razorpayBrand}>
-                <CreditCard size={20} color="#2F7D16" />
-                <Text style={styles.razorpayBrandText}>100% Secure Payment (Expo Go Preview)</Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => setShowSimulatedSheet(false)}
-                disabled={isProcessingPayment}
-              >
-                <Text style={styles.cancelPaymentText}>Close</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.sheetBody}>
-              <Text style={styles.sheetOrderLabel}>NutriFlexs Order • {pendingOrderData.orderId}</Text>
-              <Text style={styles.sheetPayAmount}>₹{finalPayable}</Text>
-              <Text style={styles.sheetSub}>Select Test Payment Method</Text>
-
-              {['Google Pay', 'PhonePe', 'Paytm UPI', 'Gym Wallet / Card'].map((method) => (
-                <TouchableOpacity
-                  key={method}
-                  activeOpacity={0.7}
-                  onPress={() => setSelectedUpi(method)}
-                  style={[
-                    styles.upiOptionRow,
-                    selectedUpi === method && styles.upiOptionRowActive,
-                  ]}
-                >
-                  <View style={styles.radioOuter}>
-                    {selectedUpi === method && <View style={styles.radioInner} />}
-                  </View>
-                  <Text style={styles.upiMethodText}>{method}</Text>
-                </TouchableOpacity>
-              ))}
-
-              <TouchableOpacity
-                activeOpacity={0.85}
-                onPress={handleConfirmSimulatedPayment}
-                disabled={isProcessingPayment}
-                style={styles.confirmPayBtn}
-              >
-                <Text style={styles.confirmPayText}>
-                  {isProcessingPayment ? 'Processing...' : `Confirm ₹${finalPayable} Test Payment`}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      )}
+      <KioskPickerModal
+        visible={kioskModalVisible}
+        onClose={() => setKioskModalVisible(false)}
+        selectedKiosk={activeKioskName}
+        onSelectKiosk={(name) => setSelectedOutlet(outletId, name)}
+        onSelectOutlet={({ outletId: nextId, kioskName: nextName }) =>
+          setSelectedOutlet(nextId, nextName)
+        }
+      />
     </View>
   );
 }
@@ -980,11 +1074,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 2,
+    gap: 8,
   },
   kioskName: {
     fontSize: 14.5,
     fontWeight: '800',
     color: '#111111',
+    flex: 1,
   },
   readyPill: {
     flexDirection: 'row',
@@ -1003,6 +1099,37 @@ const styles = StyleSheet.create({
   kioskSubtext: {
     fontSize: 11.5,
     color: '#6B7280',
+  },
+  authPromptCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFBEB',
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    marginBottom: 14,
+  },
+  authPromptTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#92400E',
+  },
+  authPromptSub: {
+    fontSize: 11.5,
+    color: '#B45309',
+    marginTop: 2,
+  },
+  authPromptBtn: {
+    backgroundColor: '#2F7D16',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  authPromptBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   emptyCartCard: {
     backgroundColor: '#FFFFFF',
@@ -1404,6 +1531,8 @@ const styles = StyleSheet.create({
   },
   payBtnLeft: {
     justifyContent: 'center',
+    flex: 1,
+    paddingRight: 10,
   },
   payBtnAmount: {
     color: '#FFFFFF',
@@ -1430,111 +1559,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 13.5,
     fontWeight: '700',
-  },
-  modalOverlay: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
-    justifyContent: 'flex-end',
-    zIndex: 1000,
-  },
-  paymentSheet: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: 20,
-    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
-  },
-  paymentSheetHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  razorpayBrand: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  razorpayBrandText: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: '#2F7D16',
-  },
-  cancelPaymentText: {
-    fontSize: 13,
-    color: '#6B7280',
-    fontWeight: '600',
-  },
-  sheetBody: {},
-  sheetOrderLabel: {
-    fontSize: 12,
-    color: '#6B7280',
-    fontWeight: '500',
-  },
-  sheetPayAmount: {
-    fontSize: 28,
-    fontWeight: '900',
-    color: '#111111',
-    marginVertical: 4,
-  },
-  sheetSub: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: '#374151',
-    marginTop: 10,
-    marginBottom: 8,
-  },
-  upiOptionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#E5E7E2',
-    marginBottom: 8,
-    gap: 10,
-  },
-  upiOptionRowActive: {
-    borderColor: '#2F7D16',
-    backgroundColor: '#EAF4E3',
-  },
-  radioOuter: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 2,
-    borderColor: '#2F7D16',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioInner: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#2F7D16',
-  },
-  upiMethodText: {
-    fontSize: 13.5,
-    fontWeight: '700',
-    color: '#111111',
-  },
-  confirmPayBtn: {
-    backgroundColor: '#2F7D16',
-    borderRadius: 12,
-    paddingVertical: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 12,
-  },
-  confirmPayText: {
-    color: '#FFFFFF',
-    fontSize: 14.5,
-    fontWeight: '800',
   },
   processingRow: {
     flexDirection: 'row',
