@@ -54,6 +54,11 @@ export interface NotificationPreferences {
   reminders: boolean;
 }
 
+export interface SetNotificationPreferencesResult extends NotificationPreferences {
+  scheduled: boolean;
+  orderUpdatesRegistered: boolean;
+}
+
 const DEFAULT_PREFERENCES: NotificationPreferences = {
   orderUpdates: true,
   reminders: true,
@@ -89,11 +94,19 @@ export async function getNotificationPreferences(): Promise<NotificationPreferen
 }
 
 /**
- * Saves notification preferences to AsyncStorage and applies side-effects (scheduling or cancelling)
+ * Returns true if the native expo-notifications module is installed and available.
+ */
+export function isNotificationsSupported(): boolean {
+  return Boolean(getNotificationsModule());
+}
+
+/**
+ * Saves notification preferences to AsyncStorage and applies side-effects (scheduling or cancelling).
+ * Reports honestly whether local reminders / push registration actually succeeded.
  */
 export async function setNotificationPreferences(
   prefs: Partial<NotificationPreferences>
-): Promise<NotificationPreferences> {
+): Promise<SetNotificationPreferencesResult> {
   const current = await getNotificationPreferences();
   const updated: NotificationPreferences = {
     ...current,
@@ -114,20 +127,29 @@ export async function setNotificationPreferences(
     console.warn('[notifications] Failed saving notification preferences:', err);
   }
 
-  // Handle side-effects of preference toggles
+  let scheduled = false;
+  let orderUpdatesRegistered = false;
+
+  // Handle side-effects of preference toggles honestly
   if (prefs.reminders === true) {
-    await scheduleMealReminder().catch(() => null);
-    await scheduleWaterReminder().catch(() => null);
+    const mealId = await scheduleMealReminder().catch(() => null);
+    const waterId = await scheduleWaterReminder().catch(() => null);
+    scheduled = Boolean(mealId || waterId);
   } else if (prefs.reminders === false) {
     await cancelAllNotifications().catch(() => null);
   }
 
   if (prefs.orderUpdates === true) {
     await setupNotificationChannels().catch(() => null);
-    await registerForPushNotificationsAsync().catch(() => null);
+    const token = await registerForPushNotificationsAsync().catch(() => null);
+    orderUpdatesRegistered = Boolean(token);
   }
 
-  return updated;
+  return {
+    ...updated,
+    scheduled,
+    orderUpdatesRegistered,
+  };
 }
 
 // Cached Expo push token in-memory

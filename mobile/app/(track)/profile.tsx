@@ -16,17 +16,13 @@ import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 import { spacing } from '../../src/theme/spacing';
 import { radii } from '../../src/theme/radii';
-import { useAuthStore, computeAvatarInitials } from '../../src/store/authStore';
-import { cartActions } from '../../src/store/cartStore';
-import { useHealthSync } from '../../src/services/useHealthSync';
+import { useAuthStore, computeAvatarInitials } from '../../src/store/useAuthStore';
+import { useCartStore, cartActions } from '../../src/store/cartStore';
+import { diaryActions } from '../../src/store/diaryStore';
+import { useHealthSync } from '../../src/hooks/useHealthSync';
 import { apiRequestWithFallback } from '../../src/services/trackApi';
 import { AppButton, AppCard, CardSkeleton, StateView } from '../../src/components/ui';
-import RazorpayCheckout from 'react-native-razorpay';
-import {
-  createWalletOrder,
-  verifyWalletPayment,
-  executeRazorpayWalletRecharge,
-} from '../../src/services/walletService';
+import { executeRazorpayWalletRecharge } from '../../src/services/walletService';
 import {
   getNotificationPreferences,
   setNotificationPreferences,
@@ -34,8 +30,6 @@ import {
 import {
   ShieldCheck,
   MapPin,
-  Flame,
-  CreditCard,
   LogOut,
   ChevronRight,
   PlusCircle,
@@ -85,7 +79,24 @@ export default function TrackProfileScreen() {
     updateGoals,
   } = useAuthStore();
   const { targets, updateTargets } = useHealthSync();
+  const { outletId: cartOutletId, kioskName: cartKioskName } = useCartStore();
   const isGuest = !isAuthenticated || !user || Boolean(user.isGuest);
+  const hasActiveSubscription = Boolean(
+    (user as any)?.hasActiveSubscription ||
+      (user as any)?.entitlements?.hasActiveSubscription ||
+      (user as any)?.subscription?.status === 'ACTIVE' ||
+      (user as any)?.activeSubscription
+  );
+  const membershipBadgeLabel = hasActiveSubscription
+    ? String((user as any)?.subscription?.planType || user?.membershipTier || 'PRO')
+    : 'MEMBER';
+  const resolvedHomeKiosk =
+    (cartOutletId && cartKioskName) ||
+    (user?.homeKiosk && !String(user.homeKiosk).includes('Cult.fit HSR Layout')
+      ? user.homeKiosk
+      : null) ||
+    user?.homeKiosk ||
+    'Not selected';
   const [isProcessingTopUp, setIsProcessingTopUp] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [isSavingGoals, setIsSavingGoals] = useState(false);
@@ -144,11 +155,11 @@ export default function TrackProfileScreen() {
       : false;
 
   const [isEditingBaseline, setIsEditingBaseline] = useState(false);
-  const [editWeight, setEditWeight] = useState(realWeight ? String(realWeight) : '74');
-  const [editHeight, setEditHeight] = useState(realHeight ? String(realHeight) : '175');
-  const [editSex, setEditSex] = useState<string>((user as any)?.sex || (user as any)?.gender || effectiveGoal?.sex || 'Male');
-  const [editWorkoutFreq, setEditWorkoutFreq] = useState<string>((user as any)?.workoutFrequency || effectiveGoal?.workoutFrequency || '4-6 days/wk');
-  const [editPrimaryGoal, setEditPrimaryGoal] = useState<string>((user as any)?.primaryGoal || effectiveGoal?.primaryGoal || 'Build muscle');
+  const [editWeight, setEditWeight] = useState(realWeight ? String(realWeight) : '');
+  const [editHeight, setEditHeight] = useState(realHeight ? String(realHeight) : '');
+  const [editSex, setEditSex] = useState<string>((user as any)?.sex || (user as any)?.gender || effectiveGoal?.sex || '');
+  const [editWorkoutFreq, setEditWorkoutFreq] = useState<string>((user as any)?.workoutFrequency || effectiveGoal?.workoutFrequency || '');
+  const [editPrimaryGoal, setEditPrimaryGoal] = useState<string>((user as any)?.primaryGoal || effectiveGoal?.primaryGoal || '');
   const [editDietPref, setEditDietPref] = useState<string>(realDiet);
   const [editCalorieRollover, setEditCalorieRollover] = useState(realRollover);
   const [editDietitianHistory, setEditDietitianHistory] = useState<string>((user as any)?.dietitianConsulted || effectiveGoal?.dietitianConsulted || 'No');
@@ -167,16 +178,30 @@ export default function TrackProfileScreen() {
 
   const handleToggleOrderUpdates = async (val: boolean) => {
     setOrderUpdates(val);
-    await setNotificationPreferences({ orderUpdates: val });
-    setFeedbackNotice(val ? 'Order updates enabled.' : 'Order updates disabled.');
+    const res = await setNotificationPreferences({ orderUpdates: val });
+    if (val) {
+      setFeedbackNotice(
+        res.orderUpdatesRegistered
+          ? 'Order updates enabled.'
+          : 'Order updates preference saved (push alerts unavailable in this build).'
+      );
+    } else {
+      setFeedbackNotice('Order updates disabled.');
+    }
   };
 
   const handleToggleMealWaterReminders = async (val: boolean) => {
     setMealWaterReminders(val);
-    await setNotificationPreferences({ reminders: val });
-    setFeedbackNotice(
-      val ? 'Meal & water reminders scheduled.' : 'Meal & water reminders disabled.'
-    );
+    const res = await setNotificationPreferences({ reminders: val });
+    if (val) {
+      setFeedbackNotice(
+        res.scheduled
+          ? 'Meal & water reminders scheduled.'
+          : 'Preference saved. Local reminders are unavailable in this build.'
+      );
+    } else {
+      setFeedbackNotice('Meal & water reminders disabled.');
+    }
   };
 
   useEffect(() => {
@@ -264,12 +289,70 @@ export default function TrackProfileScreen() {
   };
 
   const handleSaveGoals = async () => {
+    const newCalories = parseInt(editCalories, 10);
+    const newProtein = parseInt(editProtein, 10);
+    const newCarbs = parseInt(editCarbs, 10);
+    const newFat = parseInt(editFat, 10);
+    const newWater = parseInt(editWater, 10);
+
+    if (!Number.isFinite(newCalories) || newCalories < 500 || newCalories > 10000) {
+      Alert.alert('Invalid Target', 'Daily calorie target must be between 500 and 10,000 kcal.');
+      return;
+    }
+    if (!Number.isFinite(newProtein) || newProtein < 10 || newProtein > 500) {
+      Alert.alert('Invalid Target', 'Daily protein target must be between 10 and 500g.');
+      return;
+    }
+    if (!Number.isFinite(newCarbs) || newCarbs < 0 || newCarbs > 1500) {
+      Alert.alert('Invalid Target', 'Daily carbs target must be between 0 and 1,500g.');
+      return;
+    }
+    if (!Number.isFinite(newFat) || newFat < 0 || newFat > 500) {
+      Alert.alert('Invalid Target', 'Daily fat target must be between 0 and 500g.');
+      return;
+    }
+    if (!Number.isFinite(newWater) || newWater < 250 || newWater > 10000) {
+      Alert.alert('Invalid Target', 'Daily water goal must be between 250 and 10,000 ml.');
+      return;
+    }
+
+    const prevTargetsSnapshot = {
+      calories: effectiveCalories,
+      proteinGrams: effectiveProtein,
+      carbsGrams: effectiveCarbs,
+      fatGrams: effectiveFat,
+      waterMl: effectiveWater,
+    };
+    const prevGoalSnapshot = nutritionGoal ? { ...nutritionGoal } : null;
+
     setIsSavingGoals(true);
-    const newCalories = parseInt(editCalories, 10) || 0;
-    const newProtein = parseInt(editProtein, 10) || 0;
-    const newCarbs = parseInt(editCarbs, 10) || 0;
-    const newFat = parseInt(editFat, 10) || 0;
-    const newWater = parseInt(editWater, 10) || 0;
+
+    if (!isGuest) {
+      const synced = await saveGoalsToBackend({
+        dailyCalorieGoal: newCalories,
+        calorieTarget: newCalories,
+        proteinGoal: newProtein,
+        proteinTarget: newProtein,
+        carbohydrateGoal: newCarbs,
+        carbsTarget: newCarbs,
+        fatGoal: newFat,
+        fatsTarget: newFat,
+        waterGoal: newWater,
+        waterGoalMl: newWater,
+      });
+
+      if (!synced) {
+        // Roll back input drafts to persisted values and keep editor open so partial save never corrupts state
+        setEditCalories(String(prevTargetsSnapshot.calories));
+        setEditProtein(String(prevTargetsSnapshot.proteinGrams));
+        setEditCarbs(String(prevTargetsSnapshot.carbsGrams));
+        setEditFat(String(prevTargetsSnapshot.fatGrams));
+        setEditWater(String(prevTargetsSnapshot.waterMl));
+        setIsSavingGoals(false);
+        Alert.alert('Save Failed', 'Could not save targets to server. Previous targets have been restored.');
+        return;
+      }
+    }
 
     updateTargets({
       calories: newCalories,
@@ -278,9 +361,7 @@ export default function TrackProfileScreen() {
       fatGrams: newFat,
       waterMl: newWater,
     });
-    setIsEditingGoals(false);
 
-    // Update useAuthStore immediately
     try {
       await updateGoals({
         calorieTarget: newCalories,
@@ -295,24 +376,21 @@ export default function TrackProfileScreen() {
       });
     } catch (storeErr) {
       console.warn('[Profile] Store goals update warning:', storeErr);
+      updateTargets(prevTargetsSnapshot);
+      if (prevGoalSnapshot) {
+        await updateGoals(prevGoalSnapshot).catch(() => {});
+      }
+      setIsSavingGoals(false);
+      return;
     }
 
-    const synced = await saveGoalsToBackend({
-      dailyCalorieGoal: newCalories,
-      calorieTarget: newCalories,
-      proteinGoal: newProtein,
-      proteinTarget: newProtein,
-      carbohydrateGoal: newCarbs,
-      carbsTarget: newCarbs,
-      fatGoal: newFat,
-      fatsTarget: newFat,
-      waterGoal: newWater,
-      waterGoalMl: newWater,
-    });
+    setIsEditingGoals(false);
     setIsSavingGoals(false);
-    if (synced) {
-      setFeedbackNotice('Nutrition & macro targets updated successfully!');
-    }
+    setFeedbackNotice(
+      isGuest
+        ? 'Targets updated locally (sign in to sync across devices).'
+        : 'Nutrition & macro targets updated successfully!'
+    );
   };
 
   const computePersonalizedNutrition = (params: {
@@ -381,9 +459,21 @@ export default function TrackProfileScreen() {
   };
 
   const handleSaveBaseline = async () => {
+    const trimmedWeight = editWeight.trim();
+    const trimmedHeight = editHeight.trim();
+    const parsedWeight = trimmedWeight ? parseFloat(trimmedWeight) : undefined;
+    const parsedHeight = trimmedHeight ? parseFloat(trimmedHeight) : undefined;
+
+    if (trimmedWeight && (!Number.isFinite(parsedWeight) || parsedWeight! < 25 || parsedWeight! > 300)) {
+      Alert.alert('Invalid Weight', 'Please enter a valid weight between 25 and 300 kg.');
+      return;
+    }
+    if (trimmedHeight && (!Number.isFinite(parsedHeight) || parsedHeight! < 90 || parsedHeight! > 250)) {
+      Alert.alert('Invalid Height', 'Please enter a valid height between 90 and 250 cm.');
+      return;
+    }
+
     setIsSavingBaseline(true);
-    const parsedWeight = parseFloat(editWeight) || undefined;
-    const parsedHeight = parseFloat(editHeight) || undefined;
 
     // Automatically recalculate required calories, protein and all macros from new details!
     const calculated = computePersonalizedNutrition({
@@ -395,26 +485,12 @@ export default function TrackProfileScreen() {
       dateOfBirth: user?.dateOfBirth,
     });
 
-    setEditCalories(String(calculated.dailyCalorieGoal));
-    setEditProtein(String(calculated.proteinGoal));
-    setEditCarbs(String(calculated.carbohydrateGoal));
-    setEditFat(String(calculated.fatGoal));
-    setEditWater(String(calculated.waterGoalMl));
-
-    updateTargets({
-      calories: calculated.dailyCalorieGoal,
-      proteinGrams: calculated.proteinGoal,
-      carbsGrams: calculated.carbohydrateGoal,
-      fatGrams: calculated.fatGoal,
-      waterMl: calculated.waterGoalMl,
-    });
-
     const updates = {
       weightKg: parsedWeight,
       heightCm: parsedHeight,
-      sex: editSex,
-      workoutFrequency: editWorkoutFreq,
-      primaryGoal: editPrimaryGoal,
+      sex: editSex || undefined,
+      workoutFrequency: editWorkoutFreq || undefined,
+      primaryGoal: editPrimaryGoal || undefined,
       dietPreference: editDietPref,
       calorieRollover: editCalorieRollover,
       dietitianConsulted: editDietitianHistory,
@@ -430,6 +506,32 @@ export default function TrackProfileScreen() {
       waterGoalMl: calculated.waterGoalMl,
     };
 
+    if (!isGuest) {
+      const synced = await saveGoalsToBackend({
+        ...updates,
+        recalculateGoals: true,
+      });
+      if (!synced) {
+        setIsSavingBaseline(false);
+        Alert.alert('Save Failed', 'Could not sync baseline stats to server. No changes were saved.');
+        return;
+      }
+    }
+
+    setEditCalories(String(calculated.dailyCalorieGoal));
+    setEditProtein(String(calculated.proteinGoal));
+    setEditCarbs(String(calculated.carbohydrateGoal));
+    setEditFat(String(calculated.fatGoal));
+    setEditWater(String(calculated.waterGoalMl));
+
+    updateTargets({
+      calories: calculated.dailyCalorieGoal,
+      proteinGrams: calculated.proteinGoal,
+      carbsGrams: calculated.carbohydrateGoal,
+      fatGrams: calculated.fatGoal,
+      waterMl: calculated.waterGoalMl,
+    });
+
     try {
       await updateGoals(updates);
       updateProfile(updates);
@@ -437,18 +539,11 @@ export default function TrackProfileScreen() {
       console.warn('[Profile] Store baseline update warning:', storeErr);
     }
 
-    const synced = await saveGoalsToBackend({
-      ...updates,
-      recalculateGoals: true,
-    });
-
     setIsSavingBaseline(false);
     setIsEditingBaseline(false);
-    if (synced) {
-      setFeedbackNotice(
-        `Updated: ${calculated.dailyCalorieGoal} kcal • ${calculated.proteinGoal}g protein calculated from your new stats!`
-      );
-    }
+    setFeedbackNotice(
+      `Updated: ${calculated.dailyCalorieGoal} kcal • ${calculated.proteinGoal}g protein calculated from your stats!`
+    );
   };
 
   const handlePresetSelect = (preset: 'hypertrophy' | 'fatloss' | 'maintenance') => {
@@ -543,11 +638,12 @@ export default function TrackProfileScreen() {
               await signOut();
             } catch {}
 
-            // 4. Clear cartStore
+            // 4. Clear cartStore & diaryStore
             try {
               cartActions.clearCart();
               cartActions.setPassApplied(false);
               cartActions.removeTrainerCode();
+              diaryActions.clearAll();
             } catch {}
 
             // 5. Clear TanStack cache
@@ -658,7 +754,7 @@ export default function TrackProfileScreen() {
                   <Text style={styles.athleteName}>{user?.name || 'Member'}</Text>
                   <View style={styles.verifiedBadge}>
                     <ShieldCheck size={12} color="#059669" />
-                    <Text style={styles.verifiedText}>{user?.membershipTier || 'MEMBER'}</Text>
+                    <Text style={styles.verifiedText}>{membershipBadgeLabel}</Text>
                   </View>
                 </View>
                 {user?.phone ? (
@@ -682,7 +778,7 @@ export default function TrackProfileScreen() {
               <MapPin size={15} color="#2F7D16" />
               <Text style={styles.gymText}>
                 Home Kiosk:{' '}
-                <Text style={styles.gymName}>{user?.homeKiosk || 'Not selected'}</Text>
+                <Text style={styles.gymName}>{resolvedHomeKiosk}</Text>
               </Text>
             </View>
 
@@ -754,8 +850,8 @@ export default function TrackProfileScreen() {
 
           <Text style={styles.passDisclaimer}>
             {isGuest
-              ? 'Sign in to use wallet balance & enable 1-tap checkout at Cult.fit kiosks.'
-              : 'Instant 1-tap checkout enabled at all Cult.fit gym kiosks.'}
+              ? 'Sign in to use wallet balance & enable 1-tap checkout at NutriFlexs kiosks.'
+              : 'Instant 1-tap checkout enabled at all NutriFlexs gym kiosks.'}
           </Text>
         </View>
 
@@ -792,7 +888,7 @@ export default function TrackProfileScreen() {
           </View>
 
           <Text style={styles.cardSubtitle}>
-            Calibrated for metabolic burn & strength recovery at Cult.fit
+            Calibrated for metabolic burn &amp; strength recovery
           </Text>
 
           {isEditingGoals && (
@@ -964,13 +1060,13 @@ export default function TrackProfileScreen() {
                     value={editWeight}
                     onChangeText={setEditWeight}
                     keyboardType="numeric"
-                    placeholder="70"
+                    placeholder="Enter kg"
                   />
                   <Text style={styles.baselineUnit}>kg</Text>
                 </View>
               ) : (
                 <Text style={styles.baselineReadout}>
-                  {editWeight ? `${editWeight} kg` : (realWeight ? `${realWeight} kg` : '74 kg')}
+                  {editWeight ? `${editWeight} kg` : realWeight ? `${realWeight} kg` : 'Not set'}
                 </Text>
               )}
             </View>
@@ -984,13 +1080,13 @@ export default function TrackProfileScreen() {
                     value={editHeight}
                     onChangeText={setEditHeight}
                     keyboardType="numeric"
-                    placeholder="175"
+                    placeholder="Enter cm"
                   />
                   <Text style={styles.baselineUnit}>cm</Text>
                 </View>
               ) : (
                 <Text style={styles.baselineReadout}>
-                  {editHeight ? `${editHeight} cm` : (realHeight ? `${realHeight} cm` : '175 cm')}
+                  {editHeight ? `${editHeight} cm` : realHeight ? `${realHeight} cm` : 'Not set'}
                 </Text>
               )}
             </View>
@@ -1112,12 +1208,19 @@ export default function TrackProfileScreen() {
             <Switch
               value={isEditingBaseline ? editCalorieRollover : realRollover}
               onValueChange={async (val) => {
+                const prevVal = editCalorieRollover;
                 setEditCalorieRollover(val);
+                if (!isGuest) {
+                  const synced = await saveGoalsToBackend({ calorieRollover: val });
+                  if (!synced) {
+                    setEditCalorieRollover(prevVal);
+                    return;
+                  }
+                }
                 try {
                   await updateGoals({ calorieRollover: val });
                   updateProfile({ calorieRollover: val });
                 } catch {}
-                saveGoalsToBackend({ calorieRollover: val });
                 setFeedbackNotice(
                   val
                     ? 'Calorie Rollover enabled: up to 200 unused kcal will roll over.'

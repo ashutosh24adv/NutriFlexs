@@ -131,8 +131,7 @@ export const WaterTracker: React.FC<WaterTrackerProps> = ({
           onPress={() => handleAdd(250)}
           style={styles.quickAddBtn}
         >
-          <Ionicons name="add" size={14} color="#0284C7" />
-          <Ionicons name="water-outline" size={13} color="#0284C7" style={styles.btnIcon} />
+          <Ionicons name="water-outline" size={14} color="#0284C7" style={styles.btnIcon} />
           <Text style={styles.quickAddText}>
             + 250 ml <Text style={styles.quickAddSubtext}>(Glass)</Text>
           </Text>
@@ -143,8 +142,7 @@ export const WaterTracker: React.FC<WaterTrackerProps> = ({
           onPress={() => handleAdd(500)}
           style={styles.quickAddBtn}
         >
-          <Ionicons name="add" size={14} color="#0284C7" />
-          <Ionicons name="water" size={13} color="#0284C7" style={styles.btnIcon} />
+          <Ionicons name="water" size={14} color="#0284C7" style={styles.btnIcon} />
           <Text style={styles.quickAddText}>
             + 500 ml <Text style={styles.quickAddSubtext}>(Bottle)</Text>
           </Text>
@@ -271,8 +269,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
   },
   btnIcon: {
-    marginLeft: 2,
-    marginRight: 4,
+    marginRight: 5,
   },
   quickAddText: {
     fontSize: 12,

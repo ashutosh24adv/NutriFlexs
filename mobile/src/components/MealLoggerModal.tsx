@@ -13,6 +13,7 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../theme/colors';
 import { typography } from '../theme/typography';
 import { spacing } from '../theme/spacing';
@@ -20,10 +21,13 @@ import { radii } from '../theme/radii';
 import { getLocalDateString } from '../utils/date';
 import { getAuthToken } from '../services/apiClient';
 import { getCandidateApiUrls } from '../config/api';
+import { useDiaryStore } from '../store/diaryStore';
+import { useAuthStore } from '../store/useAuthStore';
 import {
   FoodCatalogItem,
   PortionUnit,
   INDIAN_FOOD_CATALOG,
+  normalizeFoodName,
 } from '../data/indianFoodCatalog';
 import {
   queryFoods,
@@ -91,6 +95,7 @@ export interface MealLoggerModalProps {
   visible: boolean;
   onClose: () => void;
   onMealLogged?: (meal: {
+    id?: string;
     name: string;
     slot: MealSlot;
     calories: number;
@@ -100,6 +105,7 @@ export interface MealLoggerModalProps {
   }) => void;
   onWaterLogged?: (newTotalMl: number) => void;
   initialWaterMl?: number;
+  waterGoalMl?: number;
   initialMode?: 'search' | 'quick-add' | 'water';
   initialSlot?: MealSlot | string;
 }
@@ -126,10 +132,24 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
   onClose,
   onMealLogged,
   onWaterLogged,
-  initialWaterMl = 2100,
+  initialWaterMl = 0,
+  waterGoalMl: propWaterGoalMl,
   initialMode = 'search',
   initialSlot = 'Lunch',
 }) => {
+  const insets = useSafeAreaInsets();
+  const { waterGoalMl: storeWaterGoalMl } = useDiaryStore();
+  const { user, nutritionGoal } = useAuthStore();
+  const authWaterGoal =
+    nutritionGoal?.waterGoalMl ||
+    (user as any)?.nutritionGoal?.waterGoalMl ||
+    (user as any)?.targets?.waterMl ||
+    0;
+  const waterGoal =
+    (propWaterGoalMl && propWaterGoalMl > 0 ? propWaterGoalMl : 0) ||
+    (authWaterGoal > 0 ? authWaterGoal : 0) ||
+    (storeWaterGoalMl > 0 ? storeWaterGoalMl : 3000);
+
   // Navigation views: 'search' | 'detail' | 'custom' | 'water'
   const [currentView, setCurrentView] = useState<'search' | 'detail' | 'custom' | 'water'>('search');
 
@@ -158,10 +178,10 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
   const [customProtein, setCustomProtein] = useState('');
   const [customCarbs, setCustomCarbs] = useState('');
   const [customFat, setCustomFat] = useState('');
+  const [customError, setCustomError] = useState<string | null>(null);
 
   // Water
   const [waterMl, setWaterMl] = useState(initialWaterMl);
-  const waterGoal = 3000;
 
   // Feedback & Logging
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
@@ -190,12 +210,21 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
     return 'Lunch';
   };
 
+  // Sync water state whenever modal opens or parent initialWaterMl updates
+  useEffect(() => {
+    if (visible) {
+      setWaterMl(Math.max(0, initialWaterMl || 0));
+    }
+  }, [visible, initialWaterMl]);
+
   // 2. Open / Close animation and reset state
   useEffect(() => {
     if (visible) {
       const slot = normalizeSlot(initialSlot);
       setSelectedMealSlot(slot);
       setShowSlotPicker(false);
+      setCustomError(null);
+      setFeedbackMsg(null);
 
       if (initialMode === 'water') {
         setCurrentView('water');
@@ -225,6 +254,8 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
       setSelectedFood(null);
       setSearchQuery('');
       setShowSlotPicker(false);
+      setCustomError(null);
+      setFeedbackMsg(null);
     }
   }, [visible, initialMode, initialSlot, slideAnim]);
 
@@ -351,12 +382,35 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
     triggerVibrate(40);
 
     const portionName = selectedPortion ? selectedPortion.name : 'serving';
-    const qtyVal = parseFloat(quantity) || 1;
-    const displayName = `${selectedFood.name} (${qtyVal}x ${portionName})`;
+    const qtyVal = Math.max(0.1, parseFloat(quantity) || 1);
+    const cleanName = normalizeFoodName(selectedFood.name);
+    const displayName = `${cleanName} (${qtyVal}x ${portionName})`;
 
-    // Immediate callback to update Zustand store & UI calorie budget
+    let resolvedId: string | undefined;
+    try {
+      const logRes = await logFoodItem({
+        foodItem: { ...selectedFood, name: cleanName },
+        mealType: selectedMealSlot.toUpperCase(),
+        quantity: qtyVal,
+        unit: selectedPortion ? selectedPortion.unit : 'serving',
+        grams: calculatedNutrition.grams,
+        calories: calculatedNutrition.calories,
+        protein: calculatedNutrition.protein,
+        carbs: calculatedNutrition.carbs,
+        fat: calculatedNutrition.fat,
+        tadkaLevel,
+        gheeApplied: gheeLevel !== 'NONE',
+      });
+      if (logRes?.log?.id && !String(logRes.log.id).startsWith('local_')) {
+        resolvedId = String(logRes.log.id);
+      }
+    } catch (err) {
+      console.log('[logFoodItem background error]', err);
+    }
+
     if (onMealLogged) {
       onMealLogged({
+        id: resolvedId,
         name: displayName,
         slot: selectedMealSlot,
         calories: calculatedNutrition.calories,
@@ -365,21 +419,6 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
         fat: calculatedNutrition.fat,
       });
     }
-
-    // Persist to local SQLite and backend in background
-    logFoodItem({
-      foodItem: selectedFood,
-      mealType: selectedMealSlot.toUpperCase(),
-      quantity: qtyVal,
-      unit: selectedPortion ? selectedPortion.unit : 'serving',
-      grams: calculatedNutrition.grams,
-      calories: calculatedNutrition.calories,
-      protein: calculatedNutrition.protein,
-      carbs: calculatedNutrition.carbs,
-      fat: calculatedNutrition.fat,
-      tadkaLevel,
-      gheeApplied: gheeLevel !== 'NONE',
-    }).catch((err) => console.log('[logFoodItem background error]', err));
 
     setFeedbackMsg(`✓ Added ${calculatedNutrition.calories} kcal to ${selectedMealSlot}`);
     setIsLogging(false);
@@ -405,60 +444,108 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
 
   // 7. Custom / Quick Add submit handler
   const handleLogCustomFood = useCallback(async () => {
-    const name = customName.trim() || 'Custom Meal';
-    const cals = parseInt(customCals, 10) || 200;
-    const p = parseFloat(customProtein) || 10;
-    const c = parseFloat(customCarbs) || 20;
-    const f = parseFloat(customFat) || 5;
-
-    triggerVibrate(40);
-
-    if (onMealLogged) {
-      onMealLogged({
-        name,
-        slot: selectedMealSlot,
-        calories: cals,
-        protein: p,
-        carbs: c,
-        fat: f,
-      });
+    if (isLogging) return;
+    const name = customName.trim();
+    if (!name) {
+      setCustomError('Please enter a meal name.');
+      return;
     }
 
-    // Persist to backend
-    const todayStr = getLocalDateString();
-    getAuthToken()
-      .then(async (token) => {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (token) headers['Authorization'] = `Bearer ${token}`;
+    const rawCals = customCals.trim();
+    const cals = Number(rawCals);
+    if (!rawCals || !Number.isFinite(cals) || cals < 0 || cals > 20000) {
+      setCustomError('Please enter valid calories (0 – 20,000 kcal).');
+      return;
+    }
+
+    const parseOptionalMacro = (raw: string, label: string): number | null => {
+      const trimmed = raw.trim();
+      if (!trimmed) return 0;
+      const num = Number(trimmed);
+      if (!Number.isFinite(num) || num < 0 || num > 2000) {
+        setCustomError(`Please enter a valid ${label} amount (0 – 2,000g).`);
+        return null;
+      }
+      return Math.round(num * 10) / 10;
+    };
+
+    const p = parseOptionalMacro(customProtein, 'protein');
+    if (p === null) return;
+    const c = parseOptionalMacro(customCarbs, 'carbs');
+    if (c === null) return;
+    const f = parseOptionalMacro(customFat, 'fat');
+    if (f === null) return;
+
+    setCustomError(null);
+    setIsLogging(true);
+    triggerVibrate(40);
+
+    const roundedCals = Math.round(cals);
+    let resolvedId: string | undefined;
+
+    try {
+      const token = await getAuthToken();
+      if (token) {
+        const todayStr = getLocalDateString();
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        };
         const urls = getCandidateApiUrls('/api/mobile/nutrition/food-log');
         for (const u of urls) {
           try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 3000);
             const res = await fetch(u, {
               method: 'POST',
               headers,
+              signal: controller.signal,
               body: JSON.stringify({
                 foodName: name,
                 foodNameSnapshot: name,
                 title: name,
                 mealType: selectedMealSlot.toUpperCase(),
                 slot: selectedMealSlot,
-                calories: cals,
+                calories: roundedCals,
                 protein: p,
                 carbohydrates: c,
                 fat: f,
                 quantity: 1,
-                unit: customServing || 'serving',
+                unit: customServing.trim() || 'serving',
                 date: todayStr,
                 dateKey: todayStr,
               }),
             });
-            if (res.ok) break;
+            clearTimeout(timer);
+            if (res.ok) {
+              const json = await res.json().catch(() => null);
+              if (json?.log?.id) {
+                resolvedId = String(json.log.id);
+              }
+              break;
+            }
           } catch {}
         }
-      })
-      .catch((e) => console.warn('[CustomLog error]:', e));
+      }
+    } catch (e) {
+      console.warn('[CustomLog error]:', e);
+    } finally {
+      setIsLogging(false);
+    }
 
-    setFeedbackMsg(`✓ Added ${cals} kcal to ${selectedMealSlot}`);
+    if (onMealLogged) {
+      onMealLogged({
+        id: resolvedId,
+        name,
+        slot: selectedMealSlot,
+        calories: roundedCals,
+        protein: p,
+        carbs: c,
+        fat: f,
+      });
+    }
+
+    setFeedbackMsg(`✓ Added ${roundedCals} kcal to ${selectedMealSlot}`);
     setTimeout(() => {
       setFeedbackMsg(null);
       setCustomName('');
@@ -466,10 +553,12 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
       setCustomProtein('');
       setCustomCarbs('');
       setCustomFat('');
+      setCustomError(null);
       setCurrentView('search');
       onClose();
     }, 450);
   }, [
+    isLogging,
     customName,
     customServing,
     customCals,
@@ -481,39 +570,49 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
     onClose,
   ]);
 
-  // 8. Water logging
+  // 8. Water logging (single clean 'set' POST — eliminates negative amountMl 400 and double POST race)
   const handleAddWater = useCallback(
-    (deltaMl: number) => {
+    async (deltaMl: number) => {
       const updated = Math.max(0, Math.min(6000, waterMl + deltaMl));
       setWaterMl(updated);
-      if (onWaterLogged) {
-        onWaterLogged(updated);
-      }
       triggerVibrate(30);
 
       const sign = deltaMl > 0 ? `+${deltaMl}ml` : `${deltaMl}ml`;
       setFeedbackMsg(`${sign} logged! Total: ${(updated / 1000).toFixed(2)}L`);
       setTimeout(() => setFeedbackMsg(null), 2000);
 
-      // Persist to backend
-      const todayStr = getLocalDateString();
-      getAuthToken()
-        .then(async (token) => {
-          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-          if (token) headers['Authorization'] = `Bearer ${token}`;
+      try {
+        const token = await getAuthToken();
+        if (token) {
+          const todayStr = getLocalDateString();
+          const headers: Record<string, string> = {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          };
           const urls = getCandidateApiUrls('/api/mobile/nutrition/water');
           for (const u of urls) {
             try {
               const res = await fetch(u, {
                 method: 'POST',
                 headers,
-                body: JSON.stringify({ date: todayStr, amountMl: deltaMl, waterMl: updated }),
+                body: JSON.stringify({
+                  date: todayStr,
+                  totalMl: updated,
+                  waterMl: updated,
+                  mode: 'set',
+                }),
               });
               if (res.ok) break;
             } catch {}
           }
-        })
-        .catch((e) => console.warn('[Water sync error]:', e));
+        }
+      } catch (e) {
+        console.warn('[Water sync error]:', e);
+      }
+
+      if (onWaterLogged) {
+        onWaterLogged(updated);
+      }
     },
     [waterMl, onWaterLogged]
   );
@@ -548,7 +647,12 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
       >
         <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onClose} />
 
-        <Animated.View style={[styles.sheetContainer, { transform: [{ translateY: slideAnim }] }]}>
+        <Animated.View
+          style={[
+            styles.sheetContainer,
+            { paddingBottom: Math.max(20, insets.bottom + 12), transform: [{ translateY: slideAnim }] },
+          ]}
+        >
           {/* Top Drag Handle */}
           <View style={styles.dragHandle} />
 
@@ -711,16 +815,24 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
                 >
                   {searchResults.map((food, idx) => {
                     const dotColor = getDietDotColor(food.dietType);
-                    const servingText =
-                      food.portionUnits && food.portionUnits.length > 0
-                        ? food.portionUnits[0].name
-                        : `${food.defaultServingSize || 100}g`;
+                    const hasPortions = food.portionUnits && food.portionUnits.length > 0;
+                    const servingGrams = hasPortions
+                      ? food.portionUnits[0].grams
+                      : food.defaultServingSize || 100;
+                    const servingText = hasPortions
+                      ? food.portionUnits[0].name
+                      : `${servingGrams}g`;
+                    const scale = servingGrams / 100;
+                    const scaledCals = Math.round(food.caloriesPer100g * scale);
+                    const scaledProtein = Math.round(food.protein * scale * 10) / 10;
+                    const scaledCarbs = Math.round(food.carbohydrates * scale * 10) / 10;
+                    const cleanName = normalizeFoodName(food.name);
 
                     return (
                       <TouchableOpacity
                         key={food.id || `f_${idx}`}
                         activeOpacity={0.65}
-                        onPress={() => handleSelectFood(food)}
+                        onPress={() => handleSelectFood({ ...food, name: cleanName })}
                         style={styles.foodRowItem}
                       >
                         {/* Diet Dot */}
@@ -728,17 +840,17 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
                           <View style={[styles.dietDotIndicator, { backgroundColor: dotColor }]} />
                         </View>
 
-                        {/* Title & Serving / Macro Subtitle */}
+                        {/* Title & Serving / Macro Subtitle (scaled to displayed serving size) */}
                         <View style={styles.foodRowTextCol}>
                           <Text style={styles.foodRowName} numberOfLines={1}>
-                            {food.name}
+                            {cleanName}
                           </Text>
                           <Text style={styles.foodRowSubtitle} numberOfLines={1}>
                             {servingText} •{' '}
                             <Text style={styles.foodRowCalories}>
-                              {Math.round(food.caloriesPer100g)} kcal
+                              {scaledCals} kcal
                             </Text>
-                            {'  '}P: {food.protein}g • C: {food.carbohydrates}g
+                            {'  '}P: {scaledProtein}g • C: {scaledCarbs}g
                           </Text>
                         </View>
 
@@ -801,7 +913,7 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
               >
                 {/* Hero Card */}
                 <View style={styles.heroCard}>
-                  <Text style={styles.heroTitle}>{selectedFood.name}</Text>
+                  <Text style={styles.heroTitle}>{normalizeFoodName(selectedFood.name)}</Text>
                   {selectedFood.hindiName ? (
                     <Text style={styles.heroSubtitle}>{selectedFood.hindiName}</Text>
                   ) : (
@@ -928,6 +1040,7 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
                         [
                           { key: 'NONE', label: 'Boiled / No Tadka', extra: '+0 kcal' },
                           { key: 'HOMESTYLE', label: 'Homestyle (0.5 tsp)', extra: '+22 kcal' },
+                          { key: 'STANDARD', label: 'Standard (1 tsp)', extra: '+65 kcal' },
                           { key: 'DHABA', label: 'Dhaba Rich (1 tbsp)', extra: '+120 kcal' },
                         ] as const
                       ).map((opt) => {
@@ -1154,6 +1267,12 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
                 <Text style={[styles.fieldSectionLabel, { marginTop: spacing.md }]}>
                   NUTRITION METRICS
                 </Text>
+                {customError && (
+                  <View style={styles.customErrorBox}>
+                    <Ionicons name="alert-circle" size={15} color="#B91C1C" style={{ marginRight: 6 }} />
+                    <Text style={styles.customErrorText}>{customError}</Text>
+                  </View>
+                )}
                 <View style={styles.customMetricsGrid}>
                   <View style={styles.customMetricCol}>
                     <Text style={styles.metricInputLabel}>Calories (kcal)</Text>
@@ -1209,15 +1328,19 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
                 <TouchableOpacity
                   activeOpacity={0.85}
                   onPress={handleLogCustomFood}
-                  disabled={!customName.trim()}
+                  disabled={!customName.trim() || !customCals.trim() || isLogging}
                   style={[
                     styles.primaryActionButton,
-                    !customName.trim() && { backgroundColor: '#D1D5DB' },
+                    (!customName.trim() || !customCals.trim() || isLogging) && { backgroundColor: '#D1D5DB' },
                   ]}
                 >
-                  <Text style={styles.primaryActionButtonText}>
-                    LOG TO {selectedMealSlot.toUpperCase()}
-                  </Text>
+                  {isLogging ? (
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  ) : (
+                    <Text style={styles.primaryActionButtonText}>
+                      LOG TO {selectedMealSlot.toUpperCase()}
+                    </Text>
+                  )}
                 </TouchableOpacity>
               </View>
             </View>
@@ -1251,16 +1374,16 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
                   </View>
                   <Text style={styles.waterMainReadout}>
                     {(waterMl / 1000).toFixed(2)}L{' '}
-                    <Text style={styles.waterGoalUnit}>/ 3.0L</Text>
+                    <Text style={styles.waterGoalUnit}>/ {(waterGoal / 1000).toFixed(1)}L</Text>
                   </Text>
                   <Text style={styles.waterGoalPercentText}>
-                    {Math.round((waterMl / waterGoal) * 100)}% of daily water target
+                    {waterGoal > 0 ? Math.round((waterMl / waterGoal) * 100) : 0}% of daily water target
                   </Text>
                   <View style={styles.waterBarTrack}>
                     <View
                       style={[
                         styles.waterBarFill,
-                        { width: `${Math.min(100, Math.round((waterMl / waterGoal) * 100))}%` },
+                        { width: `${waterGoal > 0 ? Math.min(100, Math.round((waterMl / waterGoal) * 100)) : 0}%` },
                       ]}
                     />
                   </View>
@@ -1286,8 +1409,9 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
 
                 <TouchableOpacity
                   activeOpacity={0.7}
+                  disabled={waterMl <= 0}
                   onPress={() => handleAddWater(-250)}
-                  style={styles.waterUndoRow}
+                  style={[styles.waterUndoRow, waterMl <= 0 && { opacity: 0.4 }]}
                 >
                   <Ionicons name="remove-circle-outline" size={15} color="#6B7280" />
                   <Text style={styles.waterUndoLabel}>Undo -250ml</Text>
@@ -1734,13 +1858,15 @@ const styles = StyleSheet.create({
   },
   tuningGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 6,
   },
   tuningPill: {
-    flex: 1,
+    flexGrow: 1,
+    minWidth: '47%',
     backgroundColor: '#FFFFFF',
     borderRadius: radii.sm,
-    padding: 6,
+    padding: 8,
     borderWidth: 1,
     borderColor: '#FDE68A',
     alignItems: 'center',
@@ -1921,6 +2047,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
     marginBottom: 8,
+  },
+  customErrorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    borderRadius: radii.md,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  customErrorText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: typography.weights.medium,
+    color: '#B91C1C',
   },
   customMetricCol: {
     flex: 1,

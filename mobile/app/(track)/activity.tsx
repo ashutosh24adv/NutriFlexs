@@ -12,30 +12,34 @@ import {
 } from 'react-native';
 import * as Linking from 'expo-linking';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 import { spacing } from '../../src/theme/spacing';
 import { radii } from '../../src/theme/radii';
-import { useHealthSync } from '../../src/services/useHealthSync';
-import { WearableConnection, HealthTelemetry, SyncHistoryEntry } from '../../src/services/healthSync';
+import { useHealthSync } from '../../src/hooks/useHealthSync';
+import { HealthTelemetry } from '../../src/services/healthSync';
+
+function formatRelativeSyncTime(timestamp?: string | number | Date): string {
+  if (!timestamp) return 'Logged';
+  const ts = new Date(timestamp).getTime();
+  if (isNaN(ts)) return 'Logged';
+  const diffMin = Math.max(0, Math.floor((Date.now() - ts) / 60000));
+  if (diffMin < 1) return 'Just now';
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return new Date(ts).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
 
 export default function TrackActivityScreen() {
-  const router = useRouter();
   const {
     telemetry,
-    permissions,
     hasPermissions,
-    grantedPermissions,
-    sources,
     syncHistory,
     isSyncing: hookIsSyncing,
     syncNow,
     requestPermissions,
     openHealthConnectSettings,
     openSettings,
-    connections,
-    toggleConnection,
   } = useHealthSync();
 
   const isIOS = Platform.OS === 'ios';
@@ -44,7 +48,6 @@ export default function TrackActivityScreen() {
   const [isSyncing, setIsSyncing] = useState(false);
   const isSyncActive = hookIsSyncing || isSyncing;
   const [liveTelemetry, setLiveTelemetry] = useState<HealthTelemetry | null>(null);
-  const [localSyncHistory, setLocalSyncHistory] = useState<SyncHistoryEntry[]>([]);
   const displayTelemetry = liveTelemetry || telemetry;
 
   const handleSyncNow = async () => {
@@ -121,10 +124,7 @@ export default function TrackActivityScreen() {
     }
   };
 
-  const displayedHistory = [
-    ...localSyncHistory,
-    ...syncHistory.filter((sh) => !localSyncHistory.some((lh) => lh.id === sh.id)),
-  ];
+  const displayedHistory = syncHistory;
 
   return (
     <View style={styles.container}>
@@ -371,50 +371,51 @@ export default function TrackActivityScreen() {
             </View>
           </View>
 
-          {/* Samsung Health Direct Card */}
-          <View style={styles.platformCard}>
-            <View style={styles.platformTopRow}>
-              <View style={[styles.platformIconCircle, { backgroundColor: '#EFF6FF' }]}>
-                <Ionicons name="watch-outline" size={24} color="#2563EB" />
-              </View>
-              <View style={{ flex: 1, marginLeft: 12 }}>
-                <View style={styles.platformTitleRow}>
-                  <Text style={styles.platformName}>Samsung Health</Text>
-                  <Switch
-                    value={hasPermissions}
-                    onValueChange={() => {
-                      if (!hasPermissions) {
-                        handleConnectPlatform();
-                      } else {
-                        handleOpenSettings();
-                      }
-                    }}
-                    trackColor={{ false: '#E5E7E2', true: '#C6DED4' }}
-                    thumbColor={hasPermissions ? '#2F7D16' : '#9CA3AF'}
-                  />
+          {/* Samsung Health Direct Card (Android only) */}
+          {!isIOS && (
+            <View style={styles.platformCard}>
+              <View style={styles.platformTopRow}>
+                <View style={[styles.platformIconCircle, { backgroundColor: '#EFF6FF' }]}>
+                  <Ionicons name="watch-outline" size={24} color="#2563EB" />
                 </View>
-                <Text style={styles.platformDesc}>
-                  Syncs steps & workouts via Health Connect
-                </Text>
+                <View style={{ flex: 1, marginLeft: 12 }}>
+                  <View style={styles.platformTitleRow}>
+                    <Text style={styles.platformName}>Samsung Health</Text>
+                    <Switch
+                      value={hasPermissions}
+                      onValueChange={() => {
+                        if (!hasPermissions) {
+                          handleConnectPlatform();
+                        } else {
+                          handleOpenSettings();
+                        }
+                      }}
+                      trackColor={{ false: '#E5E7E2', true: '#C6DED4' }}
+                      thumbColor={hasPermissions ? '#2F7D16' : '#9CA3AF'}
+                    />
+                  </View>
+                  <Text style={styles.platformDesc}>
+                    Syncs steps &amp; workouts via Health Connect
+                  </Text>
+                </View>
               </View>
-            </View>
 
-            <View style={styles.platformActionRow}>
-              {/* Left text container with flex-1 pr-2 so Package name truncates cleanly */}
-              <View style={[styles.leftTextContainer, { flex: 1, paddingRight: 8, minWidth: 140 }]}>
-                <Text style={styles.packageHint} numberOfLines={1} ellipsizeMode="tail">
-                  Syncs steps & workouts via Health Connect
-                </Text>
+              <View style={styles.platformActionRow}>
+                <View style={[styles.leftTextContainer, { flex: 1, paddingRight: 8, minWidth: 140 }]}>
+                  <Text style={styles.packageHint} numberOfLines={1} ellipsizeMode="tail">
+                    com.sec.android.app.shealth
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={handleOpenSettings}
+                  style={[styles.textActionLink, { flexShrink: 0 }]}
+                >
+                  <Text style={styles.textActionLinkText}>Manage Permissions →</Text>
+                </TouchableOpacity>
               </View>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={handleOpenSettings}
-                style={[styles.textActionLink, { flexShrink: 0 }]}
-              >
-                <Text style={styles.textActionLinkText}>Manage Permissions →</Text>
-              </TouchableOpacity>
             </View>
-          </View>
+          )}
         </View>
 
 
@@ -439,9 +440,16 @@ export default function TrackActivityScreen() {
                 <Ionicons name="fitness" size={20} color="#2F7D16" />
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
-                <Text style={styles.workoutSessionTitle}>Cult.fit Strength Session</Text>
+                <Text style={styles.workoutSessionTitle}>
+                  {(displayTelemetry as any).latestWorkoutName ||
+                    (displayTelemetry.workoutsCount === 1
+                      ? 'Wearable Workout Session'
+                      : `${displayTelemetry.workoutsCount} Wearable Workout Sessions`)}
+                </Text>
                 <Text style={styles.workoutSessionSub}>
-                  {displayTelemetry.activeBurned > 0 ? `${displayTelemetry.activeBurned} kcal active burn` : 'Tracked via wearable'}
+                  {displayTelemetry.activeBurned > 0
+                    ? `${displayTelemetry.activeBurned} kcal active burn`
+                    : 'Tracked via wearable'}
                 </Text>
               </View>
               <View style={styles.verifiedWorkoutBadge}>
@@ -474,9 +482,12 @@ export default function TrackActivityScreen() {
           {displayedHistory.length > 0 ? (
             displayedHistory.map((item) => {
               const isConfirmed = item.status === 'confirmed' || (item as any).status === 'Confirmed';
-              const cleanSummary = item.telemetrySummary?.startsWith('Synced just now')
-                ? item.telemetrySummary
-                : `Synced just now • ${item.steps?.toLocaleString() || 0} steps, ${item.activeCalories || 0} kcal`;
+              const isFailed = item.status === 'failed' || (item as any).status === 'Failed';
+              const relTime = formatRelativeSyncTime(item.timestamp);
+              const cleanSummary =
+                item.telemetrySummary && !item.telemetrySummary.startsWith('Synced just now')
+                  ? item.telemetrySummary
+                  : `${item.steps?.toLocaleString() || 0} steps • ${item.activeCalories || 0} kcal burned`;
 
               return (
                 <View key={item.id} style={styles.historyRow}>
@@ -495,7 +506,7 @@ export default function TrackActivityScreen() {
                       </Text>
                       <View style={styles.syncStatusPill}>
                         <Text style={styles.syncStatusPillText}>
-                          Synced just now
+                          {isFailed ? 'Failed' : isConfirmed ? `Synced • ${relTime}` : relTime}
                         </Text>
                       </View>
                     </View>

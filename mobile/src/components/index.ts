@@ -1,16 +1,11 @@
 export * from './DualModeHeader';
-export { FolderTabs } from './FolderTabs';
-export * from './HeaderBand';
-export * from './MacroBadge';
-export * from './MacroSummaryCard';
-export * from './FoodCard';
 export * from './ProductCard';
 export * from './QuickReorderStrip';
 export * from './FloatingCartBar';
 export * from './CalorieBudgetCard';
 export * from './MacroRings';
 export * from './MealDiarySection';
-export * from './WaterTracker';
+export * from './health/WaterTracker';
 export * from './StackedBarChart';
 export * from './KioskPickerModal';
 export * from './MealLoggerModal';

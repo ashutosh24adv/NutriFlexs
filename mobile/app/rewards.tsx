@@ -9,6 +9,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Award,
   CheckCircle2,
@@ -32,6 +33,7 @@ import { CardSkeleton, FadeInView, ScreenHeader, StateView } from '../src/compon
 
 export default function RewardsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user, isAuthenticated } = useAuthStore();
   const isGuest = !isAuthenticated || !user || Boolean(user.isGuest);
 
@@ -186,7 +188,10 @@ export default function RewardsScreen() {
         </View>
       ) : data ? (
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(32, insets.bottom + 20) },
+          ]}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl

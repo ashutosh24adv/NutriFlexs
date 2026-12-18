@@ -9,6 +9,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { History } from 'lucide-react-native';
 import { useAuthStore } from '../src/store/useAuthStore';
 import {
@@ -21,6 +22,7 @@ import { CardSkeleton, ScreenHeader, StateView } from '../src/components/ui';
 
 export default function RewardsHistoryScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user, isAuthenticated } = useAuthStore();
   const isGuest = !isAuthenticated || !user || Boolean(user.isGuest);
 
@@ -117,7 +119,10 @@ export default function RewardsHistoryScreen() {
           data={transactions}
           renderItem={renderItem}
           keyExtractor={keyExtractor}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: Math.max(32, insets.bottom + 20) },
+          ]}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl

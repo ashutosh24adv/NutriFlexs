@@ -26,26 +26,51 @@ export interface FoodCatalogItem {
   portionUnits: PortionUnit[];
 }
 
-export const INDIAN_FOOD_CATALOG: FoodCatalogItem[] = catalogData as FoodCatalogItem[];
+/**
+ * Collapses duplicated leading brand tokens such as "Amul Amul High Protein Paneer"
+ * into "Amul High Protein Paneer".
+ */
+export function normalizeFoodName(name: string): string {
+  if (!name || typeof name !== 'string') return '';
+  let clean = name.trim().replace(/\s+/g, ' ');
+  clean = clean.replace(/^([A-Za-z0-9&'.-]+(?:\s+[A-Za-z0-9&'.-]+)?)\s+\1\b/i, '$1');
+  return clean;
+}
 
-export function searchLocalFoods(query: string, options?: { category?: string; dietType?: string; limit?: number }): FoodCatalogItem[] {
+export const INDIAN_FOOD_CATALOG: FoodCatalogItem[] = (catalogData as FoodCatalogItem[]).map(
+  (item) => ({
+    ...item,
+    name: normalizeFoodName(item.name),
+  })
+);
+
+export function searchLocalFoods(
+  query: string,
+  options?: { category?: string; dietType?: string; limit?: number }
+): FoodCatalogItem[] {
   const q = (query || '').toLowerCase().trim();
   const limit = options?.limit || 25;
+  const categoryFilter = options?.category && options.category !== 'ALL' ? options.category : null;
+  const dietFilter = options?.dietType && options.dietType !== 'ALL' ? options.dietType : null;
+
+  const filteredByMeta = INDIAN_FOOD_CATALOG.filter((item) => {
+    if (categoryFilter && item.category !== categoryFilter) {
+      return false;
+    }
+    if (dietFilter && item.dietType !== dietFilter) {
+      return false;
+    }
+    return true;
+  });
+
   if (!q) {
-    return INDIAN_FOOD_CATALOG.slice(0, limit);
+    return filteredByMeta.slice(0, limit);
   }
 
   const terms = q.split(/\s+/);
   const results: { item: FoodCatalogItem; score: number }[] = [];
 
-  for (const item of INDIAN_FOOD_CATALOG) {
-    if (options?.category && options.category !== 'ALL' && item.category !== options.category) {
-      continue;
-    }
-    if (options?.dietType && options.dietType !== 'ALL' && item.dietType !== options.dietType) {
-      continue;
-    }
-
+  for (const item of filteredByMeta) {
     const nameLower = item.name.toLowerCase();
     const hindiLower = (item.hindiName || '').toLowerCase();
 
@@ -73,5 +98,5 @@ export function searchLocalFoods(query: string, options?: { category?: string; d
   }
 
   results.sort((a, b) => b.score - a.score);
-  return results.slice(0, limit).map(r => r.item);
+  return results.slice(0, limit).map((r) => r.item);
 }

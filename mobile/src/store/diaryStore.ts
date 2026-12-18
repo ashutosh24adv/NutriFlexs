@@ -34,13 +34,14 @@ function getTodayDateStr(): string {
 
 export const diaryActions = {
   addMeal: (meal: {
+    id?: string;
     title: string;
     category?: MealHistoryItem['category'];
     calories: number;
     macros: { protein: number; carbs: number; fat: number };
     autoLoggedFromOrder?: boolean;
     dateStr?: string;
-  }) => {
+  }): string => {
     const today = getTodayDateStr();
     const now = new Date();
     const hours = now.getHours();
@@ -49,8 +50,9 @@ export const diaryActions = {
     const formattedHours = hours % 12 || 12;
     const timeStr = `${formattedHours}:${minutes} ${ampm}`;
 
+    const id = meal.id || `m_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const newMeal: DiaryEntryMeal = {
-      id: `m_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      id,
       category: meal.category || 'Lunch',
       categoryLabel: `${meal.category || 'Lunch'} • ${timeStr}`,
       time: timeStr,
@@ -65,9 +67,51 @@ export const diaryActions = {
       dateStr: meal.dateStr || today,
     };
 
+    const existingIdx = state.meals.findIndex((m) => m.id === id);
+    const nextMeals =
+      existingIdx >= 0
+        ? state.meals.map((m, idx) => (idx === existingIdx ? newMeal : m))
+        : [newMeal, ...state.meals];
+
     state = {
       ...state,
-      meals: [newMeal, ...state.meals],
+      meals: nextMeals,
+    };
+    notify();
+    return id;
+  },
+
+  replaceMealId: (oldId: string, newId: string) => {
+    if (!oldId || !newId || oldId === newId) return;
+    let changed = false;
+    const nextMeals = state.meals.map((m) => {
+      if (m.id === oldId) {
+        changed = true;
+        return { ...m, id: newId };
+      }
+      return m;
+    });
+    if (changed) {
+      state = { ...state, meals: nextMeals };
+      notify();
+    }
+  },
+
+  syncDayMeals: (dateStr: string, serverMeals: MealHistoryItem[]) => {
+    const serverIds = new Set(serverMeals.map((m) => m.id));
+    const otherDayMeals = state.meals.filter((m) => m.dateStr !== dateStr);
+    // Keep only offline-local entries not yet assigned a server UUID and not matching a freshly synced server item
+    const localOfflineMeals = state.meals.filter(
+      (m) => m.dateStr === dateStr && m.id.startsWith('local_') && !serverIds.has(m.id)
+    );
+    const syncedEntries: DiaryEntryMeal[] = serverMeals.map((m) => ({
+      ...m,
+      dateStr,
+    }));
+
+    state = {
+      ...state,
+      meals: [...syncedEntries, ...localOfflineMeals, ...otherDayMeals],
     };
     notify();
   },
@@ -99,7 +143,7 @@ export const diaryActions = {
   setWaterGoalMl: (goalMl: number) => {
     state = {
       ...state,
-      waterGoalMl: Math.max(500, goalMl),
+      waterGoalMl: Math.max(250, goalMl),
     };
     notify();
   },
@@ -111,6 +155,11 @@ export const diaryActions = {
       meals: state.meals.filter((m) => m.dateStr !== today),
       waterMl: 0,
     };
+    notify();
+  },
+
+  clearAll: () => {
+    state = { ...INITIAL_STATE };
     notify();
   },
 };
@@ -214,17 +263,30 @@ export function useDiaryStore() {
   }
 
   // Dynamic nutrition score (0-100) from macro adherence
-  const calculateNutritionScore = (targetCalories: number = 2000, targetProtein: number = 120): number | null => {
-    if (todayMeals.length === 0) {
+  const calculateNutritionScore = (targetCalories: number = 0, targetProtein: number = 0): number | null => {
+    if (todayMeals.length === 0 || (targetCalories <= 0 && targetProtein <= 0)) {
       return null;
     }
-    const calRatio = Math.min(todayCalories / Math.max(1, targetCalories), 1.2);
-    const calScore = calRatio <= 1 ? calRatio * 50 : Math.max(0, (2 - calRatio) * 50);
 
-    const proRatio = Math.min(todayProtein / Math.max(1, targetProtein), 1.2);
-    const proScore = proRatio <= 1 ? proRatio * 50 : Math.max(0, (2 - proRatio) * 50);
+    if (targetCalories > 0 && targetProtein > 0) {
+      const calRatio = Math.min(todayCalories / targetCalories, 1.2);
+      const calScore = calRatio <= 1 ? calRatio * 50 : Math.max(0, (2 - calRatio) * 50);
 
-    return Math.min(100, Math.round(calScore + proScore));
+      const proRatio = Math.min(todayProtein / targetProtein, 1.2);
+      const proScore = proRatio <= 1 ? proRatio * 50 : Math.max(0, (2 - proRatio) * 50);
+
+      return Math.min(100, Math.round(calScore + proScore));
+    }
+
+    if (targetCalories > 0) {
+      const calRatio = Math.min(todayCalories / targetCalories, 1.2);
+      const calScore = calRatio <= 1 ? calRatio * 100 : Math.max(0, (2 - calRatio) * 100);
+      return Math.min(100, Math.round(calScore));
+    }
+
+    const proRatio = Math.min(todayProtein / targetProtein, 1.2);
+    const proScore = proRatio <= 1 ? proRatio * 100 : Math.max(0, (2 - proRatio) * 100);
+    return Math.min(100, Math.round(proScore));
   };
 
   return {

@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../theme/colors';
 import { typography } from '../theme/typography';
 import { spacing } from '../theme/spacing';
@@ -129,8 +130,10 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
   onClose,
   onMealLogged,
 }) => {
+  const insets = useSafeAreaInsets();
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
+  const [isSavingLog, setIsSavingLog] = useState(false);
   const [selectedSlot, setSelectedSlot] = useState<DiarySlot>(getDefaultSlot());
   const [portionMultiplier, setPortionMultiplier] = useState<number>(1);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -148,10 +151,12 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
       setSelectedSlot(getDefaultSlot());
       setPortionMultiplier(1);
       setErrorMessage(null);
+      setIsSavingLog(false);
     } else {
       // Reset state on close
       setImageUri(null);
       setIsScanning(false);
+      setIsSavingLog(false);
       setScanResult(null);
       setPortionMultiplier(1);
       setErrorMessage(null);
@@ -291,7 +296,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
   };
 
   const handleConfirmLog = async () => {
-    if (!scanResult) return;
+    if (!scanResult || isSavingLog) return;
 
     const scaledCalories = Math.round(scanResult.totals.calories * portionMultiplier);
     const scaledProtein = Math.round(scanResult.totals.protein * portionMultiplier * 10) / 10;
@@ -309,14 +314,6 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
       },
     };
 
-    // 1. Immediately log to local diary store for instant UI reactivity
-    diaryActions.addMeal(loggedMeal);
-
-    if (onMealLogged) {
-      onMealLogged(loggedMeal);
-    }
-
-    // 2. Persist to backend database via POST /api/mobile/nutrition/food-log with Bearer auth
     const todayStr = getLocalDateString();
     const foodLogPayload = {
       foodNameSnapshot: scanResult.mealTitle,
@@ -338,17 +335,48 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
       date: todayStr,
     };
 
+    setIsSavingLog(true);
+    setErrorMessage(null);
+
     try {
-      await apiRequestWithFallback('/api/mobile/nutrition/food-log', {
+      const token = await getAuthToken();
+      if (!token) {
+        throw new Error('Please sign in to save scanned meals to your diary.');
+      }
+
+      const res = await apiRequestWithFallback('/api/mobile/nutrition/food-log', {
         method: 'POST',
         body: foodLogPayload,
         requireToken: true,
       });
-    } catch (err) {
-      console.warn('[MealScannerModal] Failed persisting food log to server:', err);
-    }
 
-    onClose();
+      if (!res || res.ok === false || res.data?.success === false) {
+        throw new Error(
+          res?.data?.error || 'Could not save meal to your diary. Please try again.'
+        );
+      }
+
+      const savedLog = res.data?.log || res.data;
+      const serverId = typeof savedLog?.id === 'string' ? savedLog.id : undefined;
+
+      diaryActions.addMeal({
+        ...loggedMeal,
+        id: serverId,
+      });
+
+      if (onMealLogged) {
+        onMealLogged(loggedMeal);
+      }
+
+      onClose();
+    } catch (err: any) {
+      const msg = err?.message || 'Could not save meal to your diary. Please check your connection and retry.';
+      console.warn('[MealScannerModal] Failed persisting food log to server:', err);
+      setErrorMessage(msg);
+      Alert.alert('Could Not Save Meal', msg);
+    } finally {
+      setIsSavingLog(false);
+    }
   };
 
   const getConfidenceBadge = (confidence: 'HIGH' | 'MEDIUM' | 'LOW') => {
@@ -356,7 +384,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
       return (
         <View style={[styles.confidenceBadge, styles.confidenceHigh]}>
           <Ionicons name="checkmark-circle" size={13} color="#15803D" style={{ marginRight: 4 }} />
-          <Text style={styles.confidenceHighText}>HIGH CONFIDENCE (94%)</Text>
+          <Text style={styles.confidenceHighText}>HIGH CONFIDENCE</Text>
         </View>
       );
     }
@@ -385,7 +413,12 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
     >
       <View style={styles.container}>
         {/* Header */}
-        <View style={styles.header}>
+        <View
+          style={[
+            styles.header,
+            { paddingTop: Math.max(insets.top + 10, Platform.OS === 'ios' ? 54 : 20) },
+          ]}
+        >
           <View style={styles.headerLeft}>
             <View style={styles.headerIconCircle}>
               <Ionicons name="camera" size={20} color="#2F7D16" />
@@ -406,7 +439,10 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
 
         <ScrollView
           style={styles.scrollArea}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(48, insets.bottom + 32) },
+          ]}
           showsVerticalScrollIndicator={false}
         >
           {/* Top Instruction or Error Alert */}
@@ -619,6 +655,8 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
                 variant="primary"
                 size="lg"
                 fullWidth
+                loading={isSavingLog}
+                disabled={isSavingLog}
                 leftIcon={<Ionicons name="checkmark-done" size={20} color="#FFFFFF" />}
                 onPress={handleConfirmLog}
               />

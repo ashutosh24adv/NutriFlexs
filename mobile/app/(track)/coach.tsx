@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -10,7 +10,7 @@ import {
   Platform,
   ActivityIndicator,
 } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, usePathname } from 'expo-router';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 import { spacing } from '../../src/theme/spacing';
@@ -29,8 +29,12 @@ import {
   MessageSquare,
 } from 'lucide-react-native';
 import { AppButton, AppCard, CardSkeleton, StateView } from '../../src/components/ui';
-import { useHealthSync } from '../../src/services/useHealthSync';
-import { useDiaryStore } from '../../src/store/diaryStore';
+import { useHealthSync } from '../../src/hooks/useHealthSync';
+import { useAuthStore } from '../../src/store/useAuthStore';
+import { useDiaryStore, diaryActions } from '../../src/store/diaryStore';
+import { cartActions } from '../../src/store/cartStore';
+import { MealHistoryItem } from '../../src/components/MealDiarySection';
+import { getLocalDateString } from '../../src/utils/date';
 import { getAuthToken } from '../../src/services/apiClient';
 import { apiRequestWithFallback } from '../../src/services/trackApi';
 
@@ -76,54 +80,17 @@ const COACH_FAQS: PromptQA[] = [
   },
 ];
 
-interface KioskRecommendation {
+interface KioskProductItem {
   id: string;
   name: string;
   proteinGrams: number;
   calories: number;
   prepTimeMinutes: number;
   price: number;
-  description: string;
+  isVeg: boolean;
+  imageUrl: string;
+  description?: string;
 }
-
-const KIOSK_RECOVERY_ITEMS: KioskRecommendation[] = [
-  {
-    id: '4',
-    name: 'Whey Isolate Berry Blast Recovery',
-    proteinGrams: 36,
-    calories: 280,
-    prepTimeMinutes: 5,
-    price: 229,
-    description: 'Hydrolyzed whey isolate, blueberries, strawberries, almond milk.',
-  },
-  {
-    id: '1',
-    name: 'High Protein Peanut Butter Banana Shake',
-    proteinGrams: 32,
-    calories: 420,
-    prepTimeMinutes: 5,
-    price: 199,
-    description: 'Raw whey isolate, roasted peanut butter, banana, chia seeds.',
-  },
-  {
-    id: '2',
-    name: 'Low-Fat Paneer Quinoa Power Bowl',
-    proteinGrams: 28,
-    calories: 380,
-    prepTimeMinutes: 7,
-    price: 249,
-    description: 'Low-fat malai paneer, quinoa, broccoli, bell peppers, mint dip.',
-  },
-  {
-    id: '3',
-    name: 'Cold-Pressed Citrus Electrolyte Booster',
-    proteinGrams: 4,
-    calories: 120,
-    prepTimeMinutes: 3,
-    price: 149,
-    description: 'Valencia orange, amla, pink salt, fresh tender coconut water.',
-  },
-];
 
 interface ChatProductSuggestion {
   id: string;
@@ -169,8 +136,14 @@ function renderFormattedCoachText(text: string, isUser: boolean) {
   );
 }
 
+const RNScrollView = ScrollView as any;
+const RNView = View as any;
+
 export default function TrackCoachScreen() {
   const router = useRouter();
+  const pathname = usePathname();
+  const scrollViewRef = useRef<any>(null);
+  const composerBottomYRef = useRef<number>(0);
   const [activeFaq, setActiveFaq] = useState<number | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -182,7 +155,24 @@ export default function TrackCoachScreen() {
   const [chatLoadError, setChatLoadError] = useState<string | null>(null);
   const [isSendingChat, setIsSendingChat] = useState(false);
   const [chatSendError, setChatSendError] = useState<string | null>(null);
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
   const [isAuthedChat, setIsAuthedChat] = useState<boolean>(false);
+
+  // Live Nutrition Summary & Kiosk Products State
+  const [summaryTargets, setSummaryTargets] = useState<{
+    calories: number;
+    proteinGrams: number;
+    carbsGrams: number;
+    fatGrams: number;
+    waterMl: number;
+  } | null>(null);
+  const [summaryConsumed, setSummaryConsumed] = useState<{
+    calories: number;
+    protein: number;
+    carbs: number;
+    fat: number;
+  } | null>(null);
+  const [kioskProducts, setKioskProducts] = useState<KioskProductItem[]>([]);
 
   // Progressive Contextual Coaching Check-in State
   const [selectedHurdles, setSelectedHurdles] = useState<string[]>([
@@ -263,12 +253,127 @@ export default function TrackCoachScreen() {
     }
   }, []);
 
+  const loadSummaryAndProducts = useCallback(async () => {
+    const todayStr = getLocalDateString();
+    try {
+      const [summaryRes, productsRes] = await Promise.allSettled([
+        apiRequestWithFallback(`/api/mobile/nutrition/summary?date=${todayStr}`, {
+          method: 'GET',
+          requireToken: true,
+        }),
+        apiRequestWithFallback('/api/products', { method: 'GET' }),
+      ]);
+
+      if (summaryRes.status === 'fulfilled' && summaryRes.value) {
+        const raw = summaryRes.value.data && typeof summaryRes.value.data === 'object'
+          ? summaryRes.value.data
+          : summaryRes.value;
+        const summary = raw.summary || raw;
+
+        if (summary?.targets) {
+          const t = summary.targets;
+          const nextTargets = {
+            calories: Number(t.calories || t.calorieTarget || t.dailyCalorieGoal || 0),
+            proteinGrams: Number(t.proteinGrams || t.proteinTarget || t.proteinGoal || 0),
+            carbsGrams: Number(t.carbsGrams || t.carbsTarget || t.carbohydrateGoal || 0),
+            fatGrams: Number(t.fatGrams || t.fatsTarget || t.fatGoal || 0),
+            waterMl: Number(t.waterMl || t.waterGoalMl || 0),
+          };
+          setSummaryTargets(nextTargets);
+          if (nextTargets.waterMl > 0) {
+            diaryActions.setWaterGoalMl(nextTargets.waterMl);
+          }
+        }
+
+        const rawFoodLogs = summary?.foodLogs || summary?.meals;
+        if (Array.isArray(rawFoodLogs)) {
+          const mappedMeals: MealHistoryItem[] = rawFoodLogs.map((log: any) => {
+            const mealTypeStr = (log.mealType || log.category || 'Lunch').toString();
+            const category = mealTypeStr.charAt(0).toUpperCase() + mealTypeStr.slice(1).toLowerCase();
+            return {
+              id: String(log.id || `m_${Math.random()}`),
+              title: log.foodNameSnapshot || log.foodName || log.name || log.title || 'Logged Meal',
+              category: (['Breakfast', 'Lunch', 'Snacks', 'Dinner'].includes(category) ? category : 'Lunch') as any,
+              calories: Math.round(log.calories || 0),
+              macros: {
+                protein: Math.round(log.protein || 0),
+                carbs: Math.round(log.carbohydrates || log.carbs || 0),
+                fat: Math.round(log.fat || log.fats || 0),
+              },
+              autoLoggedFromOrder: Boolean(log.orderItemId || log.autoLoggedFromOrder || log.isAutoLogged),
+            };
+          });
+          diaryActions.syncDayMeals(todayStr, mappedMeals);
+        }
+
+        if (summary?.consumed) {
+          setSummaryConsumed({
+            calories: Math.round(summary.consumed.calories || 0),
+            protein: Math.round(summary.consumed.protein || 0),
+            carbs: Math.round(summary.consumed.carbs || 0),
+            fat: Math.round(summary.consumed.fat || 0),
+          });
+        }
+
+        const waterVal =
+          summary?.water?.amountMl ??
+          summary?.water?.currentMl ??
+          summary?.waterLog?.amountMl ??
+          summary?.waterMl;
+        if (typeof waterVal === 'number' && waterVal >= 0) {
+          diaryActions.setWaterMl(waterVal);
+        }
+      }
+
+      if (productsRes.status === 'fulfilled' && productsRes.value) {
+        const rawP = productsRes.value.data && typeof productsRes.value.data === 'object'
+          ? productsRes.value.data
+          : productsRes.value;
+        const list = Array.isArray(rawP?.products) ? rawP.products : Array.isArray(rawP) ? rawP : [];
+        const normalized: KioskProductItem[] = list
+          .filter((p: any) => p && p.id && p.name && (p.isAvailable ?? true))
+          .map((p: any) => ({
+            id: String(p.id),
+            name: String(p.name),
+            proteinGrams: Number(p.protein ?? p.proteinGrams ?? 0),
+            calories: Number(p.calories ?? 0),
+            prepTimeMinutes: Number(p.preparationTimeMinutes ?? p.prepTimeMinutes ?? 5),
+            price: Number(p.price ?? 0),
+            isVeg: Boolean(p.isVeg ?? true),
+            imageUrl: String(p.imageUrl || ''),
+            description: p.description ? String(p.description) : undefined,
+          }));
+        setKioskProducts(normalized);
+      }
+    } catch {
+      // Non-blocking fallback to store values
+    }
+  }, []);
+
   useEffect(() => {
     loadCoachPersonalization();
     loadCoachChat();
-  }, [loadCoachPersonalization, loadCoachChat]);
+    loadSummaryAndProducts();
+  }, [loadCoachPersonalization, loadCoachChat, loadSummaryAndProducts]);
 
-  const handleSendChat = async (overrideMessage?: string) => {
+  useEffect(() => {
+    if (pathname?.includes('coach')) {
+      loadSummaryAndProducts();
+    }
+  }, [pathname, loadSummaryAndProducts]);
+
+  const scrollToChatBottom = useCallback(() => {
+    setTimeout(() => {
+      if (composerBottomYRef.current > 0) {
+        scrollViewRef.current?.scrollTo({
+          y: Math.max(0, composerBottomYRef.current - 340),
+          animated: true,
+        });
+      }
+    }, 80);
+  }, []);
+
+  const handleSendChat = async (overrideMessage?: string, isRetry = false) => {
     const trimmed = (overrideMessage ?? chatInput).trim();
     if (!trimmed || isSendingChat) return;
 
@@ -279,12 +384,17 @@ export default function TrackCoachScreen() {
       createdAt: new Date().toISOString(),
     };
 
-    if (!overrideMessage) {
+    if (!overrideMessage && !isRetry) {
       setChatInput('');
     }
     setChatSendError(null);
-    setChatMessages((prev) => [...prev, optimisticUserMsg]);
+    setLastFailedPrompt(null);
+
+    if (!isRetry) {
+      setChatMessages((prev) => [...prev, optimisticUserMsg]);
+    }
     setIsSendingChat(true);
+    scrollToChatBottom();
 
     try {
       const bodyPayload: Record<string, any> = {
@@ -314,10 +424,12 @@ export default function TrackCoachScreen() {
           metadata: reply.metadata,
         };
         setChatMessages((prev) => [...prev, assistantMsg]);
+        scrollToChatBottom();
       } else {
         throw new Error(payload?.error || 'AI Coach did not return a reply.');
       }
     } catch (err: any) {
+      setLastFailedPrompt(trimmed);
       setChatSendError(err?.message || 'AI Coach is momentarily unavailable. Please try again.');
     } finally {
       setIsSendingChat(false);
@@ -367,57 +479,133 @@ export default function TrackCoachScreen() {
     }
   };
 
+  const { user, nutritionGoal } = useAuthStore();
   const { targets, telemetry } = useHealthSync();
   const {
+    todayMeals,
     todayCalories,
     todayProtein,
     todayCarbs,
     waterMl,
     waterGoalMl,
-    addWater,
+    setWaterMl,
   } = useDiaryStore();
 
-  const targetProtein = targets.proteinGrams || 0;
-  const targetCalories = targets.calories || 0;
-  const targetCarbs = targets.carbsGrams || 0;
+  const authGoal = nutritionGoal || (user as any)?.nutritionGoal || (user as any)?.goals;
+  const targetProtein =
+    summaryTargets?.proteinGrams ||
+    authGoal?.proteinTarget ||
+    authGoal?.proteinGoal ||
+    (user as any)?.targets?.proteinGrams ||
+    targets.proteinGrams ||
+    0;
+  const targetCalories =
+    summaryTargets?.calories ||
+    authGoal?.calorieTarget ||
+    authGoal?.dailyCalorieGoal ||
+    (user as any)?.targets?.calories ||
+    targets.calories ||
+    0;
+  const targetCarbs =
+    summaryTargets?.carbsGrams ||
+    authGoal?.carbsTarget ||
+    authGoal?.carbohydrateGoal ||
+    (user as any)?.targets?.carbsGrams ||
+    targets.carbsGrams ||
+    0;
+  const effectiveWaterGoalMl =
+    summaryTargets?.waterMl ||
+    authGoal?.waterGoalMl ||
+    (user as any)?.targets?.waterMl ||
+    (waterGoalMl > 0 ? waterGoalMl : 3000);
+
+  const effectiveProtein = todayMeals.length > 0 ? todayProtein : (summaryConsumed?.protein ?? todayProtein);
+  const effectiveCalories = todayMeals.length > 0 ? todayCalories : (summaryConsumed?.calories ?? todayCalories);
+  const effectiveCarbs = todayMeals.length > 0 ? todayCarbs : (summaryConsumed?.carbs ?? todayCarbs);
   const activeBurned = telemetry.activeBurned || 0;
 
   // Real remaining macro gap calculations
-  const remainingProtein = Math.max(0, targetProtein - todayProtein);
-  const remainingCalories = Math.max(0, targetCalories - todayCalories + activeBurned);
-  const remainingCarbs = Math.max(0, targetCarbs - todayCarbs);
-  const remainingWaterMl = Math.max(0, waterGoalMl - waterMl);
+  const remainingProtein = targetProtein > 0 ? Math.max(0, targetProtein - effectiveProtein) : 0;
+  const remainingCalories = targetCalories > 0 ? Math.max(0, targetCalories - effectiveCalories + activeBurned) : 0;
+  const remainingCarbs = targetCarbs > 0 ? Math.max(0, targetCarbs - effectiveCarbs) : 0;
+  const remainingWaterMl = Math.max(0, effectiveWaterGoalMl - waterMl);
 
-  // Pick real kiosk item matching user's remaining gap
-  const recommendedMeal: KioskRecommendation = (() => {
-    if (remainingProtein >= 30) {
-      return KIOSK_RECOVERY_ITEMS[0]; // 36g protein Berry Blast
-    } else if (remainingProtein >= 20) {
-      return remainingCalories >= 400
-        ? KIOSK_RECOVERY_ITEMS[1] // 32g protein PB Shake
-        : KIOSK_RECOVERY_ITEMS[2]; // 28g protein Power Bowl
-    } else if (remainingWaterMl > 1000) {
-      return KIOSK_RECOVERY_ITEMS[3]; // Citrus Electrolyte Booster
+  // Pick real kiosk item from GET /api/products matching user's remaining gap
+  const recommendedMeal: KioskProductItem | null = (() => {
+    if (kioskProducts.length === 0) return null;
+    const byProtein = [...kioskProducts].sort((a, b) => b.proteinGrams - a.proteinGrams);
+    if (remainingProtein >= 20) {
+      return (
+        byProtein.find((p) => remainingCalories <= 0 || p.calories <= Math.max(remainingCalories + 100, 450)) ||
+        byProtein[0]
+      );
     }
-    return KIOSK_RECOVERY_ITEMS[0];
+    if (remainingWaterMl > 1000) {
+      const lightHydrating = kioskProducts.find((p) => p.calories > 0 && p.calories <= 180);
+      if (lightHydrating) return lightHydrating;
+    }
+    return byProtein[0];
   })();
 
-  const handleAddWater = (ml: number) => {
-    addWater(ml);
-    const updated = waterMl + ml;
-    setToastMessage(`Logged +${ml}ml water! Today's total: ${(updated / 1000).toFixed(2)}L / ${(waterGoalMl / 1000).toFixed(1)}L`);
+  const handleAddWater = async (ml: number) => {
+    const updated = Math.max(0, Math.min(6000, waterMl + ml));
+    setWaterMl(updated);
+
+    try {
+      const token = await getAuthToken();
+      if (!token) {
+        setToastMessage(
+          `Logged +${ml}ml locally (${(updated / 1000).toFixed(2)}L). Sign in to sync across devices.`
+        );
+        return;
+      }
+
+      const todayStr = getLocalDateString();
+      await apiRequestWithFallback('/api/mobile/nutrition/water', {
+        method: 'POST',
+        body: {
+          date: todayStr,
+          totalMl: updated,
+          waterMl: updated,
+          mode: 'set',
+        },
+        requireToken: true,
+      });
+      setToastMessage(
+        `Logged +${ml}ml water! Today's total: ${(updated / 1000).toFixed(2)}L / ${(effectiveWaterGoalMl / 1000).toFixed(1)}L`
+      );
+    } catch {
+      setToastMessage('Saved water locally. Pull to refresh when online.');
+    }
   };
 
   const handleOrderRecovery = () => {
-    setToastMessage(`Added ${recommendedMeal.name} to kiosk order!`);
-    router.push('/(order)');
+    if (!recommendedMeal) {
+      router.push('/(order)');
+      return;
+    }
+    cartActions.addItem({
+      id: recommendedMeal.id,
+      name: recommendedMeal.name,
+      price: recommendedMeal.price,
+      proteinGrams: recommendedMeal.proteinGrams,
+      calories: recommendedMeal.calories,
+      prepTimeMinutes: recommendedMeal.prepTimeMinutes,
+      isVeg: recommendedMeal.isVeg,
+      imageUrl: recommendedMeal.imageUrl,
+    });
+    setToastMessage(`Added ${recommendedMeal.name} to kiosk cart!`);
+    router.push('/cart');
   };
 
-  // Readiness calculation based on hydration & macro balance
-  const hydrationRatio = Math.min(1, waterMl / Math.max(1, waterGoalMl));
-  const proteinRatio = Math.min(1, todayProtein / Math.max(1, targetProtein));
-  const carbRatio = Math.min(1, todayCarbs / Math.max(1, targetCarbs));
-  const readinessScore = Math.round((hydrationRatio * 35) + (proteinRatio * 35) + (carbRatio * 30));
+  // Readiness calculation based on hydration & macro balance (guard against 0 targets)
+  const hasMacroTargets = targetProtein > 0 || targetCarbs > 0;
+  const hydrationRatio = effectiveWaterGoalMl > 0 ? Math.min(1, waterMl / effectiveWaterGoalMl) : 0;
+  const proteinRatio = targetProtein > 0 ? Math.min(1, effectiveProtein / targetProtein) : 0;
+  const carbRatio = targetCarbs > 0 ? Math.min(1, effectiveCarbs / targetCarbs) : 0;
+  const readinessScore = hasMacroTargets
+    ? Math.round(hydrationRatio * 35 + proteinRatio * 35 + carbRatio * 30)
+    : 0;
 
   const latestAssistantActions = (() => {
     for (let i = chatMessages.length - 1; i >= 0; i--) {
@@ -434,7 +622,8 @@ export default function TrackCoachScreen() {
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <ScrollView
+      <RNScrollView
+        ref={scrollViewRef}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
@@ -561,7 +750,21 @@ export default function TrackCoachScreen() {
           {chatSendError && (
             <View style={styles.chatErrorBanner}>
               <Text style={styles.chatErrorText}>{chatSendError}</Text>
-              <TouchableOpacity onPress={() => setChatSendError(null)}>
+              {lastFailedPrompt ? (
+                <TouchableOpacity
+                  onPress={() => handleSendChat(lastFailedPrompt, true)}
+                  disabled={isSendingChat}
+                  style={styles.chatRetryPill}
+                >
+                  <Text style={styles.chatRetryText}>Retry</Text>
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity
+                onPress={() => {
+                  setChatSendError(null);
+                  setLastFailedPrompt(null);
+                }}
+              >
                 <Text style={styles.chatErrorDismiss}>✕</Text>
               </TouchableOpacity>
             </View>
@@ -587,7 +790,12 @@ export default function TrackCoachScreen() {
           </ScrollView>
 
           {/* Chat Composer */}
-          <View style={styles.composerRow}>
+          <RNView
+            style={styles.composerRow}
+            onLayout={(e: any) => {
+              composerBottomYRef.current = e.nativeEvent.layout.y + e.nativeEvent.layout.height;
+            }}
+          >
             <TextInput
               style={styles.composerInput}
               value={chatInput}
@@ -612,7 +820,7 @@ export default function TrackCoachScreen() {
                 <Send size={16} color="#FFFFFF" />
               )}
             </TouchableOpacity>
-          </View>
+          </RNView>
         </AppCard>
 
         {goalsLoadError && (
@@ -712,11 +920,19 @@ export default function TrackCoachScreen() {
           <View style={styles.readinessTop}>
             <View style={styles.readinessScoreGroup}>
               <View style={styles.scoreCircle}>
-                <Text style={styles.scoreNumber}>{readinessScore > 0 ? `${readinessScore}%` : '50%'}</Text>
+                <Text style={styles.scoreNumber}>
+                  {hasMacroTargets ? `${readinessScore}%` : '--'}
+                </Text>
               </View>
               <View>
                 <Text style={styles.readinessTitle}>
-                  {readinessScore >= 80 ? 'Prime Recovery State' : readinessScore >= 50 ? 'Steady Progress' : 'Fueling Needed'}
+                  {!hasMacroTargets
+                    ? 'Set Targets in Profile'
+                    : readinessScore >= 80
+                    ? 'Prime Recovery State'
+                    : readinessScore >= 50
+                    ? 'Steady Progress'
+                    : 'Fueling Needed'}
                 </Text>
                 <Text style={styles.readinessSub}>
                   {activeBurned > 0 ? `${activeBurned} active kcal burned today` : 'Awaiting workout session sync'}
@@ -725,7 +941,7 @@ export default function TrackCoachScreen() {
             </View>
             <View style={styles.primeBadge}>
               <Text style={styles.primeBadgeText}>
-                {readinessScore >= 80 ? 'OPTIMAL' : 'ACTIVE'}
+                {!hasMacroTargets ? 'SETUP' : readinessScore >= 80 ? 'OPTIMAL' : 'ACTIVE'}
               </Text>
             </View>
           </View>
@@ -734,7 +950,9 @@ export default function TrackCoachScreen() {
             <View style={styles.readinessStat}>
               <Text style={styles.readinessStatLabel}>Glycogen Fuel</Text>
               <Text style={styles.readinessStatValue}>
-                {Math.round(carbRatio * 100)}% ({todayCarbs}g / {targetCarbs}g)
+                {targetCarbs > 0
+                  ? `${Math.round(carbRatio * 100)}% (${effectiveCarbs}g / ${targetCarbs}g)`
+                  : `${effectiveCarbs}g (No target)`}
               </Text>
             </View>
             <View style={styles.readinessStat}>
@@ -762,43 +980,63 @@ export default function TrackCoachScreen() {
             <View style={styles.highPriorityPill}>
               <Zap size={11} color="#B45309" style={{ marginRight: 4 }} />
               <Text style={styles.highPriorityText}>
-                {remainingProtein > 0 ? 'HIGH PRIORITY • PROTEIN REPAIR' : 'GOAL ACHIEVED • MAINTENANCE'}
+                {targetProtein <= 0
+                  ? 'PROTEIN TARGET UNSET'
+                  : remainingProtein > 0
+                  ? 'HIGH PRIORITY • PROTEIN REPAIR'
+                  : 'GOAL ACHIEVED • MAINTENANCE'}
               </Text>
             </View>
             <Text style={styles.timestampText}>
-              {todayProtein}g / {targetProtein}g Target
+              {targetProtein > 0 ? `${effectiveProtein}g / ${targetProtein}g Target` : `${effectiveProtein}g logged`}
             </Text>
           </View>
 
           <Text style={styles.insightTitle}>
-            {remainingProtein > 0
+            {targetProtein <= 0
+              ? 'Set a daily protein target in Profile'
+              : remainingProtein > 0
               ? `Protein Gap: ${remainingProtein}g remaining today`
-              : `Protein Goal Met (${todayProtein}g logged)`}
+              : `Protein Goal Met (${effectiveProtein}g logged)`}
           </Text>
           <Text style={styles.insightDesc}>
-            {remainingProtein > 0
-              ? `Based on your ${activeBurned} active kcal burned and current intake of ${todayProtein}g protein, you require ${remainingProtein}g more to maximize muscle protein synthesis and prevent DOMS.`
+            {targetProtein <= 0
+              ? 'Configure your calorie & macro targets in Profile so NutriFlexs Coach can compute your live recovery gap.'
+              : remainingProtein > 0
+              ? `Based on your ${activeBurned} active kcal burned and current intake of ${effectiveProtein}g protein, you require ${remainingProtein}g more to maximize muscle protein synthesis and prevent DOMS.`
               : `You have successfully hit your daily ${targetProtein}g protein threshold. Maintain cellular hydration for optimal nutrient transport.`}
           </Text>
 
           {/* Recommended Real Kiosk Menu Item */}
-          <View style={styles.recommendedMealBox}>
-            <Dumbbell size={16} color="#2F7D16" style={{ marginRight: 8 }} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.mealBoxTitle}>{recommendedMeal.name}</Text>
-              <Text style={styles.mealBoxSub}>
-                {recommendedMeal.proteinGrams}g Protein • {recommendedMeal.calories} kcal • {recommendedMeal.prepTimeMinutes}m at Kiosk (₹{recommendedMeal.price})
-              </Text>
-            </View>
-          </View>
+          {recommendedMeal ? (
+            <>
+              <View style={styles.recommendedMealBox}>
+                <Dumbbell size={16} color="#2F7D16" style={{ marginRight: 8 }} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.mealBoxTitle}>{recommendedMeal.name}</Text>
+                  <Text style={styles.mealBoxSub}>
+                    {recommendedMeal.proteinGrams}g Protein • {recommendedMeal.calories} kcal • {recommendedMeal.prepTimeMinutes}m at Kiosk (₹{recommendedMeal.price})
+                  </Text>
+                </View>
+              </View>
 
-          <AppButton
-            label={`Order at Cult.fit Kiosk (${recommendedMeal.prepTimeMinutes}m Express Pickup) →`}
-            variant="primary"
-            size="sm"
-            fullWidth
-            onPress={handleOrderRecovery}
-          />
+              <AppButton
+                label={`Add to Kiosk Cart (₹${recommendedMeal.price}) →`}
+                variant="primary"
+                size="sm"
+                fullWidth
+                onPress={handleOrderRecovery}
+              />
+            </>
+          ) : (
+            <AppButton
+              label="Browse Kiosk Menu →"
+              variant="outline"
+              size="sm"
+              fullWidth
+              onPress={() => router.push('/(order)')}
+            />
+          )}
         </AppCard>
 
         {/* Actionable Directive 2: Dynamic Water & Hydration Gap */}
@@ -808,11 +1046,11 @@ export default function TrackCoachScreen() {
               <Droplets size={11} color="#2563EB" style={{ marginRight: 4 }} />
               <Text style={styles.hydrationPillText}>HYDRATION PACER</Text>
             </View>
-            <Text style={styles.timestampText}>Goal: {(waterGoalMl / 1000).toFixed(1)}L</Text>
+            <Text style={styles.timestampText}>Goal: {(effectiveWaterGoalMl / 1000).toFixed(1)}L</Text>
           </View>
 
           <Text style={styles.insightTitle}>
-            Water Intake: {(waterMl / 1000).toFixed(2)}L / {(waterGoalMl / 1000).toFixed(1)}L
+            Water Intake: {(waterMl / 1000).toFixed(2)}L / {(effectiveWaterGoalMl / 1000).toFixed(1)}L
           </Text>
           <Text style={styles.insightDesc}>
             {remainingWaterMl > 0
@@ -850,17 +1088,21 @@ export default function TrackCoachScreen() {
               <Text style={styles.carbPillText}>GLYCOGEN PACING</Text>
             </View>
             <Text style={styles.timestampText}>
-              {todayCarbs}g / {targetCarbs}g Target
+              {targetCarbs > 0 ? `${effectiveCarbs}g / ${targetCarbs}g Target` : `${effectiveCarbs}g logged`}
             </Text>
           </View>
 
           <Text style={styles.insightTitle}>
-            {remainingCarbs > 0
+            {targetCarbs <= 0
+              ? 'Carb target not configured'
+              : remainingCarbs > 0
               ? `Carb Reserve Gap: ${remainingCarbs}g remaining`
-              : `Carb Intake Satisfied (${todayCarbs}g)`}
+              : `Carb Intake Satisfied (${effectiveCarbs}g)`}
           </Text>
           <Text style={styles.insightDesc}>
-            {remainingCarbs > 0
+            {targetCarbs <= 0
+              ? 'Set your daily carbohydrate goal in Profile to track glycogen replenishment.'
+              : remainingCarbs > 0
               ? `Consuming slow-digesting complex carbohydrates (like quinoa, brown rice, or oats) will refill glycogen stores for sustained energy output.`
               : `Your glycogen saturation is complete. Extra energy will support prolonged metabolic recovery.`}
           </Text>
@@ -899,7 +1141,7 @@ export default function TrackCoachScreen() {
             );
           })}
         </View>
-      </ScrollView>
+      </RNScrollView>
     </KeyboardAvoidingView>
   );
 }
@@ -1428,6 +1670,20 @@ const styles = StyleSheet.create({
   chatErrorText: {
     flex: 1,
     fontSize: 11,
+    color: colors.status.error,
+  },
+  chatRetryPill: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    borderRadius: radii.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    marginLeft: 8,
+  },
+  chatRetryText: {
+    fontSize: 11,
+    fontWeight: '700',
     color: colors.status.error,
   },
   chatErrorDismiss: {

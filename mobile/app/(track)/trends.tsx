@@ -1,29 +1,34 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
+import { usePathname } from 'expo-router';
 import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 import { spacing } from '../../src/theme/spacing';
 import { radii } from '../../src/theme/radii';
 import { StackedBarChart, DailyMacroData } from '../../src/components/StackedBarChart';
 import { MealLoggerModal } from '../../src/components/MealLoggerModal';
+import { MealHistoryItem } from '../../src/components/MealDiarySection';
 import { AppButton, AppCard, CardSkeleton, ProgressBar, StateView } from '../../src/components/ui';
 import { Ionicons } from '@expo/vector-icons';
-import { useDiaryStore } from '../../src/store/diaryStore';
-import { useHealthSync } from '../../src/services/useHealthSync';
+import { useDiaryStore, diaryActions } from '../../src/store/diaryStore';
+import { useAuthStore } from '../../src/store/useAuthStore';
+import { useHealthSync } from '../../src/hooks/useHealthSync';
 import { getLocalDateString } from '../../src/utils/date';
 import { getAuthToken } from '../../src/services/apiClient';
 import { apiRequestWithFallback } from '../../src/services/trackApi';
 
-type TimeframeOption = '1d' | '1w' | '1m' | '1y' | 'All Time';
-const TIMEFRAME_OPTIONS: TimeframeOption[] = ['1d', '1w', '1m', '1y', 'All Time'];
-
 export default function TrackTrendsScreen() {
-  const [selectedTimeframe, setSelectedTimeframe] = useState<TimeframeOption>('1d');
+  const pathname = usePathname();
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [loggerModalVisible, setLoggerModalVisible] = useState(false);
 
+  const { user, nutritionGoal } = useAuthStore();
   const { targets } = useHealthSync();
-  const [remoteTargets, setRemoteTargets] = useState<{ calories: number; proteinGrams: number } | null>(null);
+  const [remoteTargets, setRemoteTargets] = useState<{
+    calories: number;
+    proteinGrams: number;
+    waterMl: number;
+  } | null>(null);
   const [remoteTrends, setRemoteTrends] = useState<DailyMacroData[] | null>(null);
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -41,6 +46,7 @@ export default function TrackTrendsScreen() {
     addMeal,
     setWaterMl,
     waterMl,
+    waterGoalMl,
   } = useDiaryStore();
 
   const todayDateStr = getLocalDateString();
@@ -72,9 +78,41 @@ export default function TrackTrendsScreen() {
 
       if (summary.targets) {
         setRemoteTargets({
-          calories: summary.targets.calories || summary.targets.dailyCalorieGoal || 0,
-          proteinGrams: summary.targets.proteinGrams || summary.targets.proteinGoal || 0,
+          calories: summary.targets.calories || summary.targets.dailyCalorieGoal || summary.targets.calorieTarget || 0,
+          proteinGrams: summary.targets.proteinGrams || summary.targets.proteinGoal || summary.targets.proteinTarget || 0,
+          waterMl: summary.targets.waterMl || summary.targets.waterGoalMl || 0,
         });
+      }
+
+      // Synchronize today's meals into diaryStore so Nutrition Score and 7-day chart stay consistent
+      const rawFoodLogs = summary.foodLogs || summary.meals;
+      if (Array.isArray(rawFoodLogs)) {
+        const mappedMeals: MealHistoryItem[] = rawFoodLogs.map((log: any) => {
+          const mealTypeStr = (log.mealType || log.category || 'Lunch').toString();
+          const category = mealTypeStr.charAt(0).toUpperCase() + mealTypeStr.slice(1).toLowerCase();
+          return {
+            id: String(log.id || `m_${Math.random()}`),
+            title: log.foodNameSnapshot || log.foodName || log.name || log.title || 'Logged Meal',
+            category: (['Breakfast', 'Lunch', 'Snacks', 'Dinner'].includes(category) ? category : 'Lunch') as any,
+            calories: Math.round(log.calories || 0),
+            macros: {
+              protein: Math.round(log.protein || 0),
+              carbs: Math.round(log.carbohydrates || log.carbs || 0),
+              fat: Math.round(log.fat || log.fats || 0),
+            },
+            autoLoggedFromOrder: Boolean(log.orderItemId || log.autoLoggedFromOrder || log.isAutoLogged),
+          };
+        });
+        diaryActions.syncDayMeals(todayDateStr, mappedMeals);
+      }
+
+      const waterVal =
+        summary.water?.amountMl ??
+        summary.water?.currentMl ??
+        summary.waterLog?.amountMl ??
+        summary.waterMl;
+      if (typeof waterVal === 'number' && waterVal >= 0) {
+        setWaterMl(waterVal);
       }
 
       const rawTrends = summary.trends || summary.history || summary.sevenDayTrends;
@@ -113,31 +151,85 @@ export default function TrackTrendsScreen() {
     fetchSummary(false);
   }, [fetchSummary]);
 
+  useEffect(() => {
+    if (hasLoadedRef.current && pathname?.includes('trends')) {
+      fetchSummary(true);
+    }
+  }, [pathname, fetchSummary]);
+
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
     fetchSummary(true);
   }, [fetchSummary]);
 
-  const targetCalories = remoteTargets?.calories || targets.calories || 0;
-  const targetProtein = remoteTargets?.proteinGrams || targets.proteinGrams || 0;
+  const authGoal = nutritionGoal || (user as any)?.nutritionGoal || (user as any)?.goals;
+  const targetCalories =
+    remoteTargets?.calories ||
+    authGoal?.calorieTarget ||
+    authGoal?.dailyCalorieGoal ||
+    targets.calories ||
+    0;
+  const targetProtein =
+    remoteTargets?.proteinGrams ||
+    authGoal?.proteinTarget ||
+    authGoal?.proteinGoal ||
+    targets.proteinGrams ||
+    0;
+  const effectiveWaterGoal =
+    remoteTargets?.waterMl ||
+    authGoal?.waterGoalMl ||
+    waterGoalMl ||
+    3000;
 
-  // Real 7-day bars fetched from backend summary, with fallback to real local history
-  const weekData = remoteTrends && remoteTrends.length > 0 ? remoteTrends : get7DayHistory();
+  // Reconcile today's meals/macros between remoteTrends and diaryStore so Today's bar & Nutrition Score always match
+  const weekData = useMemo(() => {
+    const base = remoteTrends && remoteTrends.length > 0 ? remoteTrends : get7DayHistory();
+    return base.map((d) => {
+      const isTodayBar = d.isToday || d.dateStr === todayDateStr;
+      if (!isTodayBar) return d;
+      const useDiary = todayMeals.length > 0 || todayCalories > 0;
+      return {
+        ...d,
+        isToday: true,
+        protein: Math.round(useDiary ? todayProtein : d.protein),
+        carbs: Math.round(useDiary ? todayCarbs : d.carbs),
+        fat: Math.round(useDiary ? todayFat : d.fat),
+        calories: Math.round(useDiary ? todayCalories : d.calories),
+      };
+    });
+  }, [remoteTrends, get7DayHistory, todayDateStr, todayMeals.length, todayProtein, todayCarbs, todayFat, todayCalories]);
+
+  const todayBar = weekData.find((d) => d.isToday || d.dateStr === todayDateStr);
+  const effectiveTodayCalories = todayMeals.length > 0 ? todayCalories : (todayBar?.calories || 0);
+  const effectiveTodayProtein = todayMeals.length > 0 ? todayProtein : (todayBar?.protein || 0);
+
   const hasLoggedData = todayMeals.length > 0 || weekData.some((d) => d.calories > 0);
   const nutritionScore = calculateNutritionScore(targetCalories, targetProtein);
 
-  // Dynamic macro adherence percentages
-  const proteinPct = Math.min(100, Math.round((todayProtein / Math.max(1, targetProtein)) * 100));
-  const caloriePct = Math.min(100, Math.round((todayCalories / Math.max(1, targetCalories)) * 100));
-  const balancePct = hasLoggedData
-    ? Math.min(100, Math.max(10, Math.round((proteinPct * 0.6) + (caloriePct * 0.4))))
-    : 0;
+  // Dynamic macro adherence percentages (zero-safe when targets aren't configured)
+  const proteinPct =
+    targetProtein > 0 ? Math.min(100, Math.round((effectiveTodayProtein / targetProtein) * 100)) : 0;
+  const caloriePct =
+    targetCalories > 0 ? Math.min(100, Math.round((effectiveTodayCalories / targetCalories) * 100)) : 0;
+  const balancePct =
+    hasLoggedData && (targetProtein > 0 || targetCalories > 0)
+      ? Math.min(100, Math.max(10, Math.round(proteinPct * 0.6 + caloriePct * 0.4)))
+      : 0;
 
-  // Real hit rate calculation across 7 days
-  const proteinHitDays = weekData.filter((d) => d.protein >= targetProtein * 0.75).length;
-  const calorieHitDays = weekData.filter(
-    (d) => d.calories >= targetCalories * 0.75 && d.calories <= targetCalories * 1.15
-  ).length;
+  // Real hit rate calculation across 7 days (requires positive logged intake & positive target)
+  const proteinHitDays =
+    targetProtein > 0
+      ? weekData.filter((d) => d.protein > 0 && d.protein >= targetProtein * 0.75).length
+      : 0;
+  const calorieHitDays =
+    targetCalories > 0
+      ? weekData.filter(
+          (d) =>
+            d.calories > 0 &&
+            d.calories >= targetCalories * 0.75 &&
+            d.calories <= targetCalories * 1.15
+        ).length
+      : 0;
 
   const handleLogMeal = () => {
     setLoggerModalVisible(true);
@@ -160,34 +252,7 @@ export default function TrackTrendsScreen() {
         {/* Header */}
         <View style={styles.header}>
           <Text style={styles.title}>Weekly Trends</Text>
-          <Text style={styles.subtitle}>Calorie balance & macro consistency</Text>
-        </View>
-
-        {/* Timeframe Filter Pills */}
-        <View style={styles.timeframeRow}>
-          {TIMEFRAME_OPTIONS.map((tf) => {
-            const isActive = selectedTimeframe === tf;
-            return (
-              <TouchableOpacity
-                key={tf}
-                activeOpacity={0.7}
-                onPress={() => setSelectedTimeframe(tf)}
-                style={[
-                  styles.timeframePill,
-                  isActive && styles.timeframePillActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.timeframeText,
-                    isActive && styles.timeframeTextActive,
-                  ]}
-                >
-                  {tf}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+          <Text style={styles.subtitle}>Calorie balance &amp; macro consistency</Text>
         </View>
 
         {/* Status Toast/Message */}
@@ -346,6 +411,7 @@ export default function TrackTrendsScreen() {
           onClose={() => setLoggerModalVisible(false)}
           onMealLogged={(meal) => {
             addMeal({
+              id: meal.id,
               title: meal.name,
               category: meal.slot,
               calories: meal.calories,
@@ -364,6 +430,7 @@ export default function TrackTrendsScreen() {
             fetchSummary(true);
           }}
           initialWaterMl={waterMl}
+          waterGoalMl={effectiveWaterGoal}
         />
       </ScrollView>
     </View>
@@ -394,36 +461,7 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontFamilies.regular,
     color: '#6B7280',
     marginTop: 2,
-  },
-  timeframeRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    marginVertical: spacing.md,
-    gap: 8,
-  },
-  timeframePill: {
-    flex: 1,
-    paddingVertical: 7,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: '#E5E7E2',
-  },
-  timeframePillActive: {
-    backgroundColor: '#2F7D16',
-    borderColor: '#2F7D16',
-  },
-  timeframeText: {
-    fontSize: 12,
-    fontFamily: typography.fontFamilies.medium,
-    color: '#4B5563',
-  },
-  timeframeTextActive: {
-    fontFamily: typography.fontFamilies.bold,
-    color: '#FFFFFF',
+    marginBottom: spacing.md,
   },
   toastBanner: {
     flexDirection: 'row',
