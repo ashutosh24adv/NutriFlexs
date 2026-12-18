@@ -1,11 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
   ScrollView,
   TouchableOpacity,
+  RefreshControl,
   StyleSheet,
-  Platform,
   Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -19,30 +19,19 @@ import { MealDiarySection, MealHistoryItem } from '../../src/components/MealDiar
 import { MealLoggerModal, MealSlot } from '../../src/components/MealLoggerModal';
 import { MealScannerModal } from '../../src/components/MealScannerModal';
 import { WaterTracker } from '../../src/components/WaterTracker';
+import { SugarTrackerCard, SugarData } from '../../src/components/health/SugarTrackerCard';
 import { FuelPointsBanner } from '../../src/components/rewards/FuelPointsBanner';
+import { AppButton, AppCard, CardSkeleton, StateView } from '../../src/components/ui';
 import { Ionicons } from '@expo/vector-icons';
 import { useHealthSync } from '../../src/services/useHealthSync';
 import { useDiaryStore, diaryActions } from '../../src/store/diaryStore';
 import { useAuthStore } from '../../src/store/authStore';
 import { getLocalDateString } from '../../src/utils/date';
-import { API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL } from '../../src/config/api';
+import { getAuthToken } from '../../src/services/apiClient';
+import { apiRequestWithFallback } from '../../src/services/trackApi';
 
 type TimeframeOption = '1d' | '1w' | '1m' | '1y' | 'All Time';
 const TIMEFRAME_OPTIONS: TimeframeOption[] = ['1d', '1w', '1m', '1y', 'All Time'];
-
-async function getAuthToken(): Promise<string | null> {
-  try {
-    const SecureStore = typeof require !== 'undefined' ? require('expo-secure-store') : null;
-    if (SecureStore && typeof SecureStore.getItemAsync === 'function') {
-      const keys = ['token', 'auth_token', 'jwt_token'];
-      for (const k of keys) {
-        const val = await SecureStore.getItemAsync(k);
-        if (val) return val;
-      }
-    }
-  } catch {}
-  return null;
-}
 
 export default function TrackTodayScreen() {
   const router = useRouter();
@@ -137,123 +126,179 @@ export default function TrackTodayScreen() {
     meals?: MealHistoryItem[];
     waterMl?: number;
     streakDays?: number;
+    sugar?: SugarData;
   } | null>(null);
+  const [isInitialLoading, setIsInitialLoading] = useState<boolean>(false);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
+  const hasLoadedRef = useRef<boolean>(false);
 
-  const fetchSummary = useCallback(async () => {
+  const fetchSummary = useCallback(async (isPullRefresh = false) => {
     try {
       const token = await getAuthToken();
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+      if (!token) {
+        setIsInitialLoading(false);
+        setRefreshing(false);
+        setSummaryError(null);
+        return;
+      }
 
-      const urls = [
-        `${API_BASE_URL}/api/mobile/nutrition/summary?date=${todayDateStr}`,
-        `${LOCAL_USB_URL}/api/mobile/nutrition/summary?date=${todayDateStr}`,
-        `${LOCAL_LAN_URL}/api/mobile/nutrition/summary?date=${todayDateStr}`,
-        `http://localhost:3000/api/mobile/nutrition/summary?date=${todayDateStr}`,
-      ];
+      if (!isPullRefresh && !hasLoadedRef.current) {
+        setIsInitialLoading(true);
+      }
+      setSummaryError(null);
 
-      for (const url of urls) {
-        try {
-          const res = await fetch(url, { method: 'GET', headers });
-          if (res.ok) {
-            const data = await res.json();
-            const summary = data.summary || data;
+      const res = await apiRequestWithFallback(
+        `/api/mobile/nutrition/summary?date=${todayDateStr}`,
+        { method: 'GET', requireToken: true }
+      );
+      if (!res) {
+        return;
+      }
 
-            // Normalize targets
-            const rawTargets = summary.targets || {};
-            const fetchedTargets = {
-              calories: rawTargets.calories || rawTargets.calorieTarget || rawTargets.dailyCalorieGoal || authCalorieTarget || 0,
-              proteinGrams: rawTargets.proteinGrams || rawTargets.proteinTarget || rawTargets.proteinGoal || authProteinTarget || 0,
-              carbsGrams: rawTargets.carbsGrams || rawTargets.carbsTarget || rawTargets.carbohydrateGoal || authCarbsTarget || 0,
-              fatGrams: rawTargets.fatGrams || rawTargets.fatsTarget || rawTargets.fatGoal || authFatTarget || 0,
-              waterMl: rawTargets.waterMl || rawTargets.waterGoalMl || rawTargets.waterGoal || authWaterGoal || 0,
-            };
+      const data = res.data && typeof res.data === 'object' ? res.data : res;
+      const summary = data.summary || data;
 
-            // Normalize meals/foodLogs
-            const rawFoodLogs = summary.foodLogs || summary.meals || [];
-            const mappedMeals: MealHistoryItem[] = rawFoodLogs.map((log: any) => {
-              const mealTypeStr = (log.mealType || log.category || 'Lunch').toString();
-              const category = mealTypeStr.charAt(0).toUpperCase() + mealTypeStr.slice(1).toLowerCase();
-              return {
-                id: log.id || `m_${Math.random()}`,
-                title: log.foodNameSnapshot || log.name || log.title || 'Logged Meal',
-                category: (['Breakfast', 'Lunch', 'Snacks', 'Dinner'].includes(category) ? category : 'Lunch') as any,
-                calories: Math.round(log.calories || 0),
-                macros: {
-                  protein: Math.round(log.protein || 0),
-                  carbs: Math.round(log.carbohydrates || log.carbs || 0),
-                  fat: Math.round(log.fat || log.fats || 0),
-                },
-                autoLoggedFromOrder: Boolean(log.orderItemId || log.autoLoggedFromOrder),
-              };
-            });
+      // Normalize targets
+      const rawTargets = summary.targets || {};
+      const fetchedTargets = {
+        calories: rawTargets.calories || rawTargets.calorieTarget || rawTargets.dailyCalorieGoal || authCalorieTarget || 0,
+        proteinGrams: rawTargets.proteinGrams || rawTargets.proteinTarget || rawTargets.proteinGoal || authProteinTarget || 0,
+        carbsGrams: rawTargets.carbsGrams || rawTargets.carbsTarget || rawTargets.carbohydrateGoal || authCarbsTarget || 0,
+        fatGrams: rawTargets.fatGrams || rawTargets.fatsTarget || rawTargets.fatGoal || authFatTarget || 0,
+        waterMl: rawTargets.waterMl || rawTargets.waterGoalMl || rawTargets.waterGoal || authWaterGoal || 0,
+      };
 
-            // Normalize water
-            const waterVal =
-              summary.water?.amountMl ??
-              summary.water?.currentMl ??
-              summary.waterLog?.amountMl ??
-              summary.waterLog?.currentMl ??
-              summary.waterMl;
-            if (typeof waterVal === 'number' && waterVal >= 0) {
-              setWaterMl(waterVal);
-            }
+      // Normalize meals/foodLogs
+      const rawFoodLogs = summary.foodLogs || summary.meals || [];
+      const mappedMeals: MealHistoryItem[] = rawFoodLogs.map((log: any) => {
+        const mealTypeStr = (log.mealType || log.category || 'Lunch').toString();
+        const category = mealTypeStr.charAt(0).toUpperCase() + mealTypeStr.slice(1).toLowerCase();
+        return {
+          id: log.id || `m_${Math.random()}`,
+          title: log.foodNameSnapshot || log.foodName || log.name || log.title || 'Logged Meal',
+          category: (['Breakfast', 'Lunch', 'Snacks', 'Dinner'].includes(category) ? category : 'Lunch') as any,
+          calories: Math.round(log.calories || 0),
+          macros: {
+            protein: Math.round(log.protein || 0),
+            carbs: Math.round(log.carbohydrates || log.carbs || 0),
+            fat: Math.round(log.fat || log.fats || 0),
+          },
+          autoLoggedFromOrder: Boolean(log.orderItemId || log.autoLoggedFromOrder || log.isAutoLogged),
+        };
+      });
 
-            // Consumed macros
-            const consumed = summary.consumed || {
-              calories: mappedMeals.reduce((acc, m) => acc + m.calories, 0),
-              protein: mappedMeals.reduce((acc, m) => acc + m.macros.protein, 0),
-              carbs: mappedMeals.reduce((acc, m) => acc + m.macros.carbs, 0),
-              fat: mappedMeals.reduce((acc, m) => acc + m.macros.fat, 0),
-            };
+      // Normalize sugar summary & targets if present
+      const goalSource = summary.goals || summary.nutritionGoal || authGoal || {};
+      const sugarBlock = summary.sugar || {};
+      const logsWithSugar = Array.isArray(rawFoodLogs)
+        ? rawFoodLogs.filter((l: any) => l.totalSugar !== null && l.totalSugar !== undefined)
+        : [];
+      const summedTotalSugar = logsWithSugar.reduce(
+        (acc: number, l: any) => acc + (Number(l.totalSugar) || 0),
+        0
+      );
+      const summedAddedSugar = logsWithSugar.reduce(
+        (acc: number, l: any) => acc + (Number(l.addedSugar) || 0),
+        0
+      );
+      const sugarSummary: SugarData = {
+        totalSugar:
+          typeof sugarBlock.totalSugar === 'number'
+            ? sugarBlock.totalSugar
+            : logsWithSugar.length > 0
+            ? Math.round(summedTotalSugar * 10) / 10
+            : null,
+        addedSugar:
+          typeof sugarBlock.addedSugar === 'number'
+            ? sugarBlock.addedSugar
+            : logsWithSugar.length > 0
+            ? Math.round(summedAddedSugar * 10) / 10
+            : null,
+        naturalSugar:
+          typeof sugarBlock.naturalSugar === 'number' ? sugarBlock.naturalSugar : null,
+        sugarTarget:
+          sugarBlock.sugarTarget ??
+          rawTargets.sugarTarget ??
+          goalSource.sugarTarget ??
+          null,
+        addedSugarTarget:
+          sugarBlock.addedSugarTarget ??
+          rawTargets.addedSugarTarget ??
+          goalSource.addedSugarTarget ??
+          null,
+        hasAnySugarData:
+          typeof sugarBlock.hasAnySugarData === 'boolean'
+            ? sugarBlock.hasAnySugarData
+            : logsWithSugar.length > 0,
+      };
 
-            // Calculate consecutive logged days from backend summary/trends (0 for new users)
-            let calculatedStreak = 0;
-            if (Array.isArray(summary.trends) && summary.trends.length > 0) {
-              const rev = [...summary.trends].reverse();
-              for (let i = 0; i < rev.length; i++) {
-                const day = rev[i];
-                const dayHasLogs = (day.calories && day.calories > 0) || (i === 0 && mappedMeals.length > 0);
-                if (dayHasLogs) {
-                  calculatedStreak++;
-                } else if (i === 0) {
-                  // If today has no meal logged yet, allow streak to continue from yesterday
-                  continue;
-                } else {
-                  break;
-                }
-              }
-            } else if (mappedMeals.length > 0) {
-              calculatedStreak = 1;
-            }
+      // Normalize water
+      const waterVal =
+        summary.water?.amountMl ??
+        summary.water?.currentMl ??
+        summary.waterLog?.amountMl ??
+        summary.waterLog?.currentMl ??
+        summary.waterMl;
+      if (typeof waterVal === 'number' && waterVal >= 0) {
+        setWaterMl(waterVal);
+      }
 
-            // Strictly computed consecutive logged days (0 Day Streak for new accounts, never hardcoded 5)
-            const apiStreakDays = calculatedStreak;
+      // Consumed macros
+      const consumed = summary.consumed || {
+        calories: mappedMeals.reduce((acc, m) => acc + m.calories, 0),
+        protein: mappedMeals.reduce((acc, m) => acc + m.macros.protein, 0),
+        carbs: mappedMeals.reduce((acc, m) => acc + m.macros.carbs, 0),
+        fat: mappedMeals.reduce((acc, m) => acc + m.macros.fat, 0),
+      };
 
-            if (!nutritionGoal && (summary.nutritionGoal || summary.goals)) {
-              authStore.updateGoals(summary.nutritionGoal || summary.goals).catch(() => {});
-            }
-
-            setRemoteSummary({
-              targets: fetchedTargets,
-              consumed,
-              meals: mappedMeals,
-              waterMl: typeof waterVal === 'number' ? waterVal : undefined,
-              streakDays: apiStreakDays,
-            });
+      // Calculate consecutive logged days from backend summary/trends (0 for new users)
+      let calculatedStreak = 0;
+      if (Array.isArray(summary.trends) && summary.trends.length > 0) {
+        const rev = [...summary.trends].reverse();
+        for (let i = 0; i < rev.length; i++) {
+          const day = rev[i];
+          const dayHasLogs = (day.calories && day.calories > 0) || (i === 0 && mappedMeals.length > 0);
+          if (dayHasLogs) {
+            calculatedStreak++;
+          } else if (i === 0) {
+            continue;
+          } else {
             break;
           }
-        } catch {
-          // try next url
         }
+      } else if (mappedMeals.length > 0) {
+        calculatedStreak = 1;
       }
-    } catch (e) {
-      // offline fallback
+
+      if (!nutritionGoal && (summary.nutritionGoal || summary.goals)) {
+        authStore.updateGoals(summary.nutritionGoal || summary.goals).catch(() => {});
+      }
+
+      hasLoadedRef.current = true;
+      setRemoteSummary({
+        targets: fetchedTargets,
+        consumed,
+        meals: mappedMeals,
+        waterMl: typeof waterVal === 'number' ? waterVal : undefined,
+        streakDays: calculatedStreak,
+        sugar: sugarSummary,
+      });
+    } catch (err: any) {
+      setSummaryError(err?.message || 'Unable to sync nutrition summary. Pull to retry.');
+    } finally {
+      setIsInitialLoading(false);
+      setRefreshing(false);
     }
-  }, [todayDateStr, setWaterMl, authCalorieTarget, authProteinTarget, authCarbsTarget, authFatTarget, authWaterGoal]);
+  }, [todayDateStr, setWaterMl, authCalorieTarget, authProteinTarget, authCarbsTarget, authFatTarget, authWaterGoal, authGoal, nutritionGoal]);
 
   useEffect(() => {
-    fetchSummary();
+    fetchSummary(false);
+  }, [fetchSummary]);
+
+  const handleRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchSummary(true);
   }, [fetchSummary]);
 
   const calorieGoal =
@@ -341,38 +386,20 @@ export default function TrackTodayScreen() {
     setActiveNotice(`Hydration logged: +${amount}ml (Total: ${(newTotal / 1000).toFixed(2)}L)`);
 
     try {
-      const token = await getAuthToken();
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      const urls = [
-        `${API_BASE_URL}/api/mobile/nutrition/water`,
-        `${LOCAL_USB_URL}/api/mobile/nutrition/water`,
-        `${LOCAL_LAN_URL}/api/mobile/nutrition/water`,
-        'http://localhost:3000/api/mobile/nutrition/water',
-      ];
-
-      for (const url of urls) {
-        try {
-          const res = await fetch(url, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({
-              date: todayDateStr,
-              amountMl: amount,
-              waterMl: newTotal,
-            }),
-          });
-          if (res.ok) {
-            break;
-          }
-        } catch {}
-      }
+      await apiRequestWithFallback('/api/mobile/nutrition/water', {
+        method: 'POST',
+        body: {
+          date: todayDateStr,
+          amountMl: amount,
+          waterMl: newTotal,
+        },
+        requireToken: true,
+      });
     } catch (e) {
       console.warn('[WaterLog] Error syncing water:', e);
     } finally {
       // Immediately invalidate/refresh summary state
-      fetchSummary();
+      fetchSummary(true);
     }
   };
 
@@ -461,28 +488,15 @@ export default function TrackTodayScreen() {
             setActiveNotice(`Deleted: ${meal.title}`);
 
             try {
-              const token = await getAuthToken();
-              const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-              if (token) headers['Authorization'] = `Bearer ${token}`;
-
-              const urls = [
-                `${API_BASE_URL}/api/mobile/nutrition/food-log/${meal.id}`,
-                `${LOCAL_USB_URL}/api/mobile/nutrition/food-log/${meal.id}`,
-                `${LOCAL_LAN_URL}/api/mobile/nutrition/food-log/${meal.id}`,
-                `http://localhost:3000/api/mobile/nutrition/food-log/${meal.id}`,
-              ];
-
-              for (const url of urls) {
-                try {
-                  const res = await fetch(url, { method: 'DELETE', headers });
-                  if (res.ok) break;
-                } catch {}
-              }
+              await apiRequestWithFallback(`/api/mobile/nutrition/food-log/${meal.id}`, {
+                method: 'DELETE',
+                requireToken: true,
+              });
             } catch (err) {
               console.warn('[DeleteMeal] Error syncing delete:', err);
             } finally {
               // Immediately invalidate/refresh summary state
-              fetchSummary();
+              fetchSummary(true);
             }
           },
         },
@@ -495,6 +509,14 @@ export default function TrackTodayScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
       >
         {/* Top Streak & Nutrition Score Bar */}
         <View style={styles.topStatusRow}>
@@ -555,34 +577,55 @@ export default function TrackTodayScreen() {
           </View>
         )}
 
-        {/* Hero Calorie Budget Circular Progress Ring */}
-        {/* Remaining = Goal - Food Logged + Active Calories Burned */}
-        <CalorieBudgetCard
-          consumedCalories={foodCalories}
-          targetCalories={calorieGoal}
-          remaining={caloriesRemaining}
-          activeBurned={burnCalories}
-          streakDays={dynamicStreakDays}
-          onPress={() => router.push('/health-connections')}
-        />
+        {/* Sync Error Banner */}
+        {summaryError && !remoteSummary ? (
+          <View style={styles.sectionPad}>
+            <StateView
+              variant="error"
+              title="Couldn't sync today's diary"
+              description={summaryError}
+              actionLabel="Retry Sync"
+              onAction={() => fetchSummary(false)}
+            />
+          </View>
+        ) : null}
 
-        {/* 3-Column Macro Progress Strips */}
-        <MacroRings
-          carbs={carbs}
-          protein={protein}
-          fat={fat}
-        />
+        {/* Hero Calorie Budget Circular Progress Ring & Macro Strips */}
+        {isInitialLoading && !remoteSummary ? (
+          <View style={styles.sectionPad}>
+            <CardSkeleton height={160} style={{ marginBottom: 12 }} />
+            <CardSkeleton height={95} />
+          </View>
+        ) : (
+          <>
+            {/* Remaining = Goal - Food Logged + Active Calories Burned */}
+            <CalorieBudgetCard
+              consumedCalories={foodCalories}
+              targetCalories={calorieGoal}
+              remaining={caloriesRemaining}
+              activeBurned={burnCalories}
+              streakDays={dynamicStreakDays}
+              onPress={() => router.push('/health-connections')}
+            />
+
+            {/* 3-Column Macro Progress Strips */}
+            <MacroRings
+              carbs={carbs}
+              protein={protein}
+              fat={fat}
+            />
+          </>
+        )}
 
         {/* Full-width Solid Forest Green Pill CTA Button: + Log New Meal */}
         <View style={styles.ctaContainer}>
-          <TouchableOpacity
-            activeOpacity={0.85}
+          <AppButton
+            label="Log New Meal"
+            size="lg"
+            fullWidth
+            leftIcon={<Ionicons name="add" size={20} color="#FFFFFF" />}
             onPress={() => handleLogNewMeal()}
-            style={styles.logMealCtaButton}
-          >
-            <Ionicons name="add" size={20} color="#FFFFFF" style={{ marginRight: 6 }} />
-            <Text style={styles.logMealCtaText}>Log New Meal</Text>
-          </TouchableOpacity>
+          />
         </View>
 
         {/* 4 Crisp Quick Action Buttons: Search, Snap (AI), Quick Add, Water */}
@@ -612,6 +655,34 @@ export default function TrackTodayScreen() {
           <FuelPointsBanner />
         </View>
 
+        {/* Live AI Health Coach Entry Card */}
+        <View style={styles.sectionPad}>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => router.push('/(track)/coach')}
+          >
+            <AppCard variant="sage" padding="sm" style={styles.coachEntryCard}>
+              <View style={styles.coachEntryLeft}>
+                <View style={styles.coachEntryIcon}>
+                  <Ionicons name="sparkles" size={18} color="#FFFFFF" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.coachEntryTitle}>NutriFlexs AI Health Coach</Text>
+                  <Text style={styles.coachEntrySub} numberOfLines={1}>
+                    {protein.target > 0 && protein.current < protein.target
+                      ? `${Math.max(0, protein.target - protein.current)}g protein left • Ask Coach for meal ideas`
+                      : 'Ask for personalized meal, macro & recovery advice'}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.coachEntryCta}>
+                <Text style={styles.coachEntryCtaText}>Chat</Text>
+                <Ionicons name="chevron-forward" size={14} color={colors.primaryDeep} />
+              </View>
+            </AppCard>
+          </TouchableOpacity>
+        </View>
+
         {/* Daily Hydration Water Tracker */}
         <View style={styles.waterSection}>
           <WaterTracker
@@ -620,6 +691,15 @@ export default function TrackTodayScreen() {
             onAddWater={(ml) => {
               handleLogWater(ml);
             }}
+          />
+        </View>
+
+        {/* Daily Sugar & Added Sugar Tracker */}
+        <View style={styles.waterSection}>
+          <SugarTrackerCard
+            sugar={remoteSummary?.sugar}
+            loading={isInitialLoading && !remoteSummary}
+            onTargetsUpdated={() => fetchSummary(true)}
           />
         </View>
 
@@ -652,37 +732,23 @@ export default function TrackTodayScreen() {
             },
           });
           setActiveNotice(`Logged: ${meal.name} (${meal.calories} kcal)`);
-          fetchSummary();
+          fetchSummary(true);
         }}
         onWaterLogged={async (newTotalMl) => {
           setWaterMl(newTotalMl);
           setActiveNotice(`Water updated: ${(newTotalMl / 1000).toFixed(2)}L`);
           try {
-            const token = await getAuthToken();
-            const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-            if (token) headers['Authorization'] = `Bearer ${token}`;
-            const urls = [
-              `${API_BASE_URL}/api/mobile/nutrition/water`,
-              `${LOCAL_USB_URL}/api/mobile/nutrition/water`,
-              `${LOCAL_LAN_URL}/api/mobile/nutrition/water`,
-              'http://localhost:3000/api/mobile/nutrition/water',
-            ];
-            for (const u of urls) {
-              try {
-                const res = await fetch(u, {
-                  method: 'POST',
-                  headers,
-                  body: JSON.stringify({
-                    date: todayDateStr,
-                    totalMl: newTotalMl,
-                    mode: 'set',
-                  }),
-                });
-                if (res.ok) break;
-              } catch {}
-            }
+            await apiRequestWithFallback('/api/mobile/nutrition/water', {
+              method: 'POST',
+              body: {
+                date: todayDateStr,
+                totalMl: newTotalMl,
+                mode: 'set',
+              },
+              requireToken: true,
+            });
           } catch {}
-          fetchSummary();
+          fetchSummary(true);
         }}
         initialWaterMl={waterMl}
       />
@@ -693,7 +759,7 @@ export default function TrackTodayScreen() {
         onClose={() => setScannerModalVisible(false)}
         onMealLogged={(meal) => {
           setActiveNotice(`AI Logged: ${meal.title} (${meal.calories} kcal)`);
-          fetchSummary();
+          fetchSummary(true);
         }}
       />
     </View>
@@ -873,5 +939,55 @@ const styles = StyleSheet.create({
   waterSection: {
     paddingHorizontal: spacing.lg,
     marginBottom: spacing.lg,
+  },
+  sectionPad: {
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.md,
+  },
+  coachEntryCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  coachEntryLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: 10,
+  },
+  coachEntryIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coachEntryTitle: {
+    fontSize: 13.5,
+    fontWeight: typography.weights.bold,
+    color: colors.text.primary,
+  },
+  coachEntrySub: {
+    fontSize: 11.5,
+    color: colors.text.secondary,
+    marginTop: 2,
+  },
+  coachEntryCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    backgroundColor: colors.surface,
+    borderRadius: radii.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  coachEntryCtaText: {
+    fontSize: 12,
+    fontWeight: typography.weights.bold,
+    color: colors.primaryDeep,
   },
 });

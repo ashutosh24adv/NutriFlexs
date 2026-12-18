@@ -1,13 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
+  TextInput,
   StyleSheet,
   ScrollView,
+  KeyboardAvoidingView,
+  Platform,
   ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 import { spacing } from '../../src/theme/spacing';
 import { radii } from '../../src/theme/radii';
@@ -20,12 +24,15 @@ import {
   ChevronRight,
   HelpCircle,
   Plus,
-  Flame,
+  Send,
   SlidersHorizontal,
+  MessageSquare,
 } from 'lucide-react-native';
+import { AppButton, AppCard, CardSkeleton, StateView } from '../../src/components/ui';
 import { useHealthSync } from '../../src/services/useHealthSync';
 import { useDiaryStore } from '../../src/store/diaryStore';
-import { API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL } from '../../src/config/api';
+import { getAuthToken } from '../../src/services/apiClient';
+import { apiRequestWithFallback } from '../../src/services/trackApi';
 
 const HURDLES = [
   'Lack of consistency',
@@ -45,20 +52,6 @@ const FOCUS_AREAS = [
   'Better sleep & recovery',
   'Quick kiosk meal planning',
 ];
-
-async function getAuthToken(): Promise<string | null> {
-  try {
-    const SecureStore = typeof require !== 'undefined' ? require('expo-secure-store') : null;
-    if (SecureStore && typeof SecureStore.getItemAsync === 'function') {
-      const keys = ['token', 'auth_token', 'jwt_token'];
-      for (const k of keys) {
-        const val = await SecureStore.getItemAsync(k);
-        if (val) return val;
-      }
-    }
-  } catch {}
-  return null;
-}
 
 interface PromptQA {
   question: string;
@@ -132,10 +125,64 @@ const KIOSK_RECOVERY_ITEMS: KioskRecommendation[] = [
   },
 ];
 
+interface ChatProductSuggestion {
+  id: string;
+  name: string;
+  protein?: number;
+  calories?: number;
+  price?: number;
+}
+
+interface CoachChatMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  createdAt?: string;
+  metadata?: {
+    suggestedActions?: string[];
+    recommendedProducts?: ChatProductSuggestion[];
+  };
+}
+
+const STARTER_PROMPTS = [
+  'How can I hit my protein target today?',
+  'Best post-workout meal at the kiosk?',
+  'Review my calories & macro balance',
+  'Healthy late-night snack ideas',
+];
+
+function renderFormattedCoachText(text: string, isUser: boolean) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return (
+    <Text style={isUser ? styles.userBubbleText : styles.assistantBubbleText}>
+      {parts.map((part, idx) => {
+        if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+          return (
+            <Text key={idx} style={{ fontWeight: '700' }}>
+              {part.slice(2, -2)}
+            </Text>
+          );
+        }
+        return <Text key={idx}>{part}</Text>;
+      })}
+    </Text>
+  );
+}
+
 export default function TrackCoachScreen() {
   const router = useRouter();
   const [activeFaq, setActiveFaq] = useState<number | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Live AI Coach Chat State
+  const [chatMessages, setChatMessages] = useState<CoachChatMessage[]>([]);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [chatInput, setChatInput] = useState('');
+  const [isLoadingChat, setIsLoadingChat] = useState(false);
+  const [chatLoadError, setChatLoadError] = useState<string | null>(null);
+  const [isSendingChat, setIsSendingChat] = useState(false);
+  const [chatSendError, setChatSendError] = useState<string | null>(null);
+  const [isAuthedChat, setIsAuthedChat] = useState<boolean>(false);
 
   // Progressive Contextual Coaching Check-in State
   const [selectedHurdles, setSelectedHurdles] = useState<string[]>([
@@ -147,43 +194,135 @@ export default function TrackCoachScreen() {
   ]);
   const [isSavingGoals, setIsSavingGoals] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [goalsLoadError, setGoalsLoadError] = useState<string | null>(null);
+
+  const loadCoachPersonalization = useCallback(async () => {
+    try {
+      setGoalsLoadError(null);
+      const res = await apiRequestWithFallback('/api/mobile/auth/me', {
+        method: 'GET',
+        requireToken: true,
+      });
+      if (!res) return;
+
+      const data = res.data && typeof res.data === 'object' ? res.data : res;
+      const goals = data.user?.nutritionGoal || data.goals || data.user?.goals;
+      if (goals) {
+        if (Array.isArray(goals.barriers) && goals.barriers.length > 0) {
+          setSelectedHurdles(goals.barriers);
+        }
+        const focus = goals.accomplishments || goals.focusAreas;
+        if (Array.isArray(focus) && focus.length > 0) {
+          setSelectedFocus(focus);
+        }
+      }
+    } catch (err: any) {
+      setGoalsLoadError(err?.message || 'Could not load saved coaching preferences.');
+    }
+  }, []);
+
+  const loadCoachChat = useCallback(async () => {
+    setIsLoadingChat(true);
+    setChatLoadError(null);
+    try {
+      const token = await getAuthToken();
+      setIsAuthedChat(Boolean(token));
+      if (!token) {
+        setIsLoadingChat(false);
+        return;
+      }
+
+      const res = await apiRequestWithFallback('/api/ai-coach/chat', {
+        method: 'GET',
+      });
+      if (!res) return;
+
+      const payload = res.data && typeof res.data === 'object' ? res.data : res;
+      if (payload.conversationId) {
+        setConversationId(String(payload.conversationId));
+      }
+      if (Array.isArray(payload.messages)) {
+        const normalized: CoachChatMessage[] = payload.messages
+          .filter((m: any) => m && m.content && (m.role === 'user' || m.role === 'assistant'))
+          .map((m: any, idx: number) => ({
+            id: String(m.id || `msg_${idx}`),
+            role: m.role,
+            content: String(m.content),
+            createdAt: m.createdAt,
+            metadata: m.metadata,
+          }));
+        setChatMessages(normalized);
+      }
+      if (typeof payload.isAuthenticated === 'boolean') {
+        setIsAuthedChat(payload.isAuthenticated);
+      }
+    } catch (err: any) {
+      setChatLoadError(err?.message || 'Unable to load AI Coach chat history.');
+    } finally {
+      setIsLoadingChat(false);
+    }
+  }, []);
 
   useEffect(() => {
-    (async () => {
-      try {
-        const token = await getAuthToken();
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (token) headers['Authorization'] = `Bearer ${token}`;
+    loadCoachPersonalization();
+    loadCoachChat();
+  }, [loadCoachPersonalization, loadCoachChat]);
 
-        const urls = [
-          `${API_BASE_URL}/api/mobile/auth/me`,
-          `${LOCAL_USB_URL}/api/mobile/auth/me`,
-          `${LOCAL_LAN_URL}/api/mobile/auth/me`,
-          'http://localhost:3000/api/mobile/auth/me',
-        ];
+  const handleSendChat = async (overrideMessage?: string) => {
+    const trimmed = (overrideMessage ?? chatInput).trim();
+    if (!trimmed || isSendingChat) return;
 
-        for (const url of urls) {
-          try {
-            const res = await fetch(url, { method: 'GET', headers });
-            if (res.ok) {
-              const data = await res.json();
-              const goals = data.user?.nutritionGoal || data.goals || data.user?.goals;
-              if (goals) {
-                if (Array.isArray(goals.barriers) && goals.barriers.length > 0) {
-                  setSelectedHurdles(goals.barriers);
-                }
-                const focus = goals.accomplishments || goals.focusAreas;
-                if (Array.isArray(focus) && focus.length > 0) {
-                  setSelectedFocus(focus);
-                }
-              }
-              break;
-            }
-          } catch {}
-        }
-      } catch {}
-    })();
-  }, []);
+    const optimisticUserMsg: CoachChatMessage = {
+      id: `user_${Date.now()}`,
+      role: 'user',
+      content: trimmed,
+      createdAt: new Date().toISOString(),
+    };
+
+    if (!overrideMessage) {
+      setChatInput('');
+    }
+    setChatSendError(null);
+    setChatMessages((prev) => [...prev, optimisticUserMsg]);
+    setIsSendingChat(true);
+
+    try {
+      const bodyPayload: Record<string, any> = {
+        message: trimmed.slice(0, 2000),
+      };
+      if (conversationId && conversationId !== 'guest') {
+        bodyPayload.conversationId = conversationId;
+      }
+
+      const res = await apiRequestWithFallback('/api/ai-coach/chat', {
+        method: 'POST',
+        body: bodyPayload,
+      });
+
+      const payload = res?.data && typeof res.data === 'object' ? res.data : res;
+      if (payload?.conversationId) {
+        setConversationId(String(payload.conversationId));
+      }
+
+      const reply = payload?.message;
+      if (reply && reply.content) {
+        const assistantMsg: CoachChatMessage = {
+          id: String(reply.id || `assistant_${Date.now()}`),
+          role: 'assistant',
+          content: String(reply.content),
+          createdAt: reply.createdAt,
+          metadata: reply.metadata,
+        };
+        setChatMessages((prev) => [...prev, assistantMsg]);
+      } else {
+        throw new Error(payload?.error || 'AI Coach did not return a reply.');
+      }
+    } catch (err: any) {
+      setChatSendError(err?.message || 'AI Coach is momentarily unavailable. Please try again.');
+    } finally {
+      setIsSendingChat(false);
+    }
+  };
 
   const handleToggleHurdle = (hurdle: string) => {
     setSelectedHurdles((prev) =>
@@ -202,38 +341,27 @@ export default function TrackCoachScreen() {
   const handleSaveCoachingFocus = async () => {
     setIsSavingGoals(true);
     try {
-      const token = await getAuthToken();
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
       const payload = {
         barriers: selectedHurdles,
         accomplishments: selectedFocus,
         focusAreas: selectedFocus,
       };
 
-      const urls = [
-        `${API_BASE_URL}/api/mobile/nutrition/goals`,
-        `${LOCAL_USB_URL}/api/mobile/nutrition/goals`,
-        `${LOCAL_LAN_URL}/api/mobile/nutrition/goals`,
-        'http://localhost:3000/api/mobile/nutrition/goals',
-      ];
-
-      for (const url of urls) {
-        try {
-          const res = await fetch(url, {
-            method: 'PUT',
-            headers,
-            body: JSON.stringify(payload),
-          });
-          if (res.ok) break;
-        } catch {}
+      const token = await getAuthToken();
+      if (token) {
+        await apiRequestWithFallback('/api/mobile/nutrition/goals', {
+          method: 'PUT',
+          body: payload,
+          requireToken: true,
+        });
+        setToastMessage('Coaching hurdles & focus areas personalized successfully!');
+      } else {
+        setToastMessage('Preferences updated locally (sign in to sync across devices).');
       }
-
       setSavedSuccess(true);
-      setToastMessage('Coaching hurdles & focus areas personalized successfully!');
-    } catch (e) {
+    } catch (e: any) {
       console.warn('[Coach] Error saving goals:', e);
+      setToastMessage(e?.message || 'Failed to save coaching preferences. Please retry.');
     } finally {
       setIsSavingGoals(false);
     }
@@ -291,11 +419,25 @@ export default function TrackCoachScreen() {
   const carbRatio = Math.min(1, todayCarbs / Math.max(1, targetCarbs));
   const readinessScore = Math.round((hydrationRatio * 35) + (proteinRatio * 35) + (carbRatio * 30));
 
+  const latestAssistantActions = (() => {
+    for (let i = chatMessages.length - 1; i >= 0; i--) {
+      const msg = chatMessages[i];
+      if (msg.role === 'assistant' && Array.isArray(msg.metadata?.suggestedActions) && msg.metadata!.suggestedActions!.length > 0) {
+        return msg.metadata!.suggestedActions!;
+      }
+    }
+    return STARTER_PROMPTS;
+  })();
+
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
       >
         {/* Header */}
         <View style={styles.header}>
@@ -303,10 +445,10 @@ export default function TrackCoachScreen() {
             <View style={styles.coachAvatar}>
               <Sparkles size={20} color="#FFFFFF" />
             </View>
-            <View>
+            <View style={{ flex: 1 }}>
               <Text style={styles.title}>NutriFlexs AI Coach</Text>
               <Text style={styles.subtitle}>
-                Real-time biometric & workout recovery intelligence
+                Real-time biometric &amp; workout recovery intelligence
               </Text>
             </View>
           </View>
@@ -322,8 +464,170 @@ export default function TrackCoachScreen() {
           </View>
         )}
 
+        {/* Live AI Coach Interactive Chat Card */}
+        <AppCard padding="md" style={styles.chatCard}>
+          <View style={styles.chatHeaderRow}>
+            <View style={styles.chatHeaderLeft}>
+              <View style={styles.contextualIconCircle}>
+                <MessageSquare size={15} color={colors.primary} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.contextualTitle}>Live AI Health Coach</Text>
+                <Text style={styles.contextualSub}>
+                  {isAuthedChat
+                    ? 'Personalized to your live diary, targets & kiosk menu'
+                    : 'Ask nutrition, workout & kiosk meal questions'}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          {isLoadingChat ? (
+            <CardSkeleton height={110} style={{ marginVertical: 8 }} />
+          ) : chatLoadError ? (
+            <StateView
+              variant="error"
+              title="Couldn't load chat history"
+              description={chatLoadError}
+              actionLabel="Retry"
+              onAction={loadCoachChat}
+              style={{ marginVertical: 8 }}
+            />
+          ) : (
+            <View style={styles.chatThread}>
+              {chatMessages.length === 0 ? (
+                <View style={styles.chatEmptyBox}>
+                  <Text style={styles.chatEmptyText}>
+                    Ask me about hitting your {targetProtein > 0 ? `${targetProtein}g` : 'daily'} protein goal, pre-workout snacks, or Cult.fit kiosk picks.
+                  </Text>
+                </View>
+              ) : (
+                chatMessages.map((msg) => {
+                  const isUser = msg.role === 'user';
+                  return (
+                    <View
+                      key={msg.id}
+                      style={[
+                        styles.chatBubbleWrap,
+                        isUser ? styles.chatBubbleWrapUser : styles.chatBubbleWrapAssistant,
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.chatBubble,
+                          isUser ? styles.userBubble : styles.assistantBubble,
+                        ]}
+                      >
+                        {renderFormattedCoachText(msg.content, isUser)}
+                      </View>
+
+                      {!isUser &&
+                        Array.isArray(msg.metadata?.recommendedProducts) &&
+                        msg.metadata!.recommendedProducts!.length > 0 && (
+                          <View style={styles.chatProductChips}>
+                            {msg.metadata!.recommendedProducts!.slice(0, 3).map((prod) => (
+                              <TouchableOpacity
+                                key={prod.id}
+                                activeOpacity={0.8}
+                                onPress={() => router.push('/(order)')}
+                                style={styles.chatProductChip}
+                              >
+                                <Dumbbell size={12} color={colors.primary} style={{ marginRight: 5 }} />
+                                <Text style={styles.chatProductChipText} numberOfLines={1}>
+                                  {prod.name}
+                                  {typeof prod.protein === 'number' ? ` • ${prod.protein}g P` : ''}
+                                  {typeof prod.price === 'number' ? ` • ₹${prod.price}` : ''}
+                                </Text>
+                              </TouchableOpacity>
+                            ))}
+                          </View>
+                        )}
+                    </View>
+                  );
+                })
+              )}
+
+              {isSendingChat && (
+                <View style={[styles.chatBubbleWrap, styles.chatBubbleWrapAssistant]}>
+                  <View style={[styles.chatBubble, styles.assistantBubble, styles.typingBubble]}>
+                    <ActivityIndicator size="small" color={colors.primary} style={{ marginRight: 8 }} />
+                    <Text style={styles.typingText}>Coach is thinking...</Text>
+                  </View>
+                </View>
+              )}
+            </View>
+          )}
+
+          {chatSendError && (
+            <View style={styles.chatErrorBanner}>
+              <Text style={styles.chatErrorText}>{chatSendError}</Text>
+              <TouchableOpacity onPress={() => setChatSendError(null)}>
+                <Text style={styles.chatErrorDismiss}>✕</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* Quick Prompt / Suggested Action Chips */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.promptChipsScroll}
+          >
+            {latestAssistantActions.slice(0, 4).map((prompt) => (
+              <TouchableOpacity
+                key={prompt}
+                activeOpacity={0.75}
+                disabled={isSendingChat}
+                onPress={() => handleSendChat(prompt)}
+                style={styles.promptChip}
+              >
+                <Text style={styles.promptChipText}>{prompt}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+
+          {/* Chat Composer */}
+          <View style={styles.composerRow}>
+            <TextInput
+              style={styles.composerInput}
+              value={chatInput}
+              onChangeText={(val) => setChatInput(val.slice(0, 2000))}
+              placeholder="Ask your NutriFlexs Coach..."
+              placeholderTextColor="#9CA3AF"
+              returnKeyType="send"
+              onSubmitEditing={() => handleSendChat()}
+            />
+            <TouchableOpacity
+              activeOpacity={0.85}
+              disabled={!chatInput.trim() || isSendingChat}
+              onPress={() => handleSendChat()}
+              style={[
+                styles.sendBtn,
+                (!chatInput.trim() || isSendingChat) && styles.sendBtnDisabled,
+              ]}
+            >
+              {isSendingChat ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Send size={16} color="#FFFFFF" />
+              )}
+            </TouchableOpacity>
+          </View>
+        </AppCard>
+
+        {goalsLoadError && (
+          <StateView
+            variant="error"
+            title="Could not sync coaching preferences"
+            description={goalsLoadError}
+            actionLabel="Retry"
+            onAction={loadCoachPersonalization}
+            style={{ marginBottom: spacing.md }}
+          />
+        )}
+
         {/* Progressive Contextual Coaching Personalization Card */}
-        <View style={styles.contextualCard}>
+        <AppCard padding="md" style={styles.contextualCard}>
           <View style={styles.contextualHeader}>
             <View style={styles.contextualTitleRow}>
               <View style={styles.contextualIconCircle}>
@@ -385,30 +689,26 @@ export default function TrackCoachScreen() {
           </View>
 
           {/* Save Directly to PUT /api/mobile/nutrition/goals */}
-          <TouchableOpacity
-            activeOpacity={0.85}
+          <AppButton
+            label={savedSuccess ? 'Preferences Saved to Goals' : 'Save Coaching Personalization'}
+            variant="primary"
+            size="md"
+            fullWidth
+            loading={isSavingGoals}
             onPress={handleSaveCoachingFocus}
-            disabled={isSavingGoals}
-            style={[styles.saveCoachingBtn, savedSuccess && styles.saveCoachingBtnSuccess]}
-          >
-            {isSavingGoals ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : savedSuccess ? (
-              <>
-                <CheckCircle2 size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
-                <Text style={styles.saveCoachingBtnText}>Preferences Saved to Goals</Text>
-              </>
-            ) : (
-              <>
-                <Sparkles size={14} color="#FFFFFF" style={{ marginRight: 6 }} />
-                <Text style={styles.saveCoachingBtnText}>Save Coaching Personalization</Text>
-              </>
-            )}
-          </TouchableOpacity>
-        </View>
+            leftIcon={
+              savedSuccess ? (
+                <CheckCircle2 size={15} color="#FFFFFF" />
+              ) : (
+                <Sparkles size={15} color="#FFFFFF" />
+              )
+            }
+            style={[{ marginTop: spacing.md }, savedSuccess && { backgroundColor: '#059669' }]}
+          />
+        </AppCard>
 
         {/* 1. Daily Readiness & Metabolic State Card */}
-        <View style={styles.readinessCard}>
+        <AppCard padding="lg" style={styles.readinessCard}>
           <View style={styles.readinessTop}>
             <View style={styles.readinessScoreGroup}>
               <View style={styles.scoreCircle}>
@@ -448,7 +748,7 @@ export default function TrackCoachScreen() {
               <Text style={styles.readinessStatValue}>{activeBurned} kcal</Text>
             </View>
           </View>
-        </View>
+        </AppCard>
 
         {/* Section Heading */}
         <View style={styles.sectionHeaderRow}>
@@ -457,7 +757,7 @@ export default function TrackCoachScreen() {
         </View>
 
         {/* Actionable Directive 1: Dynamic Protein Gap */}
-        <View style={styles.card}>
+        <AppCard padding="md" style={styles.card}>
           <View style={styles.ruleBadgeRow}>
             <View style={styles.highPriorityPill}>
               <Zap size={11} color="#B45309" style={{ marginRight: 4 }} />
@@ -492,19 +792,17 @@ export default function TrackCoachScreen() {
             </View>
           </View>
 
-          <TouchableOpacity
-            activeOpacity={0.85}
+          <AppButton
+            label={`Order at Cult.fit Kiosk (${recommendedMeal.prepTimeMinutes}m Express Pickup) →`}
+            variant="primary"
+            size="sm"
+            fullWidth
             onPress={handleOrderRecovery}
-            style={styles.actionButton}
-          >
-            <Text style={styles.actionButtonText}>
-              Order at Cult.fit Kiosk ({recommendedMeal.prepTimeMinutes}m Express Pickup) →
-            </Text>
-          </TouchableOpacity>
-        </View>
+          />
+        </AppCard>
 
         {/* Actionable Directive 2: Dynamic Water & Hydration Gap */}
-        <View style={styles.card}>
+        <AppCard padding="md" style={styles.card}>
           <View style={styles.ruleBadgeRow}>
             <View style={styles.hydrationPill}>
               <Droplets size={11} color="#2563EB" style={{ marginRight: 4 }} />
@@ -542,10 +840,10 @@ export default function TrackCoachScreen() {
               <Text style={styles.waterLogText}>+500ml (1 Bottle)</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </AppCard>
 
         {/* Actionable Directive 3: Dynamic Carb Strategy */}
-        <View style={styles.card}>
+        <AppCard padding="md" style={styles.card}>
           <View style={styles.ruleBadgeRow}>
             <View style={styles.carbPill}>
               <CheckCircle2 size={11} color="#2F7D16" style={{ marginRight: 4 }} />
@@ -566,7 +864,7 @@ export default function TrackCoachScreen() {
               ? `Consuming slow-digesting complex carbohydrates (like quinoa, brown rice, or oats) will refill glycogen stores for sustained energy output.`
               : `Your glycogen saturation is complete. Extra energy will support prolonged metabolic recovery.`}
           </Text>
-        </View>
+        </AppCard>
 
         {/* Coach Knowledge Base / FAQs */}
         <View style={styles.faqSection}>
@@ -602,7 +900,7 @@ export default function TrackCoachScreen() {
           })}
         </View>
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -1017,5 +1315,170 @@ const styles = StyleSheet.create({
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.bold,
     color: '#FFFFFF',
+  },
+  chatCard: {
+    borderColor: '#C6DED4',
+    marginBottom: spacing.md,
+  },
+  chatHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+  },
+  chatHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  chatThread: {
+    gap: 8,
+    marginBottom: spacing.sm,
+  },
+  chatEmptyBox: {
+    backgroundColor: colors.brandGreenSoft,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 12,
+  },
+  chatEmptyText: {
+    fontSize: 12,
+    lineHeight: 18,
+    color: colors.text.secondary,
+  },
+  chatBubbleWrap: {
+    marginBottom: 4,
+  },
+  chatBubbleWrapUser: {
+    alignItems: 'flex-end',
+  },
+  chatBubbleWrapAssistant: {
+    alignItems: 'flex-start',
+  },
+  chatBubble: {
+    maxWidth: '88%',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  userBubble: {
+    backgroundColor: colors.primary,
+    borderBottomRightRadius: 4,
+  },
+  assistantBubble: {
+    backgroundColor: colors.brandGreenSoft,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderBottomLeftRadius: 4,
+  },
+  userBubbleText: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#FFFFFF',
+  },
+  assistantBubbleText: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.text.primary,
+  },
+  typingBubble: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  typingText: {
+    fontSize: 12,
+    color: colors.text.secondary,
+    fontStyle: 'italic',
+  },
+  chatProductChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 6,
+  },
+  chatProductChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: '#C6DED4',
+    borderRadius: radii.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    maxWidth: '100%',
+  },
+  chatProductChipText: {
+    fontSize: 11,
+    fontWeight: typography.weights.bold,
+    color: colors.primaryDeep,
+  },
+  chatErrorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: colors.status.errorBg,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: radii.md,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginBottom: spacing.sm,
+  },
+  chatErrorText: {
+    flex: 1,
+    fontSize: 11,
+    color: colors.status.error,
+  },
+  chatErrorDismiss: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.status.error,
+    marginLeft: 8,
+  },
+  promptChipsScroll: {
+    gap: 6,
+    paddingVertical: 4,
+    marginBottom: spacing.sm,
+  },
+  promptChip: {
+    backgroundColor: colors.brandGreenLight,
+    borderWidth: 1,
+    borderColor: '#C6DED4',
+    borderRadius: radii.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  promptChipText: {
+    fontSize: 11,
+    fontWeight: typography.weights.semiBold,
+    color: colors.primaryDeep,
+  },
+  composerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  composerInput: {
+    flex: 1,
+    backgroundColor: colors.canvas,
+    borderWidth: 1,
+    borderColor: colors.borderDark,
+    borderRadius: radii.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    fontSize: 13,
+    color: colors.text.primary,
+  },
+  sendBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sendBtnDisabled: {
+    opacity: 0.45,
   },
 });

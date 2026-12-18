@@ -1,32 +1,21 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
+import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 import { spacing } from '../../src/theme/spacing';
 import { radii } from '../../src/theme/radii';
 import { StackedBarChart, DailyMacroData } from '../../src/components/StackedBarChart';
 import { MealLoggerModal } from '../../src/components/MealLoggerModal';
+import { AppButton, AppCard, CardSkeleton, ProgressBar, StateView } from '../../src/components/ui';
 import { Ionicons } from '@expo/vector-icons';
 import { useDiaryStore } from '../../src/store/diaryStore';
 import { useHealthSync } from '../../src/services/useHealthSync';
 import { getLocalDateString } from '../../src/utils/date';
-import { API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL } from '../../src/config/api';
+import { getAuthToken } from '../../src/services/apiClient';
+import { apiRequestWithFallback } from '../../src/services/trackApi';
 
 type TimeframeOption = '1d' | '1w' | '1m' | '1y' | 'All Time';
 const TIMEFRAME_OPTIONS: TimeframeOption[] = ['1d', '1w', '1m', '1y', 'All Time'];
-
-async function getAuthToken(): Promise<string | null> {
-  try {
-    const SecureStore = typeof require !== 'undefined' ? require('expo-secure-store') : null;
-    if (SecureStore && typeof SecureStore.getItemAsync === 'function') {
-      const keys = ['token', 'auth_token', 'jwt_token'];
-      for (const k of keys) {
-        const val = await SecureStore.getItemAsync(k);
-        if (val) return val;
-      }
-    }
-  } catch {}
-  return null;
-}
 
 export default function TrackTrendsScreen() {
   const [selectedTimeframe, setSelectedTimeframe] = useState<TimeframeOption>('1d');
@@ -36,6 +25,10 @@ export default function TrackTrendsScreen() {
   const { targets } = useHealthSync();
   const [remoteTargets, setRemoteTargets] = useState<{ calories: number; proteinGrams: number } | null>(null);
   const [remoteTrends, setRemoteTrends] = useState<DailyMacroData[] | null>(null);
+  const [isInitialLoading, setIsInitialLoading] = useState<boolean>(false);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [trendsError, setTrendsError] = useState<string | null>(null);
+  const hasLoadedRef = useRef<boolean>(false);
 
   const {
     todayMeals,
@@ -53,69 +46,76 @@ export default function TrackTrendsScreen() {
   const todayDateStr = getLocalDateString();
 
   // Fetch real 7-day bars from GET /api/mobile/nutrition/summary?date=YYYY-MM-DD
-  const fetchSummary = useCallback(async () => {
+  const fetchSummary = useCallback(async (isPullRefresh = false) => {
     try {
       const token = await getAuthToken();
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      const urls = [
-        `${API_BASE_URL}/api/mobile/nutrition/summary?date=${todayDateStr}`,
-        `${LOCAL_USB_URL}/api/mobile/nutrition/summary?date=${todayDateStr}`,
-        `${LOCAL_LAN_URL}/api/mobile/nutrition/summary?date=${todayDateStr}`,
-        `http://localhost:3000/api/mobile/nutrition/summary?date=${todayDateStr}`,
-      ];
-
-      for (const url of urls) {
-        try {
-          const res = await fetch(url, { method: 'GET', headers });
-          if (res.ok) {
-            const data = await res.json();
-            const summary = data.summary || data;
-
-            if (summary.targets) {
-              setRemoteTargets({
-                calories: summary.targets.calories || summary.targets.dailyCalorieGoal || 0,
-                proteinGrams: summary.targets.proteinGrams || summary.targets.proteinGoal || 0,
-              });
-            }
-
-            const rawTrends = summary.trends || summary.history || summary.sevenDayTrends;
-            if (Array.isArray(rawTrends) && rawTrends.length > 0) {
-              const mapped: DailyMacroData[] = rawTrends.map((t: any) => {
-                const dateStr = t.date || t.dateStr || '';
-                let dayName = t.day || t.dayName;
-                if (!dayName && dateStr) {
-                  const d = new Date(dateStr);
-                  if (!isNaN(d.getTime())) {
-                    dayName = d.toLocaleDateString('en-US', { weekday: 'short' });
-                  }
-                }
-                return {
-                  day: dayName || 'Day',
-                  dateStr,
-                  protein: Math.round(t.protein || 0),
-                  carbs: Math.round(t.carbohydrates || t.carbs || 0),
-                  fat: Math.round(t.fat || t.fats || 0),
-                  calories: Math.round(t.calories || 0),
-                  isToday: Boolean(t.isToday ?? (dateStr === todayDateStr)),
-                };
-              });
-              setRemoteTrends(mapped);
-            }
-            break;
-          }
-        } catch {
-          // try next url
-        }
+      if (!token) {
+        setIsInitialLoading(false);
+        setRefreshing(false);
+        setTrendsError(null);
+        return;
       }
-    } catch (e) {
-      // offline fallback
+
+      if (!isPullRefresh && !hasLoadedRef.current) {
+        setIsInitialLoading(true);
+      }
+      setTrendsError(null);
+
+      const res = await apiRequestWithFallback(
+        `/api/mobile/nutrition/summary?date=${todayDateStr}`,
+        { method: 'GET', requireToken: true }
+      );
+      if (!res) return;
+
+      const data = res.data && typeof res.data === 'object' ? res.data : res;
+      const summary = data.summary || data;
+
+      if (summary.targets) {
+        setRemoteTargets({
+          calories: summary.targets.calories || summary.targets.dailyCalorieGoal || 0,
+          proteinGrams: summary.targets.proteinGrams || summary.targets.proteinGoal || 0,
+        });
+      }
+
+      const rawTrends = summary.trends || summary.history || summary.sevenDayTrends;
+      if (Array.isArray(rawTrends) && rawTrends.length > 0) {
+        const mapped: DailyMacroData[] = rawTrends.map((t: any) => {
+          const dateStr = t.date || t.dateStr || '';
+          let dayName = t.day || t.dayName;
+          if (!dayName && dateStr) {
+            const d = new Date(dateStr);
+            if (!isNaN(d.getTime())) {
+              dayName = d.toLocaleDateString('en-US', { weekday: 'short' });
+            }
+          }
+          return {
+            day: dayName || 'Day',
+            dateStr,
+            protein: Math.round(t.protein || 0),
+            carbs: Math.round(t.carbohydrates || t.carbs || 0),
+            fat: Math.round(t.fat || t.fats || 0),
+            calories: Math.round(t.calories || 0),
+            isToday: Boolean(t.isToday ?? (dateStr === todayDateStr)),
+          };
+        });
+        setRemoteTrends(mapped);
+      }
+      hasLoadedRef.current = true;
+    } catch (e: any) {
+      setTrendsError(e?.message || 'Unable to sync weekly trends. Pull down to retry.');
+    } finally {
+      setIsInitialLoading(false);
+      setRefreshing(false);
     }
   }, [todayDateStr]);
 
   useEffect(() => {
-    fetchSummary();
+    fetchSummary(false);
+  }, [fetchSummary]);
+
+  const handleRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchSummary(true);
   }, [fetchSummary]);
 
   const targetCalories = remoteTargets?.calories || targets.calories || 0;
@@ -148,6 +148,14 @@ export default function TrackTrendsScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
       >
         {/* Header */}
         <View style={styles.header}>
@@ -192,135 +200,144 @@ export default function TrackTrendsScreen() {
           </View>
         )}
 
-        {/* Dynamic Nutrition Score Hero Card */}
-        <View style={styles.scoreHeroCard}>
-          <View style={styles.scoreHeaderRow}>
-            <View style={styles.scoreTitleGroup}>
-              <View style={styles.awardCircle}>
-                <Ionicons name="ribbon" size={20} color="#2F7D16" />
+        {/* Error State */}
+        {trendsError && !remoteTrends ? (
+          <View style={styles.sectionPad}>
+            <StateView
+              variant="error"
+              title="Couldn't load weekly trends"
+              description={trendsError}
+              actionLabel="Retry"
+              onAction={() => fetchSummary(false)}
+            />
+          </View>
+        ) : null}
+
+        {/* Loading Skeleton */}
+        {isInitialLoading && !remoteTrends ? (
+          <View style={styles.sectionPad}>
+            <CardSkeleton height={145} style={{ marginBottom: 12 }} />
+            <CardSkeleton height={200} />
+          </View>
+        ) : (
+          <>
+            {/* Dynamic Nutrition Score Hero Card */}
+            <AppCard padding="lg" style={styles.scoreHeroCard}>
+              <View style={styles.scoreHeaderRow}>
+                <View style={styles.scoreTitleGroup}>
+                  <View style={styles.awardCircle}>
+                    <Ionicons name="ribbon" size={20} color="#2F7D16" />
+                  </View>
+                  <View>
+                    <Text style={styles.scoreHeroTitle}>Nutrition Score</Text>
+                    <Text style={styles.scoreSubtext}>
+                      {nutritionScore !== null
+                        ? `Adherence based on today's logged meals`
+                        : 'Log your first meal to unlock score'}
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.scoreNumberContainer}>
+                  <Text style={styles.scoreBig}>
+                    {nutritionScore !== null ? nutritionScore : '--'}
+                  </Text>
+                  <Text style={styles.scoreOutOf}>/100</Text>
+                </View>
               </View>
-              <View>
-                <Text style={styles.scoreHeroTitle}>Nutrition Score</Text>
-                <Text style={styles.scoreSubtext}>
-                  {nutritionScore !== null
-                    ? `Adherence based on today's logged meals`
-                    : 'Log your first meal to unlock score'}
+
+              {/* Metric Sub-bars */}
+              <View style={styles.breakdownRow}>
+                <View style={styles.breakdownItem}>
+                  <Text style={styles.breakdownLabel}>Protein</Text>
+                  <Text style={styles.breakdownValue}>{hasLoggedData ? `${proteinPct}%` : '0%'}</Text>
+                  <ProgressBar
+                    progress={hasLoggedData ? proteinPct : 0}
+                    height={6}
+                    color="#2F7D16"
+                    trackColor="#E5E7E2"
+                  />
+                </View>
+                <View style={styles.breakdownItem}>
+                  <Text style={styles.breakdownLabel}>Calories</Text>
+                  <Text style={styles.breakdownValue}>{hasLoggedData ? `${caloriePct}%` : '0%'}</Text>
+                  <ProgressBar
+                    progress={hasLoggedData ? caloriePct : 0}
+                    height={6}
+                    color="#F59E0B"
+                    trackColor="#E5E7E2"
+                  />
+                </View>
+                <View style={styles.breakdownItem}>
+                  <Text style={styles.breakdownLabel}>Macro Balance</Text>
+                  <Text style={styles.breakdownValue}>{hasLoggedData ? `${balancePct}%` : '0%'}</Text>
+                  <ProgressBar
+                    progress={hasLoggedData ? balancePct : 0}
+                    height={6}
+                    color="#EA580C"
+                    trackColor="#E5E7E2"
+                  />
+                </View>
+              </View>
+            </AppCard>
+
+            {/* Clean Empty State Card when no logs exist yet */}
+            {!hasLoggedData && (
+              <View style={styles.sectionPad}>
+                <StateView
+                  variant="empty"
+                  icon={<Ionicons name="bar-chart-outline" size={24} color="#2F7D16" />}
+                  title="No Trend Data Yet"
+                  description="Log your meals today to unlock your 7-day macro distribution, protein target hit rate, and consistency charts."
+                  actionLabel="Log Today's First Meal"
+                  onAction={handleLogMeal}
+                />
+              </View>
+            )}
+
+            {/* 7-Day Stacked Capsule Pill Bar Chart built strictly from real logs */}
+            <StackedBarChart
+              title="7-Day Stacked Macro Breakdown"
+              data={weekData}
+            />
+
+            {/* Consistency Stat Cards */}
+            <View style={styles.statCardsRow}>
+              {/* Protein Target Hit Rate */}
+              <AppCard padding="md" style={styles.statCard}>
+                <View style={styles.statCardHeader}>
+                  <Ionicons name="checkmark-circle" size={16} color="#2F7D16" />
+                  <Text style={styles.statCardTitle}>Protein Hit Rate</Text>
+                </View>
+                <Text style={styles.statLarge}>{proteinHitDays} / 7 Days</Text>
+                <Text style={styles.statSubtext}>
+                  {hasLoggedData ? `Target: ${targetProtein}g daily` : 'No logs recorded'}
                 </Text>
-              </View>
-            </View>
-            <View style={styles.scoreNumberContainer}>
-              <Text style={styles.scoreBig}>
-                {nutritionScore !== null ? nutritionScore : '--'}
-              </Text>
-              <Text style={styles.scoreOutOf}>/100</Text>
-            </View>
-          </View>
+              </AppCard>
 
-          {/* Metric Sub-bars */}
-          <View style={styles.breakdownRow}>
-            <View style={styles.breakdownItem}>
-              <Text style={styles.breakdownLabel}>Protein</Text>
-              <Text style={styles.breakdownValue}>{hasLoggedData ? `${proteinPct}%` : '0%'}</Text>
-              <View style={styles.breakdownBarTrack}>
-                <View
-                  style={[
-                    styles.breakdownBarFill,
-                    { width: `${hasLoggedData ? proteinPct : 0}%`, backgroundColor: '#2F7D16' },
-                  ]}
-                />
-              </View>
+              {/* Calorie Consistency */}
+              <AppCard padding="md" style={styles.statCard}>
+                <View style={styles.statCardHeader}>
+                  <Ionicons name="trending-up" size={16} color="#2F7D16" />
+                  <Text style={styles.statCardTitle}>Calorie Target</Text>
+                </View>
+                <Text style={styles.statLarge}>{calorieHitDays} / 7 Days</Text>
+                <Text style={styles.statSubtext}>
+                  {hasLoggedData ? `Target: ${targetCalories} kcal` : 'No logs recorded'}
+                </Text>
+              </AppCard>
             </View>
-            <View style={styles.breakdownItem}>
-              <Text style={styles.breakdownLabel}>Calories</Text>
-              <Text style={styles.breakdownValue}>{hasLoggedData ? `${caloriePct}%` : '0%'}</Text>
-              <View style={styles.breakdownBarTrack}>
-                <View
-                  style={[
-                    styles.breakdownBarFill,
-                    { width: `${hasLoggedData ? caloriePct : 0}%`, backgroundColor: '#F59E0B' },
-                  ]}
-                />
-              </View>
-            </View>
-            <View style={styles.breakdownItem}>
-              <Text style={styles.breakdownLabel}>Macro Balance</Text>
-              <Text style={styles.breakdownValue}>{hasLoggedData ? `${balancePct}%` : '0%'}</Text>
-              <View style={styles.breakdownBarTrack}>
-                <View
-                  style={[
-                    styles.breakdownBarFill,
-                    { width: `${hasLoggedData ? balancePct : 0}%`, backgroundColor: '#EA580C' },
-                  ]}
-                />
-              </View>
-            </View>
-          </View>
-        </View>
-
-        {/* Clean Empty State Card when no logs exist yet */}
-        {!hasLoggedData && (
-          <View style={styles.emptyStateCard}>
-            <View style={styles.emptyStateIconCircle}>
-              <Ionicons name="bar-chart-outline" size={24} color="#2F7D16" />
-            </View>
-            <Text style={styles.emptyStateTitle}>No Trend Data Yet</Text>
-            <Text style={styles.emptyStateSubtitle}>
-              Log your meals today to unlock your 7-day macro distribution, protein target hit rate, and consistency charts.
-            </Text>
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={handleLogMeal}
-              style={styles.emptyStateButton}
-            >
-              <Ionicons name="add" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
-              <Text style={styles.emptyStateButtonText}>Log Today's First Meal</Text>
-            </TouchableOpacity>
-          </View>
+          </>
         )}
-
-        {/* 7-Day Stacked Capsule Pill Bar Chart built strictly from real logs */}
-        <StackedBarChart
-          title="7-Day Stacked Macro Breakdown"
-          data={weekData}
-        />
-
-        {/* Consistency Stat Cards */}
-        <View style={styles.statCardsRow}>
-          {/* Protein Target Hit Rate */}
-          <View style={styles.statCard}>
-            <View style={styles.statCardHeader}>
-              <Ionicons name="checkmark-circle" size={16} color="#2F7D16" />
-              <Text style={styles.statCardTitle}>Protein Hit Rate</Text>
-            </View>
-            <Text style={styles.statLarge}>{proteinHitDays} / 7 Days</Text>
-            <Text style={styles.statSubtext}>
-              {hasLoggedData ? `Target: ${targetProtein}g daily` : 'No logs recorded'}
-            </Text>
-          </View>
-
-          {/* Calorie Consistency */}
-          <View style={styles.statCard}>
-            <View style={styles.statCardHeader}>
-              <Ionicons name="trending-up" size={16} color="#2F7D16" />
-              <Text style={styles.statCardTitle}>Calorie Target</Text>
-            </View>
-            <Text style={styles.statLarge}>{calorieHitDays} / 7 Days</Text>
-            <Text style={styles.statSubtext}>
-              {hasLoggedData ? `Target: ${targetCalories} kcal` : 'No logs recorded'}
-            </Text>
-          </View>
-        </View>
 
         {/* Full-width Solid Forest Green Pill CTA Button: + Log New Meal */}
         <View style={styles.ctaContainer}>
-          <TouchableOpacity
-            activeOpacity={0.85}
+          <AppButton
+            label="Log New Meal"
+            size="lg"
+            fullWidth
+            leftIcon={<Ionicons name="add" size={18} color="#FFFFFF" />}
             onPress={handleLogMeal}
-            style={styles.logMealCtaButton}
-          >
-            <Ionicons name="add" size={18} color="#FFFFFF" style={{ marginRight: 6 }} />
-            <Text style={styles.logMealCtaText}>Log New Meal</Text>
-          </TouchableOpacity>
+          />
         </View>
 
         {/* Interactive Meal & Water Logger Modal */}
@@ -339,12 +356,12 @@ export default function TrackTrendsScreen() {
               },
             });
             setStatusMessage(`Logged ${meal.name} (${meal.calories} kcal)`);
-            fetchSummary();
+            fetchSummary(true);
           }}
           onWaterLogged={(newTotalMl) => {
             setWaterMl(newTotalMl);
             setStatusMessage(`Water logged: ${(newTotalMl / 1000).toFixed(2)}L`);
-            fetchSummary();
+            fetchSummary(true);
           }}
           initialWaterMl={waterMl}
         />
@@ -618,5 +635,9 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: typography.sizes.xs,
     fontFamily: typography.fontFamilies.bold,
+  },
+  sectionPad: {
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.md,
   },
 });

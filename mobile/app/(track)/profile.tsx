@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
   TextInput,
   Alert,
   ActivityIndicator,
+  RefreshControl,
   Switch,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -18,7 +19,8 @@ import { radii } from '../../src/theme/radii';
 import { useAuthStore, computeAvatarInitials } from '../../src/store/authStore';
 import { cartActions } from '../../src/store/cartStore';
 import { useHealthSync } from '../../src/services/useHealthSync';
-import { API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL } from '../../src/config/api';
+import { apiRequestWithFallback } from '../../src/services/trackApi';
+import { AppButton, AppCard, CardSkeleton, StateView } from '../../src/components/ui';
 import RazorpayCheckout from 'react-native-razorpay';
 import {
   createWalletOrder,
@@ -68,20 +70,6 @@ const DIET_OPTIONS = [
 ] as const;
 const DIETITIAN_OPTIONS = ['Yes', 'No', 'Currently consulting'] as const;
 
-async function getAuthToken(): Promise<string | null> {
-  try {
-    const SecureStore = typeof require !== 'undefined' ? require('expo-secure-store') : null;
-    if (SecureStore && typeof SecureStore.getItemAsync === 'function') {
-      const keys = ['token', 'auth_token', 'jwt_token'];
-      for (const k of keys) {
-        const val = await SecureStore.getItemAsync(k);
-        if (val) return val;
-      }
-    }
-  } catch {}
-  return null;
-}
-
 export default function TrackProfileScreen() {
   const router = useRouter();
   const {
@@ -92,12 +80,15 @@ export default function TrackProfileScreen() {
     fetchMe,
     isLoading,
     isAuthenticated,
+    error: authError,
     nutritionGoal,
     updateGoals,
   } = useAuthStore();
   const { targets, updateTargets } = useHealthSync();
   const isGuest = !isAuthenticated || !user || Boolean(user.isGuest);
   const [isProcessingTopUp, setIsProcessingTopUp] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [isSavingGoals, setIsSavingGoals] = useState(false);
 
   const effectiveGoal = nutritionGoal || (user as any)?.nutritionGoal || (user as any)?.goals;
 
@@ -192,6 +183,15 @@ export default function TrackProfileScreen() {
     fetchMe();
   }, []);
 
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await fetchMe();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [fetchMe]);
+
   useEffect(() => {
     if (user || effectiveGoal) {
       const u = (user || {}) as any;
@@ -231,7 +231,7 @@ export default function TrackProfileScreen() {
     setEditWater(String(effectiveWater));
   }, [effectiveCalories, effectiveProtein, effectiveCarbs, effectiveFat, effectiveWater]);
 
-  const saveGoalsToBackend = async (extraPayload: Record<string, any> = {}) => {
+  const saveGoalsToBackend = async (extraPayload: Record<string, any> = {}): Promise<boolean> => {
     const payload = {
       dailyCalorieGoal: parseInt(editCalories, 10) || 0,
       proteinGoal: parseInt(editProtein, 10) || 0,
@@ -250,33 +250,21 @@ export default function TrackProfileScreen() {
     };
 
     try {
-      const token = await getAuthToken();
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      const urls = [
-        `${API_BASE_URL}/api/mobile/nutrition/goals`,
-        `${LOCAL_USB_URL}/api/mobile/nutrition/goals`,
-        `${LOCAL_LAN_URL}/api/mobile/nutrition/goals`,
-        'http://localhost:3000/api/mobile/nutrition/goals',
-      ];
-
-      for (const url of urls) {
-        try {
-          const res = await fetch(url, {
-            method: 'PUT',
-            headers,
-            body: JSON.stringify(payload),
-          });
-          if (res.ok) break;
-        } catch {}
-      }
-    } catch (err) {
+      await apiRequestWithFallback('/api/mobile/nutrition/goals', {
+        method: 'PUT',
+        body: payload,
+        requireToken: true,
+      });
+      return true;
+    } catch (err: any) {
       console.warn('[Profile] Error saving goals to backend:', err);
+      setFeedbackNotice(err?.message || 'Saved locally, but failed to sync targets to server.');
+      return false;
     }
   };
 
   const handleSaveGoals = async () => {
+    setIsSavingGoals(true);
     const newCalories = parseInt(editCalories, 10) || 0;
     const newProtein = parseInt(editProtein, 10) || 0;
     const newCarbs = parseInt(editCarbs, 10) || 0;
@@ -309,7 +297,7 @@ export default function TrackProfileScreen() {
       console.warn('[Profile] Store goals update warning:', storeErr);
     }
 
-    await saveGoalsToBackend({
+    const synced = await saveGoalsToBackend({
       dailyCalorieGoal: newCalories,
       calorieTarget: newCalories,
       proteinGoal: newProtein,
@@ -321,7 +309,10 @@ export default function TrackProfileScreen() {
       waterGoal: newWater,
       waterGoalMl: newWater,
     });
-    setFeedbackNotice('Nutrition & macro targets updated successfully!');
+    setIsSavingGoals(false);
+    if (synced) {
+      setFeedbackNotice('Nutrition & macro targets updated successfully!');
+    }
   };
 
   const computePersonalizedNutrition = (params: {
@@ -446,16 +437,18 @@ export default function TrackProfileScreen() {
       console.warn('[Profile] Store baseline update warning:', storeErr);
     }
 
-    await saveGoalsToBackend({
+    const synced = await saveGoalsToBackend({
       ...updates,
       recalculateGoals: true,
     });
 
     setIsSavingBaseline(false);
     setIsEditingBaseline(false);
-    setFeedbackNotice(
-      `Updated: ${calculated.dailyCalorieGoal} kcal • ${calculated.proteinGoal}g protein calculated from your new stats!`
-    );
+    if (synced) {
+      setFeedbackNotice(
+        `Updated: ${calculated.dailyCalorieGoal} kcal • ${calculated.proteinGoal}g protein calculated from your new stats!`
+      );
+    }
   };
 
   const handlePresetSelect = (preset: 'hypertrophy' | 'fatloss' | 'maintenance') => {
@@ -586,6 +579,14 @@ export default function TrackProfileScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
       >
         {/* Header */}
         <View style={styles.header}>
@@ -605,9 +606,23 @@ export default function TrackProfileScreen() {
           </View>
         )}
 
-        {/* 1. Athlete Identity Card OR Sign In Card */}
-        {isGuest ? (
-          <View style={styles.guestCard}>
+        {/* 1. Athlete Identity Card OR Loading / Error / Sign In Card */}
+        {isLoading && !user && isAuthenticated ? (
+          <View style={styles.sectionPad}>
+            <CardSkeleton height={130} />
+          </View>
+        ) : authError && !user && isAuthenticated ? (
+          <View style={styles.sectionPad}>
+            <StateView
+              variant="error"
+              title="Couldn't load profile"
+              description={authError}
+              actionLabel="Retry"
+              onAction={() => fetchMe()}
+            />
+          </View>
+        ) : isGuest ? (
+          <AppCard padding="md" style={styles.guestCard}>
             <View style={styles.guestTopRow}>
               <View style={styles.guestAvatarCircle}>
                 <Lock size={20} color="#FFFFFF" />
@@ -620,15 +635,15 @@ export default function TrackProfileScreen() {
               </View>
             </View>
 
-            <TouchableOpacity
-              activeOpacity={0.85}
+            <AppButton
+              label="Sign In / Create Account"
+              variant="primary"
+              size="sm"
+              fullWidth
+              leftIcon={<LogIn size={15} color="#FFFFFF" />}
               onPress={() => router.push('/auth/login')}
-              style={styles.signInBtn}
-            >
-              <LogIn size={15} color="#FFFFFF" style={{ marginRight: 6 }} />
-              <Text style={styles.signInBtnText}>Sign In / Create Account</Text>
-            </TouchableOpacity>
-          </View>
+            />
+          </AppCard>
         ) : (
           <View style={styles.athleteCard}>
             <View style={styles.athleteTopRow}>
@@ -890,13 +905,15 @@ export default function TrackProfileScreen() {
           </View>
 
           {isEditingGoals && (
-            <TouchableOpacity
-              activeOpacity={0.85}
+            <AppButton
+              label="Save Targets"
+              variant="primary"
+              size="md"
+              fullWidth
+              loading={isSavingGoals}
               onPress={handleSaveGoals}
-              style={styles.saveGoalsBtn}
-            >
-              <Text style={styles.saveGoalsBtnText}>Save Targets</Text>
-            </TouchableOpacity>
+              style={{ marginTop: spacing.md }}
+            />
           )}
         </View>
 
@@ -1141,18 +1158,15 @@ export default function TrackProfileScreen() {
           </View>
 
           {isEditingBaseline && (
-            <TouchableOpacity
-              activeOpacity={0.85}
+            <AppButton
+              label="Save Baseline & Preferences"
+              variant="primary"
+              size="md"
+              fullWidth
+              loading={isSavingBaseline}
               onPress={handleSaveBaseline}
-              disabled={isSavingBaseline}
-              style={styles.saveGoalsBtn}
-            >
-              {isSavingBaseline ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.saveGoalsBtnText}>Save Baseline & Preferences</Text>
-              )}
-            </TouchableOpacity>
+              style={{ marginTop: spacing.md }}
+            />
           )}
         </View>
 
@@ -1243,23 +1257,30 @@ export default function TrackProfileScreen() {
 
         {/* 5. Auth Action Button */}
         {isGuest ? (
-          <TouchableOpacity
-            activeOpacity={0.85}
-            onPress={() => router.push('/auth/login')}
-            style={styles.bottomSignInButton}
-          >
-            <LogIn size={16} color="#2F7D16" style={{ marginRight: 6 }} />
-            <Text style={styles.bottomSignInText}>Sign In / Create Account</Text>
-          </TouchableOpacity>
+          <View style={styles.sectionPad}>
+            <AppButton
+              label="Sign In / Create Account"
+              variant="outline"
+              size="md"
+              fullWidth
+              leftIcon={<LogIn size={16} color={colors.primary} />}
+              onPress={() => router.push('/auth/login')}
+              textStyle={{ color: colors.primary }}
+            />
+          </View>
         ) : (
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={handleSignOut}
-            style={styles.signOutButton}
-          >
-            <LogOut size={16} color="#DC2626" style={{ marginRight: 8 }} />
-            <Text style={styles.signOutText}>Sign Out</Text>
-          </TouchableOpacity>
+          <View style={styles.sectionPad}>
+            <AppButton
+              label="Sign Out"
+              variant="outline"
+              size="md"
+              fullWidth
+              leftIcon={<LogOut size={16} color="#DC2626" />}
+              onPress={handleSignOut}
+              style={{ borderColor: '#FCA5A5', backgroundColor: '#FEF2F2' }}
+              textStyle={{ color: '#DC2626' }}
+            />
+          </View>
         )}
       </ScrollView>
     </View>
@@ -1849,5 +1870,9 @@ const styles = StyleSheet.create({
     fontFamily: typography.fontFamilies.regular,
     color: '#6B7280',
     marginTop: 2,
+  },
+  sectionPad: {
+    paddingHorizontal: spacing.lg,
+    marginBottom: spacing.md,
   },
 });

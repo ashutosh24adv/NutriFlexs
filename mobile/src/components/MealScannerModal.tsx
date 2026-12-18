@@ -20,9 +20,17 @@ import { radii } from '../theme/radii';
 import { diaryActions } from '../store/diaryStore';
 import { DiarySlot } from './MealDiarySection';
 import { getAuthToken } from '../services/apiClient';
-
-import { API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL } from '../config/api';
+import { apiRequestWithFallback } from '../services/trackApi';
 import { getLocalDateString } from '../utils/date';
+import { AppButton, AppCard, StateView } from './ui';
+
+// Safe base64 payload limit (~3.0 MB base64 ~= 2.25 MB binary, well under Vercel 4.5 MB body limit)
+const MAX_NATIVE_BASE64_LENGTH = 3 * 1024 * 1024;
+
+function stripBase64DataUri(raw: string): string {
+  const commaIdx = raw.indexOf(',');
+  return commaIdx >= 0 ? raw.slice(commaIdx + 1).trim() : raw.trim();
+}
 
 /**
  * Resize and compress meal photo before network upload:
@@ -187,7 +195,6 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
-        setImageUri(asset.uri);
 
         if (asset.base64) {
           const compressed = await compressMealPhoto(
@@ -196,8 +203,21 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
             1024,
             0.55
           );
-          analyzeMeal(compressed.base64, compressed.mimeType);
+          const cleanBase64 = stripBase64DataUri(compressed.base64);
+
+          if (Platform.OS !== 'web' && cleanBase64.length > MAX_NATIVE_BASE64_LENGTH) {
+            const approxMb = ((cleanBase64.length * 0.75) / (1024 * 1024)).toFixed(1);
+            setImageUri(null);
+            setErrorMessage(
+              `Selected image is too large (${approxMb} MB) for upload. Please crop closer to your meal or choose a smaller photo under 2.2 MB.`
+            );
+            return;
+          }
+
+          setImageUri(asset.uri);
+          analyzeMeal(cleanBase64, compressed.mimeType);
         } else {
+          setImageUri(asset.uri);
           setErrorMessage('Could not extract image data. Please try again.');
         }
       }
@@ -208,48 +228,36 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
   };
 
   const analyzeMeal = async (imageBase64: string, mimeType: string) => {
+    const cleanBase64 = stripBase64DataUri(imageBase64);
+    if (Platform.OS !== 'web' && cleanBase64.length > MAX_NATIVE_BASE64_LENGTH) {
+      const approxMb = ((cleanBase64.length * 0.75) / (1024 * 1024)).toFixed(1);
+      setErrorMessage(
+        `Selected image is too large (${approxMb} MB) for upload. Please crop closer to your meal or choose a smaller photo under 2.2 MB.`
+      );
+      return;
+    }
+
     setIsScanning(true);
     setErrorMessage(null);
     setScanResult(null);
 
     try {
       const token = await getAuthToken();
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
+      if (!token) {
+        setErrorMessage('Please sign in to analyze meals with AI Snap-to-Calorie.');
+        return;
       }
 
-      const urlsToTry = [API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL];
-      let response: any = null;
-      let lastErr: any = null;
+      const res = await apiRequestWithFallback('/api/mobile/scan-meal', {
+        method: 'POST',
+        body: {
+          imageBase64: cleanBase64,
+          mimeType,
+        },
+        requireToken: true,
+      });
 
-      for (const targetUrl of urlsToTry) {
-        try {
-          const endpoint = `${targetUrl.replace(/\/$/, '')}/api/mobile/scan-meal`;
-          const res = await fetch(endpoint, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({
-              imageBase64,
-              mimeType,
-            }),
-          });
-          if (res.ok) {
-            response = res;
-            break;
-          }
-        } catch (err: any) {
-          lastErr = err;
-        }
-      }
-
-      if (!response) {
-        throw lastErr || new Error('Backend server is unreachable. Please verify network connection.');
-      }
-
-      const json = await response.json();
+      const json = res?.data && typeof res.data === 'object' ? { ...res, ...res.data } : res;
 
       if (json && json.success) {
         const mealTitle = json.mealTitle || json.data?.mealTitle || 'Analyzed Meal';
@@ -274,7 +282,9 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
       }
     } catch (err: any) {
       console.error('[MealScannerModal] Analysis API error:', err);
-      setErrorMessage(`Network error connecting to backend: ${err?.message || 'Server unreachable'}. Ensure dev server is running and ADB reverse is active.`);
+      setErrorMessage(
+        err?.message || 'Unable to analyze meal image right now. Please check your connection and try again.'
+      );
     } finally {
       setIsScanning(false);
     }
@@ -329,35 +339,11 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
     };
 
     try {
-      const token = await getAuthToken();
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-
-      const endpointsToTry = [
-        `${API_BASE_URL}/api/mobile/nutrition/food-log`,
-        `${LOCAL_USB_URL}/api/mobile/nutrition/food-log`,
-        `${LOCAL_LAN_URL}/api/mobile/nutrition/food-log`,
-        'http://localhost:3000/api/mobile/nutrition/food-log',
-      ];
-
-      for (const endpoint of endpointsToTry) {
-        try {
-          const res = await fetch(endpoint, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(foodLogPayload),
-          });
-          if (res.ok) {
-            break;
-          }
-        } catch {
-          // try next url
-        }
-      }
+      await apiRequestWithFallback('/api/mobile/nutrition/food-log', {
+        method: 'POST',
+        body: foodLogPayload,
+        requireToken: true,
+      });
     } catch (err) {
       console.warn('[MealScannerModal] Failed persisting food log to server:', err);
     }
@@ -425,15 +411,23 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
         >
           {/* Top Instruction or Error Alert */}
           {errorMessage && (
-            <View style={styles.errorAlert}>
-              <Ionicons name="alert-circle" size={16} color="#B91C1C" style={{ marginRight: 6 }} />
-              <Text style={styles.errorText}>{errorMessage}</Text>
-            </View>
+            <StateView
+              variant="error"
+              title="Scan Issue"
+              description={errorMessage}
+              actionLabel="Try Another Photo"
+              onAction={() => {
+                setErrorMessage(null);
+                setImageUri(null);
+                setScanResult(null);
+              }}
+              style={{ marginBottom: spacing.md }}
+            />
           )}
 
           {/* Section 1: Capture or View Image */}
           {!imageUri ? (
-            <View style={styles.pickerHeroCard}>
+            <AppCard padding="lg" style={styles.pickerHeroCard}>
               <View style={styles.heroCameraCircle}>
                 <Ionicons name="scan-outline" size={40} color="#2F7D16" />
               </View>
@@ -444,25 +438,27 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
               </Text>
 
               <View style={styles.buttonStack}>
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  style={styles.primaryCaptureBtn}
+                <AppButton
+                  label="Take a Photo"
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  leftIcon={<Ionicons name="camera" size={18} color="#FFFFFF" />}
                   onPress={() => handlePickImage(true)}
-                >
-                  <Ionicons name="camera" size={18} color="#FFFFFF" style={{ marginRight: 8 }} />
-                  <Text style={styles.primaryCaptureText}>Take a Photo</Text>
-                </TouchableOpacity>
+                />
 
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  style={styles.secondaryGalleryBtn}
+                <AppButton
+                  label="Choose from Gallery"
+                  variant="outline"
+                  size="lg"
+                  fullWidth
+                  leftIcon={<Ionicons name="images-outline" size={18} color="#2F7D16" />}
                   onPress={() => handlePickImage(false)}
-                >
-                  <Ionicons name="images-outline" size={18} color="#2F7D16" style={{ marginRight: 8 }} />
-                  <Text style={styles.secondaryGalleryText}>Choose from Gallery</Text>
-                </TouchableOpacity>
+                  style={{ borderColor: '#2F7D16' }}
+                  textStyle={{ color: '#2F7D16' }}
+                />
               </View>
-            </View>
+            </AppCard>
           ) : (
             <View style={styles.previewContainer}>
               <View style={styles.imageWrapper}>
@@ -618,16 +614,14 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
               </View>
 
               {/* Primary Action Button: Log to Diary */}
-              <TouchableOpacity
-                activeOpacity={0.88}
-                style={styles.confirmButton}
+              <AppButton
+                label={`+ Log Meal (${portionMultiplier}x • ${Math.round(scanResult.totals.calories * portionMultiplier)} kcal)`}
+                variant="primary"
+                size="lg"
+                fullWidth
+                leftIcon={<Ionicons name="checkmark-done" size={20} color="#FFFFFF" />}
                 onPress={handleConfirmLog}
-              >
-                <Ionicons name="checkmark-done" size={20} color="#FFFFFF" style={{ marginRight: 8 }} />
-                <Text style={styles.confirmButtonText}>
-                  + Log Meal ({portionMultiplier}x • {Math.round(scanResult.totals.calories * portionMultiplier)} kcal)
-                </Text>
-              </TouchableOpacity>
+              />
             </View>
           )}
         </ScrollView>

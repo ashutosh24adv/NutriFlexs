@@ -62,6 +62,20 @@ export default function TrackLayout() {
           }}
         />
         <Tabs.Screen
+          name="coach"
+          options={{
+            title: 'Coach',
+            tabBarLabel: 'Coach',
+            tabBarIcon: ({ focused, color, size }) => (
+              <Ionicons
+                name={focused ? 'sparkles' : 'sparkles-outline'}
+                size={size || 22}
+                color={color}
+              />
+            ),
+          }}
+        />
+        <Tabs.Screen
           name="trends"
           options={{
             title: 'Trends',
