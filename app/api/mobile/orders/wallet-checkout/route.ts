@@ -1,8 +1,11 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { prisma, withDbRetry } from "@/lib/prisma";
+import { prisma } from "@/lib/prisma";
 import { getMobileAuthUser } from "@/lib/mobile-auth";
 import { OrderStatus, PaymentStatus } from "@/types/enums";
-import { RewardRedemptionStatus } from "@prisma/client";
+import { awardPurchaseFuelPoints } from "@/services/rewards.service";
+import { calculateFoodOrderPassDiscount } from "@/services/subscription-entitlement.service";
+import { safeErrorResponse } from "@/lib/api-security";
 
 export const dynamic = "force-dynamic";
 
@@ -11,9 +14,10 @@ export const dynamic = "force-dynamic";
  * Authenticated via Bearer JWT.
  * In a Prisma transaction:
  * - Verifies user has sufficient passBalance
- * - Deducts walletUsed from passBalance
+ * - Deducts walletUsed from passBalance atomically
+ * - Atomically increments coupon usageCount respecting usageLimit
  * - Creates confirmed Order with items and paymentMethod WALLET
- * - Returns the order and updated walletBalance
+ * - Awards FuelPoints safely (non-fatal, idempotent)
  */
 export async function POST(req: NextRequest) {
   try {
@@ -32,17 +36,37 @@ export async function POST(req: NextRequest) {
       couponCode,
     } = body;
 
-    if (!Array.isArray(items) || items.length === 0) {
+    if (!Array.isArray(items) || items.length === 0 || items.length > 50) {
       return NextResponse.json(
-        { success: false, error: "Order must contain at least one item" },
+        { success: false, error: "Order must contain between 1 and 50 items" },
         { status: 400 }
       );
     }
 
+    for (const item of items) {
+      if (
+        !item ||
+        typeof item !== "object" ||
+        typeof item.quantity !== "number" ||
+        !Number.isInteger(item.quantity) ||
+        item.quantity <= 0 ||
+        item.quantity > 50
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Invalid item quantity; must be a positive integer (1-50)",
+          },
+          { status: 400 }
+        );
+      }
+    }
+
     // 1. Resolve outlet
-    let outlet = requestedOutletId
-      ? await prisma.outlet.findUnique({ where: { id: requestedOutletId } })
-      : null;
+    let outlet =
+      typeof requestedOutletId === "string" && requestedOutletId.trim()
+        ? await prisma.outlet.findUnique({ where: { id: requestedOutletId.trim() } })
+        : null;
 
     if (!outlet) {
       outlet = await prisma.outlet.findFirst({
@@ -61,10 +85,32 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 2. Resolve products & calculate totals
+    // 2. Resolve products & calculate totals strictly server-side
+    const requestedIds = Array.from(
+      new Set(
+        items
+          .map((i: any) => i.productId || i.id)
+          .filter((id: any): id is string => typeof id === "string" && id.trim().length > 0)
+      )
+    );
+    const requestedNames = Array.from(
+      new Set(
+        items
+          .map((i: any) => (typeof i.name === "string" ? i.name.trim() : ""))
+          .filter(Boolean)
+      )
+    );
+
     const dbProducts = await prisma.product.findMany({
-      where: { isAvailable: true },
-      take: 50,
+      where: {
+        isAvailable: true,
+        OR: [
+          ...(requestedIds.length > 0 ? [{ id: { in: requestedIds } }] : []),
+          ...requestedNames.map((name) => ({
+            name: { equals: name, mode: "insensitive" as const },
+          })),
+        ],
+      },
     });
 
     let subtotal = 0;
@@ -75,9 +121,10 @@ export async function POST(req: NextRequest) {
     for (const item of items) {
       const product = dbProducts.find(
         (p) =>
-          p.id === item.id ||
-          p.id === item.productId ||
-          (item.name && p.name.toLowerCase() === String(item.name).toLowerCase())
+          (item.productId && p.id === item.productId) ||
+          (item.id && p.id === item.id) ||
+          (typeof item.name === "string" &&
+            p.name.toLowerCase() === item.name.trim().toLowerCase())
       );
 
       if (!product) {
@@ -87,10 +134,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const qty =
-        typeof item.quantity === "number" && Number.isInteger(item.quantity) && item.quantity > 0 && item.quantity <= 50
-          ? item.quantity
-          : 1;
+      const qty = item.quantity as number;
       // Always use authoritative server-side Product.price
       const itemPrice = product.price;
       subtotal += itemPrice * qty;
@@ -111,17 +155,20 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Validate optional coupon strictly server-side
+    subtotal = Math.round(subtotal * 100) / 100;
+
+    // Validate optional coupon strictly server-side & apply Pass discount (non-stacking max)
     let couponId: string | null = null;
-    let discount = 0;
-    if (couponCode) {
+    let couponUsageLimit: number | null = null;
+    let couponDiscount = 0;
+    if (couponCode !== undefined && couponCode !== null && String(couponCode).trim() !== "") {
       const dbCoupon = await prisma.coupon.findUnique({
         where: { code: String(couponCode).toUpperCase().trim() },
       });
       if (
         !dbCoupon ||
         !dbCoupon.isActive ||
-        (dbCoupon.validUntil && new Date() > dbCoupon.validUntil) ||
+        (dbCoupon.validUntil && new Date() > new Date(dbCoupon.validUntil)) ||
         (dbCoupon.usageLimit !== null && dbCoupon.usageCount >= dbCoupon.usageLimit) ||
         (dbCoupon.userId && dbCoupon.userId !== authUser.id) ||
         subtotal < dbCoupon.minOrderAmount
@@ -132,19 +179,31 @@ export async function POST(req: NextRequest) {
         );
       }
       couponId = dbCoupon.id;
-      discount =
-        dbCoupon.discountType === "PERCENTAGE"
-          ? Math.round((subtotal * dbCoupon.discountValue) / 100)
-          : dbCoupon.discountValue;
+      couponUsageLimit = dbCoupon.usageLimit;
+      if (dbCoupon.discountType === "PERCENTAGE") {
+        const calculated = Math.round((subtotal * dbCoupon.discountValue) / 100);
+        couponDiscount =
+          dbCoupon.maxDiscount !== null && dbCoupon.maxDiscount !== undefined
+            ? Math.min(calculated, dbCoupon.maxDiscount)
+            : calculated;
+      } else {
+        couponDiscount = Math.min(dbCoupon.discountValue, subtotal);
+      }
     }
 
-    discount = Math.min(subtotal, Math.max(0, discount));
-    const finalAmount = Math.max(0, subtotal - discount);
+    const passRes = await calculateFoodOrderPassDiscount(authUser.id, subtotal);
+    const passDiscount = passRes?.discountAmount || 0;
+    let discount = Math.max(couponDiscount, passDiscount);
+    discount = Math.min(subtotal, Math.max(0, Math.round(discount * 100) / 100));
+    const finalAmount = Math.max(0, Math.round((subtotal - discount) * 100) / 100);
     const walletUsed = finalAmount;
 
-    const orderNumber = `NF-${Math.floor(1000 + Math.random() * 9000)}`;
+    const orderNumber = `NF-${crypto.randomInt(1000, 10000)}-${crypto
+      .randomBytes(2)
+      .toString("hex")
+      .toUpperCase()}`;
 
-    // 3. In an atomic Prisma transaction: verify & deduct balance conditionally to prevent race conditions
+    // 3. In an atomic Prisma transaction: verify & deduct balance conditionally and enforce coupon usage limit
     const { updatedUser, order } = await prisma.$transaction(async (tx) => {
       if (walletUsed > 0) {
         const debit = await tx.user.updateMany({
@@ -176,14 +235,21 @@ export async function POST(req: NextRequest) {
       }
 
       if (couponId) {
-        await tx.coupon.update({
-          where: { id: couponId },
+        const couponUpdate = await tx.coupon.updateMany({
+          where: {
+            id: couponId,
+            isActive: true,
+            ...(couponUsageLimit !== null
+              ? { usageCount: { lt: couponUsageLimit } }
+              : { usageLimit: null }),
+          },
           data: { usageCount: { increment: 1 } },
         });
-        await tx.rewardRedemption.updateMany({
-          where: { couponId, userId: authUser.id, status: RewardRedemptionStatus.ACTIVE },
-          data: { status: RewardRedemptionStatus.USED, usedAt: new Date() },
-        });
+        if (couponUpdate.count === 0) {
+          const err: any = new Error("Coupon usage limit reached or coupon is no longer active");
+          err.code = "COUPON_LIMIT_REACHED";
+          throw err;
+        }
       }
 
       const updatedUser = await tx.user.findUniqueOrThrow({
@@ -218,7 +284,7 @@ export async function POST(req: NextRequest) {
               amount: finalAmount,
               status: PaymentStatus.PAID,
               method: "WALLET",
-              razorpayPaymentId: `wallet_pay_${Date.now()}`,
+              razorpayPaymentId: `wallet_pay_${crypto.randomUUID()}`,
               razorpayOrderId: null,
               razorpaySignature: "wallet_verified",
             },
@@ -231,8 +297,22 @@ export async function POST(req: NextRequest) {
         },
       });
 
+      if (couponId) {
+        await tx.rewardRedemption.updateMany({
+          where: { couponId, userId: authUser.id, status: "ACTIVE" },
+          data: { status: "USED", usedAt: new Date(), orderId: order.id },
+        });
+      }
+
       return { updatedUser, order };
     });
+
+    // Non-fatal FuelPoints award (idempotent on ORDER_EARN:${order.id})
+    try {
+      await awardPurchaseFuelPoints(order.id);
+    } catch (fpErr) {
+      console.error("[FuelPoints] Non-fatal wallet checkout reward error:", fpErr);
+    }
 
     return NextResponse.json({
       success: true,
@@ -244,6 +324,9 @@ export async function POST(req: NextRequest) {
       walletBalance: updatedUser.passBalance,
       passBalance: updatedUser.passBalance,
       walletUsed,
+      discount,
+      couponDiscount,
+      passDiscount,
       message: "Order confirmed and paid with wallet balance",
     });
   } catch (error: any) {
@@ -259,13 +342,12 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    console.error("[Wallet Checkout Error]:", error);
-    return NextResponse.json(
-      {
-        success: false,
-        error: error.message || "Failed to process wallet checkout",
-      },
-      { status: 500 }
-    );
+    if (error?.code === "COUPON_LIMIT_REACHED") {
+      return NextResponse.json(
+        { success: false, error: error.message },
+        { status: 400 }
+      );
+    }
+    return safeErrorResponse(error, "Failed to process wallet checkout", 500);
   }
 }

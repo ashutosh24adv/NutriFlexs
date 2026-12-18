@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { z } from "zod";
+import { resolveAuthUser } from "@/lib/rewards-auth";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
+import { safeErrorResponse } from "@/lib/api-security";
 import {
   getAICoachContext,
   generateAICoachChatResponse,
@@ -11,10 +12,19 @@ import {
 
 export const dynamic = "force-dynamic";
 
+const chatMessageSchema = z.object({
+  message: z
+    .string()
+    .trim()
+    .min(1, "Message content cannot be empty.")
+    .max(2000, "Message must not exceed 2000 characters."),
+  conversationId: z.string().trim().min(1).max(100).optional(),
+});
+
 export async function GET(req: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    const userId = (session?.user as any)?.id;
+    const authUser = await resolveAuthUser(req);
+    const userId = authUser?.id;
 
     if (!userId) {
       return NextResponse.json({
@@ -42,19 +52,15 @@ export async function GET(req: NextRequest) {
       userGoal: context.user.primaryNutritionGoal,
       isAuthenticated: true,
     });
-  } catch (error: any) {
-    console.error("[API /api/ai-coach/chat GET] Error:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to load coaching conversation." },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to load coaching conversation.", 500);
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
     const clientIp = getClientIp(req);
-    const rateLimit = checkRateLimit({
+    const rateLimit = await checkDistributedRateLimit({
       key: `ai-coach:${clientIp}`,
       maxRequests: 20,
       windowMs: 5 * 60 * 1000,
@@ -69,18 +75,29 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
-    const { message, conversationId } = body;
-
-    if (!message || typeof message !== "string" || !message.trim()) {
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
       return NextResponse.json(
-        { success: false, error: "Message content cannot be empty." },
+        { success: false, error: "Invalid JSON payload." },
         { status: 400 }
       );
     }
 
-    const session = await getServerSession(authOptions);
-    const userId = (session?.user as any)?.id;
+    const parsed = chatMessageSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0]?.message || "Invalid message payload.";
+      return NextResponse.json(
+        { success: false, error: firstIssue },
+        { status: 400 }
+      );
+    }
+
+    const { message, conversationId } = parsed.data;
+
+    const authUser = await resolveAuthUser(req);
+    const userId = authUser?.id;
 
     // 1. Authenticated User Flow (Full Database Context & Message Persistence)
     if (userId) {
@@ -90,7 +107,7 @@ export async function POST(req: NextRequest) {
       ]);
 
       // Save incoming user message
-      await saveAIMessage(conv.id, "user", message.trim());
+      await saveAIMessage(conv.id, "user", message);
 
       // Format past messages for context window
       const history = (conv.messages || []).slice(-10).map((m: any) => ({
@@ -98,7 +115,7 @@ export async function POST(req: NextRequest) {
         content: m.content,
       }));
 
-      history.push({ role: "user", content: message.trim() });
+      history.push({ role: "user", content: message });
 
       // Generate AI response with context
       const aiResponse = await generateAICoachChatResponse({
@@ -122,10 +139,25 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 2. Guest User Flow (Instant AI guidance without DB persistence)
+    // 2. Guest User Flow (Instant AI guidance without DB persistence, stricter rate limit)
+    const guestLimit = await checkDistributedRateLimit({
+      key: `ai-coach-guest:${clientIp}`,
+      maxRequests: 10,
+      windowMs: 5 * 60 * 1000,
+    });
+    if (!guestLimit.allowed) {
+      return NextResponse.json(
+        { success: false, error: "Guest AI Coach limit reached. Sign in or wait a moment." },
+        {
+          status: 429,
+          headers: { "Retry-After": Math.ceil(guestLimit.resetMs / 1000).toString() },
+        }
+      );
+    }
+
     const guestContext = await getAICoachContext(null);
     const guestResponse = await generateAICoachChatResponse({
-      messages: [{ role: "user", content: message.trim() }],
+      messages: [{ role: "user", content: message }],
       context: guestContext,
     });
 
@@ -141,14 +173,11 @@ export async function POST(req: NextRequest) {
       },
       todaySummary: guestContext.todaySummary,
     });
-  } catch (error: any) {
-    console.error("[API /api/ai-coach/chat POST] Error:", error);
-    return NextResponse.json(
-      {
-        success: false,
-        error: error.message || "AI Coach is momentarily unavailable. Please retry in a moment.",
-      },
-      { status: 500 }
+  } catch (error: unknown) {
+    return safeErrorResponse(
+      error,
+      "AI Coach is momentarily unavailable. Please retry in a moment.",
+      500
     );
   }
 }

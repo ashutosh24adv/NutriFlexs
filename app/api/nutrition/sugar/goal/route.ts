@@ -1,11 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { resolveAuthUser } from "@/lib/rewards-auth";
+import { safeErrorResponse } from "@/lib/api-security";
 import { updateSugarGoalSchema } from "@/lib/validations/nutrition.schema";
-import { updateSugarGoal } from "@/services/nutrition.service";
+import { getNutritionGoals, updateSugarGoal } from "@/services/nutrition.service";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+
+export async function GET(req: NextRequest) {
+  try {
+    const authUser = await resolveAuthUser(req);
+    const userId = authUser?.id;
+    if (!userId) {
+      return NextResponse.json(
+        { success: false, error: "Authentication required" },
+        { status: 401 }
+      );
+    }
+
+    const goals = await getNutritionGoals(userId);
+    return NextResponse.json({
+      success: true,
+      sugarTarget: goals?.sugarTarget ?? 35,
+      addedSugarTarget: goals?.addedSugarTarget ?? 25,
+    });
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to load sugar goals", 500);
+  }
+}
 
 export async function POST(req: NextRequest) {
   return handleUpdate(req);
@@ -17,8 +39,8 @@ export async function PUT(req: NextRequest) {
 
 async function handleUpdate(req: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    const userId = (session?.user as any)?.id;
+    const authUser = await resolveAuthUser(req);
+    const userId = authUser?.id;
     if (!userId) {
       return NextResponse.json(
         { success: false, error: "Authentication required" },
@@ -26,7 +48,14 @@ async function handleUpdate(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json(
+        { success: false, error: "Invalid request payload" },
+        { status: 400 }
+      );
+    }
+
     const parsed = updateSugarGoalSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -46,11 +75,7 @@ async function handleUpdate(req: NextRequest) {
       sugarTarget: result.sugarTarget,
       addedSugarTarget: result.addedSugarTarget,
     });
-  } catch (error: any) {
-    console.error("Error updating sugar goals:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to update sugar goals" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to update sugar goals", 500);
   }
 }

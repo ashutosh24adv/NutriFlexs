@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { resolveAuthUser } from "@/lib/rewards-auth";
 import { safeErrorResponse } from "@/lib/api-security";
 import {
   cartAddSchema,
@@ -20,10 +19,9 @@ import {
 
 export const dynamic = "force-dynamic";
 
-async function requireCustomerUserId() {
-  const session = await getServerSession(authOptions);
-  const sessionUser = session?.user as { id?: string; role?: string } | undefined;
-  if (!sessionUser?.id) {
+async function requireCustomerUserId(request: Request) {
+  const authUser = await resolveAuthUser(request);
+  if (!authUser?.id) {
     return {
       error: NextResponse.json(
         { success: false, error: "Authentication required" },
@@ -31,12 +29,12 @@ async function requireCustomerUserId() {
       ),
     };
   }
-  return { userId: sessionUser.id };
+  return { userId: authUser.id };
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const auth = await requireCustomerUserId();
+    const auth = await requireCustomerUserId(request);
     if (auth.error) return auth.error;
 
     const cart = await getCustomerCart(auth.userId);
@@ -48,7 +46,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const auth = await requireCustomerUserId();
+    const auth = await requireCustomerUserId(request);
     if (auth.error) return auth.error;
 
     const body = await request.json().catch(() => null);
@@ -103,7 +101,7 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    const auth = await requireCustomerUserId();
+    const auth = await requireCustomerUserId(request);
     if (auth.error) return auth.error;
 
     const body = await request.json().catch(() => null);
@@ -167,7 +165,7 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const auth = await requireCustomerUserId();
+    const auth = await requireCustomerUserId(request);
     if (auth.error) return auth.error;
 
     const { searchParams } = new URL(request.url);
