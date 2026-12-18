@@ -125,7 +125,10 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
             {quantity === 0 ? (
               <TouchableOpacity
                 activeOpacity={0.8}
-                onPress={onAdd}
+                onPress={(e?: any) => {
+                  e?.stopPropagation?.();
+                  onAdd?.();
+                }}
                 style={styles.addButton}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
@@ -135,7 +138,10 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
               <View style={styles.stepperContainer}>
                 <TouchableOpacity
                   activeOpacity={0.7}
-                  onPress={onDecrement}
+                  onPress={(e?: any) => {
+                    e?.stopPropagation?.();
+                    onDecrement?.();
+                  }}
                   style={styles.stepperActionBtn}
                   hitSlop={{ top: 6, bottom: 6, left: 6, right: 4 }}
                 >
@@ -146,7 +152,10 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
 
                 <TouchableOpacity
                   activeOpacity={0.7}
-                  onPress={onIncrement}
+                  onPress={(e?: any) => {
+                    e?.stopPropagation?.();
+                    onIncrement?.();
+                  }}
                   style={styles.stepperActionBtn}
                   hitSlop={{ top: 6, bottom: 6, left: 4, right: 6 }}
                 >

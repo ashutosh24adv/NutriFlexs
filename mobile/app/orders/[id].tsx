@@ -7,8 +7,11 @@ import {
   StyleSheet,
   Platform,
   RefreshControl,
+  Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
   Check,
@@ -18,10 +21,12 @@ import {
   ChevronRight,
   XCircle,
 } from 'lucide-react-native';
-import Svg, { Circle, Rect } from 'react-native-svg';
+import Svg, { Circle } from 'react-native-svg';
 import { getAuthToken } from '../../src/services/apiClient';
 import { getCandidateApiUrls } from '../../src/config/api';
 import { useCartStore } from '../../src/store/cartStore';
+import { useAuthStore } from '../../src/store/useAuthStore';
+import { QrCodeSvg } from '../../src/components/order/QrCodeSvg';
 import { CardSkeleton, StateView } from '../../src/components/ui';
 import { colors } from '../../src/theme/colors';
 
@@ -100,19 +105,22 @@ function computeRemainingSeconds(order: TrackedOrder | null): number {
 
 export default function OrderTrackerScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ id?: string }>();
+  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ id?: string; synced?: string }>();
   const rawParamId = Array.isArray(params?.id) ? params.id[0] : params?.id;
   const orderId = rawParamId || '';
-  const { kioskName } = useCartStore();
+  const { kioskName, lastSyncedOrderId } = useCartStore();
 
   const [order, setOrder] = useState<TrackedOrder | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [isCancelling, setIsCancelling] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [secondsRemaining, setSecondsRemaining] = useState<number>(300);
 
   const pollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const orderLoadedRef = useRef<boolean>(false);
+  const fullDetailsRef = useRef<Partial<TrackedOrder> | null>(null);
 
   const stopPolling = useCallback(() => {
     if (pollIntervalRef.current) {
@@ -146,50 +154,48 @@ export default function OrderTrackerScreen() {
           if (clean) headers.Authorization = `Bearer ${clean}`;
         }
 
-        let resolvedOrder: TrackedOrder | null = null;
+        const fetchStatusCandidate = async (): Promise<Partial<TrackedOrder> | null> => {
+          const statusUrls = getCandidateApiUrls(
+            `/api/orders/${encodeURIComponent(orderId)}/status`
+          );
+          for (const url of statusUrls) {
+            if (!url) continue;
+            try {
+              const controller = new AbortController();
+              const timer = setTimeout(() => controller.abort(), 6000);
+              const res = await fetch(url, {
+                method: 'GET',
+                headers,
+                signal: controller.signal,
+              });
+              clearTimeout(timer);
 
-        // 1. Primary: GET /api/orders/[id]/status
-        const statusUrls = getCandidateApiUrls(
-          `/api/orders/${encodeURIComponent(orderId)}/status`
-        );
-        for (const url of statusUrls) {
-          if (!url) continue;
-          try {
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 6000);
-            const res = await fetch(url, {
-              method: 'GET',
-              headers,
-              signal: controller.signal,
-            });
-            clearTimeout(timer);
-
-            if (res.ok) {
-              const data = await res.json();
-              const candidate = data?.order || (data?.status ? data : null);
-              if (candidate) {
-                resolvedOrder = {
-                  id: candidate.id || orderId,
-                  orderNumber: candidate.orderNumber || orderId,
-                  status: candidate.status || 'ORDER_PLACED',
-                  estimatedPrepMinutes: candidate.estimatedPrepMinutes ?? 5,
-                  createdAt: candidate.createdAt,
-                  totalAmount: candidate.totalAmount,
-                  totalProtein: candidate.totalProtein,
-                  totalCalories: candidate.totalCalories,
-                  outlet: candidate.outlet,
-                  items: candidate.items,
-                };
-                break;
+              if (res.ok) {
+                const data = await res.json();
+                const candidate = data?.order || (data?.status ? data : null);
+                if (candidate) {
+                  return {
+                    id: candidate.id || orderId,
+                    orderNumber: candidate.orderNumber || orderId,
+                    status: candidate.status || 'ORDER_PLACED',
+                    estimatedPrepMinutes: candidate.estimatedPrepMinutes ?? 5,
+                    createdAt: candidate.createdAt,
+                    totalAmount: candidate.totalAmount,
+                    totalProtein: candidate.totalProtein,
+                    totalCalories: candidate.totalCalories,
+                    outlet: candidate.outlet,
+                    items: candidate.items,
+                  };
+                }
               }
+            } catch {
+              // Try next candidate
             }
-          } catch {
-            // Try next candidate
           }
-        }
+          return null;
+        };
 
-        // 2. Fallback: GET /api/mobile/orders and match by id or orderNumber
-        if (!resolvedOrder) {
+        const fetchMobileOrderMatch = async (): Promise<TrackedOrder | null> => {
           const mobileOrderUrls = getCandidateApiUrls('/api/mobile/orders');
           for (const url of mobileOrderUrls) {
             if (!url) continue;
@@ -214,13 +220,85 @@ export default function OrderTrackerScreen() {
                   (o) => o?.id === orderId || o?.orderNumber === orderId
                 );
                 if (match) {
-                  resolvedOrder = match;
-                  break;
+                  return match;
                 }
               }
             } catch {
               // Try next candidate
             }
+          }
+          return null;
+        };
+
+        const needsFullDetails =
+          isInitialOrManual ||
+          !fullDetailsRef.current?.items?.length ||
+          !fullDetailsRef.current?.outlet;
+
+        const [statusCandidate, mobileMatch] = await Promise.all([
+          fetchStatusCandidate(),
+          needsFullDetails ? fetchMobileOrderMatch() : Promise.resolve(null),
+        ]);
+
+        let resolvedOrder: TrackedOrder | null = null;
+        if (statusCandidate || mobileMatch) {
+          const mergedItems =
+            mobileMatch?.items && mobileMatch.items.length > 0
+              ? mobileMatch.items
+              : statusCandidate?.items && statusCandidate.items.length > 0
+              ? statusCandidate.items
+              : fullDetailsRef.current?.items;
+          const mergedOutlet =
+            mobileMatch?.outlet ||
+            statusCandidate?.outlet ||
+            fullDetailsRef.current?.outlet;
+
+          resolvedOrder = {
+            ...(fullDetailsRef.current || {}),
+            ...(mobileMatch || {}),
+            ...(statusCandidate || {}),
+            id:
+              statusCandidate?.id ||
+              mobileMatch?.id ||
+              fullDetailsRef.current?.id ||
+              orderId,
+            orderNumber:
+              mobileMatch?.orderNumber ||
+              statusCandidate?.orderNumber ||
+              fullDetailsRef.current?.orderNumber ||
+              orderId,
+            status:
+              statusCandidate?.status ||
+              mobileMatch?.status ||
+              fullDetailsRef.current?.status ||
+              'ORDER_PLACED',
+            estimatedPrepMinutes:
+              statusCandidate?.estimatedPrepMinutes ??
+              mobileMatch?.estimatedPrepMinutes ??
+              fullDetailsRef.current?.estimatedPrepMinutes ??
+              5,
+            createdAt:
+              statusCandidate?.createdAt ||
+              mobileMatch?.createdAt ||
+              fullDetailsRef.current?.createdAt,
+            totalAmount:
+              mobileMatch?.totalAmount ??
+              statusCandidate?.totalAmount ??
+              fullDetailsRef.current?.totalAmount,
+            totalProtein:
+              mobileMatch?.totalProtein ??
+              statusCandidate?.totalProtein ??
+              fullDetailsRef.current?.totalProtein,
+            totalCalories:
+              mobileMatch?.totalCalories ??
+              statusCandidate?.totalCalories ??
+              fullDetailsRef.current?.totalCalories,
+            outlet: mergedOutlet,
+            items: mergedItems,
+          };
+
+          if (mergedItems?.length || mergedOutlet) {
+            fullDetailsRef.current = resolvedOrder;
           }
         }
 
@@ -251,6 +329,7 @@ export default function OrderTrackerScreen() {
   // Initial fetch + 5-second background polling (stops on COMPLETED / CANCELLED)
   useEffect(() => {
     orderLoadedRef.current = false;
+    fullDetailsRef.current = null;
     fetchOrderStatus(true);
 
     pollIntervalRef.current = setInterval(() => {
@@ -279,6 +358,80 @@ export default function OrderTrackerScreen() {
     setRefreshing(true);
     await fetchOrderStatus(true);
   }, [fetchOrderStatus]);
+
+  const handleCancelOrder = useCallback(() => {
+    if (!order || isCancelling) return;
+    Alert.alert(
+      'Cancel Order?',
+      'Are you sure you want to cancel this order? Any wallet amount used will be refunded immediately.',
+      [
+        { text: 'Keep Order', style: 'cancel' },
+        {
+          text: 'Yes, Cancel',
+          style: 'destructive',
+          onPress: async () => {
+            setIsCancelling(true);
+            try {
+              const token = await getAuthToken();
+              const headers: Record<string, string> = {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+              };
+              if (token) {
+                const clean = token.startsWith('Bearer ') ? token.slice(7).trim() : token.trim();
+                if (clean) headers.Authorization = `Bearer ${clean}`;
+              }
+
+              const targetId = order.id || orderId;
+              const urls = getCandidateApiUrls(
+                `/api/orders/${encodeURIComponent(targetId)}/status`
+              );
+              let cancelled = false;
+              let errMsg = 'Unable to cancel this order right now.';
+
+              for (const url of urls) {
+                if (!url) continue;
+                try {
+                  const controller = new AbortController();
+                  const timer = setTimeout(() => controller.abort(), 8000);
+                  const res = await fetch(url, {
+                    method: 'POST',
+                    headers,
+                    signal: controller.signal,
+                    body: JSON.stringify({
+                      status: 'CANCELLED',
+                      reason: 'Cancelled by customer',
+                    }),
+                  });
+                  clearTimeout(timer);
+                  const data = await res.json().catch(() => ({}));
+                  if (res.ok && data?.success) {
+                    cancelled = true;
+                    break;
+                  }
+                  if (data?.error) errMsg = data.error;
+                  if (res.status >= 400 && res.status < 500) break;
+                } catch {
+                  // Try next candidate URL
+                }
+              }
+
+              if (cancelled) {
+                stopPolling();
+                setOrder((prev) => (prev ? { ...prev, status: 'CANCELLED' } : prev));
+                useAuthStore.fetchMe?.().catch(() => {});
+                Alert.alert('Order Cancelled', 'Your order has been cancelled.');
+              } else {
+                Alert.alert('Cannot Cancel Order', errMsg);
+              }
+            } finally {
+              setIsCancelling(false);
+            }
+          },
+        },
+      ]
+    );
+  }, [order, orderId, isCancelling, stopPolling]);
 
   const minutes = Math.floor(secondsRemaining / 60);
   const seconds = secondsRemaining % 60;
@@ -336,10 +489,17 @@ export default function OrderTrackerScreen() {
     order?.totalCalories ??
     Math.round(parsedItems.reduce((sum, i) => sum + i.calories, 0));
 
+  const syncedFlag = Array.isArray(params?.synced) ? params.synced[0] : params?.synced;
+  const isDiarySynced =
+    syncedFlag === '1' ||
+    Boolean(order?.id && lastSyncedOrderId === order.id) ||
+    Boolean((order as any)?.diarySynced);
+  const qrPayload = `NUTRIFLEX:${displayPin}|${order?.id || orderId}`;
+
   return (
     <View style={styles.container}>
       {/* Top Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(insets.top + 8, 12) }]}>
         <TouchableOpacity
           activeOpacity={0.7}
           onPress={() => router.replace('/(order)/orders')}
@@ -501,64 +661,22 @@ export default function OrderTrackerScreen() {
               </View>
 
               <View style={styles.qrContainer}>
-                <Svg width={130} height={130} viewBox="0 0 130 130">
-                  <Rect x={0} y={0} width={130} height={130} fill="#FFFFFF" />
-                  <Rect x={10} y={10} width={34} height={34} fill="#2F7D16" rx={6} />
-                  <Rect x={15} y={15} width={24} height={24} fill="#FFFFFF" rx={4} />
-                  <Rect x={20} y={20} width={14} height={14} fill="#2F7D16" rx={2} />
-
-                  <Rect x={86} y={10} width={34} height={34} fill="#2F7D16" rx={6} />
-                  <Rect x={91} y={15} width={24} height={24} fill="#FFFFFF" rx={4} />
-                  <Rect x={96} y={20} width={14} height={14} fill="#2F7D16" rx={2} />
-
-                  <Rect x={10} y={86} width={34} height={34} fill="#2F7D16" rx={6} />
-                  <Rect x={15} y={91} width={24} height={24} fill="#FFFFFF" rx={4} />
-                  <Rect x={20} y={96} width={14} height={14} fill="#2F7D16" rx={2} />
-
-                  <Rect x={52} y={14} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={66} y={14} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={52} y={28} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={66} y={28} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={52} y={42} width={22} height={8} fill="#2F7D16" />
-
-                  <Rect x={14} y={54} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={28} y={54} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={42} y={54} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={56} y={54} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={70} y={54} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={84} y={54} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={98} y={54} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={112} y={54} width={8} height={8} fill="#2F7D16" />
-
-                  <Rect x={14} y={68} width={14} height={8} fill="#2F7D16" />
-                  <Rect x={38} y={68} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={54} y={68} width={22} height={8} fill="#2F7D16" />
-                  <Rect x={86} y={68} width={14} height={8} fill="#2F7D16" />
-                  <Rect x={108} y={68} width={12} height={8} fill="#2F7D16" />
-
-                  <Rect x={52} y={86} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={66} y={86} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={80} y={86} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={100} y={86} width={16} height={8} fill="#2F7D16" />
-
-                  <Rect x={52} y={100} width={22} height={8} fill="#2F7D16" />
-                  <Rect x={82} y={100} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={100} y={100} width={16} height={8} fill="#2F7D16" />
-
-                  <Rect x={52} y={114} width={8} height={8} fill="#2F7D16" />
-                  <Rect x={68} y={114} width={16} height={8} fill="#2F7D16" />
-                  <Rect x={92} y={114} width={24} height={8} fill="#2F7D16" />
-                </Svg>
+                <QrCodeSvg
+                  value={qrPayload}
+                  size={136}
+                  fgColor="#2F7D16"
+                  bgColor="#FFFFFF"
+                />
               </View>
 
-              <View style={styles.autoLogBadge}>
-                <CheckCircle2 size={16} color="#2F7D16" />
-                <Text style={styles.autoLogBadgeText}>
-                  {statusUpper === 'COMPLETED'
-                    ? 'Synced to Health Diary'
-                    : 'Auto-Syncs with Health Diary'}
-                </Text>
-              </View>
+              {isDiarySynced && (
+                <View style={styles.autoLogBadge}>
+                  <CheckCircle2 size={16} color="#2F7D16" />
+                  <Text style={styles.autoLogBadgeText}>
+                    Synced to Health Diary
+                  </Text>
+                </View>
+              )}
             </View>
 
             {/* 3-Step Kitchen Progress Stepper */}
@@ -714,12 +832,30 @@ export default function OrderTrackerScreen() {
                 <ChevronRight size={16} color="#2F7D16" />
               </TouchableOpacity>
             </View>
+
+            {statusUpper === 'ORDER_PLACED' && order && (
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={handleCancelOrder}
+                disabled={isCancelling}
+                style={[styles.cancelOrderBtn, isCancelling && { opacity: 0.65 }]}
+              >
+                {isCancelling ? (
+                  <ActivityIndicator size="small" color="#DC2626" />
+                ) : (
+                  <XCircle size={16} color="#DC2626" />
+                )}
+                <Text style={styles.cancelOrderText}>
+                  {isCancelling ? 'Cancelling Order...' : 'Cancel Order'}
+                </Text>
+              </TouchableOpacity>
+            )}
           </>
         )}
       </ScrollView>
 
       {/* Bottom Sticky Action */}
-      <View style={styles.bottomBar}>
+      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={() => router.replace('/(order)')}
@@ -1112,6 +1248,23 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#2F7D16',
     flex: 1,
+  },
+  cancelOrderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 12,
+    paddingVertical: 12,
+    marginBottom: 16,
+  },
+  cancelOrderText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#DC2626',
   },
   bottomBar: {
     backgroundColor: '#FFFFFF',

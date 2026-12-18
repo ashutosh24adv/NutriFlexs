@@ -7,10 +7,12 @@ import {
   Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useCartStore } from '../store/cartStore';
 
 export interface FloatingCartBarProps {
   itemCount: number;
   totalAmount: number;
+  kioskName?: string;
   pickupSlot?: string;
   onViewCart?: () => void;
   bottomOffset?: number;
@@ -19,11 +21,14 @@ export interface FloatingCartBarProps {
 export const FloatingCartBar: React.FC<FloatingCartBarProps> = ({
   itemCount,
   totalAmount,
+  kioskName: propKioskName,
   pickupSlot = '⚡ Pickup in 5 mins',
   onViewCart,
   bottomOffset = 16,
 }) => {
   const router = useRouter();
+  const { kioskName: storeKioskName } = useCartStore();
+  const activeKioskName = propKioskName || storeKioskName || 'Express Kiosk';
 
   if (itemCount <= 0) return null;
 
@@ -53,8 +58,8 @@ export const FloatingCartBar: React.FC<FloatingCartBarProps> = ({
           <Text style={styles.itemsPriceText}>
             {itemCount} {itemCount === 1 ? 'Item' : 'Items'} | ₹{totalAmount}
           </Text>
-          <Text style={styles.slotSubtext}>
-            Cult.fit HSR • {pickupSlot}
+          <Text style={styles.slotSubtext} numberOfLines={1}>
+            {activeKioskName} • {pickupSlot}
           </Text>
         </View>
 

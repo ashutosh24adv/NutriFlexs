@@ -31,45 +31,7 @@ export interface KioskLocation {
   isAvailable?: boolean;
 }
 
-export const PARTNER_KIOSKS: KioskLocation[] = [
-  {
-    id: 'hsr',
-    outletId: null,
-    name: 'Cult.fit HSR Layout',
-    distance: '50m',
-    status: 'OPEN',
-    prepTime: '~5 MIN PREP',
-    isPopular: true,
-    isAvailable: true,
-  },
-  {
-    id: 'indiranagar',
-    outletId: null,
-    name: 'Cult.fit Indiranagar',
-    distance: '1.2km',
-    status: 'OPEN',
-    prepTime: '~5 MIN PREP',
-    isAvailable: true,
-  },
-  {
-    id: 'koramangala',
-    outletId: null,
-    name: "Gold's Gym Koramangala",
-    distance: '2.4km',
-    status: 'OPEN',
-    prepTime: '~5 MIN PREP',
-    isAvailable: true,
-  },
-  {
-    id: 'bandra',
-    outletId: null,
-    name: 'Nitrro Wellness Bandra',
-    distance: '4.1km',
-    status: 'OPEN',
-    prepTime: '~5 MIN PREP',
-    isAvailable: true,
-  },
-];
+export const PARTNER_KIOSKS: KioskLocation[] = [];
 
 interface KioskPickerModalProps {
   visible: boolean;
@@ -124,7 +86,8 @@ export const KioskPickerModal: React.FC<KioskPickerModalProps> = ({
   onSelectKiosk,
   onSelectOutlet,
 }) => {
-  const { outletId: storeOutletId } = useCartStore();
+  const { outletId: storeOutletId, kioskName: storeKioskName } = useCartStore();
+  const activeSelectedKiosk = selectedKiosk || storeKioskName;
   const [kiosks, setKiosks] = useState<KioskLocation[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -150,12 +113,10 @@ export const KioskPickerModal: React.FC<KioskPickerModalProps> = ({
           const data = await res.json();
           const gyms = Array.isArray(data?.gyms) ? data.gyms : [];
           const mapped = mapGymsToKiosks(gyms);
-          if (mapped.length > 0) {
-            setKiosks(mapped);
-            setLoadError(null);
-            setIsLoading(false);
-            return;
-          }
+          setKiosks(mapped);
+          setLoadError(null);
+          setIsLoading(false);
+          return;
         }
       } catch {
         // Try next candidate URL
@@ -163,7 +124,7 @@ export const KioskPickerModal: React.FC<KioskPickerModalProps> = ({
     }
 
     setIsLoading(false);
-    setLoadError('Unable to reach NutriFlexs servers. Showing cached partner kiosks.');
+    setLoadError('Unable to load partner kiosks from NutriFlexs servers.');
   }, []);
 
   useEffect(() => {
@@ -172,7 +133,7 @@ export const KioskPickerModal: React.FC<KioskPickerModalProps> = ({
     }
   }, [visible, kiosks.length, fetchGyms]);
 
-  const displayedKiosks = kiosks.length > 0 ? kiosks : PARTNER_KIOSKS;
+  const displayedKiosks = kiosks;
 
   return (
     <Modal
@@ -211,7 +172,7 @@ export const KioskPickerModal: React.FC<KioskPickerModalProps> = ({
             </TouchableOpacity>
           </View>
 
-          {loadError && (
+          {loadError && kiosks.length > 0 && (
             <View style={styles.offlineBanner}>
               <Text style={styles.offlineBannerText}>{loadError}</Text>
               <TouchableOpacity onPress={fetchGyms} activeOpacity={0.75}>
@@ -231,6 +192,14 @@ export const KioskPickerModal: React.FC<KioskPickerModalProps> = ({
                 <CardSkeleton height={76} />
                 <CardSkeleton height={76} />
               </>
+            ) : loadError && displayedKiosks.length === 0 ? (
+              <StateView
+                variant="error"
+                title="Could not load kiosks"
+                description={loadError}
+                actionLabel="Retry"
+                onAction={fetchGyms}
+              />
             ) : displayedKiosks.length === 0 ? (
               <StateView
                 variant="empty"
@@ -243,11 +212,11 @@ export const KioskPickerModal: React.FC<KioskPickerModalProps> = ({
               displayedKiosks.map((kiosk) => {
                 const isSelected = Boolean(
                   (storeOutletId && kiosk.outletId && storeOutletId === kiosk.outletId) ||
-                    (selectedKiosk &&
-                      (selectedKiosk === kiosk.name ||
-                        selectedKiosk === kiosk.gymName ||
-                        kiosk.name.toLowerCase().includes(selectedKiosk.toLowerCase()) ||
-                        selectedKiosk.toLowerCase().includes(kiosk.name.toLowerCase())))
+                    (activeSelectedKiosk &&
+                      (activeSelectedKiosk === kiosk.name ||
+                        activeSelectedKiosk === kiosk.gymName ||
+                        kiosk.name.toLowerCase().includes(activeSelectedKiosk.toLowerCase()) ||
+                        activeSelectedKiosk.toLowerCase().includes(kiosk.name.toLowerCase())))
                 );
 
                 return (

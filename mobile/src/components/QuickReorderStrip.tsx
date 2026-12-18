@@ -9,6 +9,7 @@ import {
   Platform,
 } from 'react-native';
 import Svg, { Polygon } from 'react-native-svg';
+import { useCartStore } from '../store/cartStore';
 
 export interface QuickReorderItem {
   id: string;
@@ -26,6 +27,7 @@ export interface QuickReorderStripProps {
   items?: QuickReorderItem[];
   onReorder: (item: QuickReorderItem) => void;
   cartQuantities?: Record<string, number>;
+  kioskName?: string;
 }
 
 const DEFAULT_REORDER_ITEMS: QuickReorderItem[] = [];
@@ -34,7 +36,11 @@ export const QuickReorderStrip: React.FC<QuickReorderStripProps> = ({
   items = DEFAULT_REORDER_ITEMS,
   onReorder,
   cartQuantities = {},
+  kioskName: propKioskName,
 }) => {
+  const { kioskName: storeKioskName } = useCartStore();
+  const activeKioskName = propKioskName || storeKioskName || 'Express Kiosk';
+
   if (!items || items.length === 0) return null;
 
   return (
@@ -45,7 +51,9 @@ export const QuickReorderStrip: React.FC<QuickReorderStripProps> = ({
           <Text style={styles.headerIcon}>⚡</Text>
           <Text style={styles.headerTitle}>Order Again in 1 Tap</Text>
         </View>
-        <Text style={styles.headerSubtitle}>Cult.fit HSR Express</Text>
+        <Text style={styles.headerSubtitle} numberOfLines={1}>
+          {activeKioskName} Express
+        </Text>
       </View>
 
       {/* Horizontal Mini-Card Scroll */}
@@ -140,6 +148,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     marginBottom: 10,
+    gap: 8,
   },
   titleWithIcon: {
     flexDirection: 'row',
@@ -158,6 +167,8 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#6B7280',
     fontWeight: '500',
+    flexShrink: 1,
+    textAlign: 'right',
   },
   scrollList: {
     paddingHorizontal: 16,

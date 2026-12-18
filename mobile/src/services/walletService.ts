@@ -1,7 +1,7 @@
 import { getCandidateApiUrls } from '../config/api';
 import { getAuthToken } from './apiClient';
 import RazorpayCheckout from 'react-native-razorpay';
-import { useAuthStore } from '../store/authStore';
+import { useAuthStore } from '../store/useAuthStore';
 
 export interface WalletOrderResult {
   orderId: string;
@@ -147,9 +147,6 @@ export async function executeRazorpayWalletRecharge(
     throw new Error('Please enter a valid amount to recharge');
   }
 
-  onStatusUpdate?.('Creating recharge order...');
-  const orderData = await createWalletOrder(amount);
-
   const isNativeRazorpayAvailable =
     typeof RazorpayCheckout !== 'undefined' &&
     typeof (RazorpayCheckout as any)?.open === 'function';
@@ -159,6 +156,9 @@ export async function executeRazorpayWalletRecharge(
       'Razorpay native module is not available in this environment. Please run in an Expo Development Build or native device.'
     );
   }
+
+  onStatusUpdate?.('Creating recharge order...');
+  const orderData = await createWalletOrder(amount);
 
   onStatusUpdate?.('Launching 100% Secure Payment...');
   const rzpKey = orderData.keyId || process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID;
@@ -173,7 +173,7 @@ export async function executeRazorpayWalletRecharge(
     currency: orderData.currency || 'INR',
     name: 'NutriFlexs',
     description: `NutriFlexs Wallet Top-Up (₹${amount})`,
-    image: 'https://nutriflexs.com/logo.png',
+    image: 'https://nutri-flexs.vercel.app/logo.png',
     prefill: {
       email: user?.email || '',
       contact: user?.phone || '',
@@ -301,7 +301,7 @@ export async function validateCoupon(code: string, subtotal: number): Promise<{
   }
 
   if (cleanCode === 'FIT50') {
-    if (subtotal >= 200) {
+    if (subtotal >= 250) {
       return {
         valid: true,
         code: 'FIT50',
@@ -313,7 +313,7 @@ export async function validateCoupon(code: string, subtotal: number): Promise<{
         valid: false,
         code: 'FIT50',
         discount: 0,
-        error: 'FIT50 requires a minimum order of ₹200',
+        error: 'FIT50 requires a minimum cart total of ₹250',
       };
     }
   }

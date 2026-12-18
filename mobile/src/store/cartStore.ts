@@ -7,6 +7,8 @@ export interface CartItem {
   price: number;
   quantity: number;
   proteinGrams: number;
+  carbsGrams?: number;
+  fatsGrams?: number;
   calories: number;
   prepTimeMinutes: number;
   isVeg: boolean;
@@ -26,10 +28,11 @@ export interface CartState {
   kioskName: string;
   kioskLocation: string;
   activeOrderId: string | null;
+  lastSyncedOrderId: string | null;
 }
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DEFAULT_KIOSK_NAME = 'Cult.fit HSR Layout';
+const DEFAULT_KIOSK_NAME = 'Express Kiosk';
 const DEFAULT_FOOD_IMAGE =
   'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80';
 
@@ -68,13 +71,16 @@ let state: CartState = {
   kioskName: DEFAULT_KIOSK_NAME,
   kioskLocation: DEFAULT_KIOSK_NAME,
   activeOrderId: null,
+  lastSyncedOrderId: null,
 };
 
 const listeners = new Set<(s: CartState) => void>();
 const itemSyncTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let metaSyncTimer: ReturnType<typeof setTimeout> | null = null;
 let lastSyncedToken: string | null = null;
+let lastSyncAttemptAt = 0;
 let syncInFlight = false;
+const SYNC_COOLDOWN_MS = 15000;
 
 function notify() {
   for (const listener of listeners) {
@@ -151,6 +157,8 @@ function hydrateItemsFromServerCart(serverCart: any) {
       price: Number(p.price) || 0,
       quantity: Math.max(1, Number(entry.quantity) || 1),
       proteinGrams: Number(p.protein) || 0,
+      carbsGrams: Number(p.carbs) || 0,
+      fatsGrams: Number(p.fats) || 0,
       calories: Number(p.calories) || 0,
       prepTimeMinutes: Number(p.preparationTimeMinutes) || 5,
       isVeg: Boolean(p.isVeg ?? true),
@@ -197,10 +205,10 @@ function scheduleItemSync(productId: string, mode: 'add' | 'update' | 'remove') 
       return;
     }
 
-    if (mode === 'add' && latestQty === 1) {
+    if (mode === 'add') {
       requestCartApi('POST', '', {
         productId,
-        quantity: 1,
+        quantity: Math.min(20, latestQty),
         ...(isUuid(state.outletId) ? { outletId: state.outletId } : {}),
       }).catch(() => {});
       return;
@@ -246,10 +254,15 @@ export const cartActions = {
     const token = await getAuthenticatedSyncToken();
     if (!token) {
       lastSyncedToken = null;
+      lastSyncAttemptAt = 0;
       return;
     }
-    if (!force && lastSyncedToken === token) return;
+    const now = Date.now();
+    if (!force && (lastSyncedToken === token || now - lastSyncAttemptAt < SYNC_COOLDOWN_MS)) {
+      return;
+    }
 
+    lastSyncAttemptAt = now;
     syncInFlight = true;
     try {
       const localUuidItems = Object.values(state.items).filter((it) => isUuid(it.id));
@@ -283,17 +296,19 @@ export const cartActions = {
     }
   },
 
-  addItem: (item: Omit<CartItem, 'quantity'>) => {
+  addItem: (item: Omit<CartItem, 'quantity'> & { quantity?: number }) => {
     const current = state.items[item.id];
     const wasEmpty = !current;
+    const qtyToAdd = Math.max(1, Math.round(item.quantity ?? 1));
+    const { quantity: _ignored, ...itemRest } = item;
     state = {
       ...state,
       items: {
         ...state.items,
         [item.id]: {
-          ...item,
+          ...itemRest,
           imageUrl: resolveImageUrl(item.imageUrl),
-          quantity: (current?.quantity || 0) + 1,
+          quantity: (current?.quantity || 0) + qtyToAdd,
         },
       },
     };
@@ -350,6 +365,7 @@ export const cartActions = {
     }
     itemSyncTimers.clear();
     lastSyncedToken = null;
+    lastSyncAttemptAt = 0;
     state = {
       ...state,
       items: {},
@@ -407,34 +423,19 @@ export const cartActions = {
     notify();
   },
 
-  applyTrainerCode: (code: string): { success: boolean; message: string } => {
-    const cleaned = code.trim().toUpperCase();
-    if (!cleaned) {
-      return { success: false, message: 'Please enter a valid coupon code' };
-    }
-    if (cleaned === 'COACHAMIT' || cleaned === 'FIT10' || cleaned === 'TRAINER10' || cleaned === 'WELCOME10') {
-      state = {
-        ...state,
-        couponCode: cleaned,
-        couponDiscount: 0,
-        trainerCode: cleaned,
-        trainerDiscountApplied: true,
-        passApplied: false,
-      };
-      notify();
-      return { success: true, message: `Coupon code ${cleaned} applied` };
-    }
-    return { success: false, message: 'Invalid coupon code. Try WELCOME10 or FIT50' };
+  applyTrainerCode: (_code: string): { success: boolean; message: string } => {
+    return {
+      success: false,
+      message: 'Please apply and validate promo codes at Cart checkout.',
+    };
   },
 
   removeTrainerCode: () => {
-    state = {
-      ...state,
-      couponCode: '',
-      couponDiscount: 0,
-      trainerCode: '',
-      trainerDiscountApplied: false,
-    };
+    cartActions.removeCoupon();
+  },
+
+  setLastSyncedOrderId: (orderId: string | null) => {
+    state = { ...state, lastSyncedOrderId: orderId };
     notify();
   },
 
@@ -507,12 +508,7 @@ export function useCartStore() {
   const totalCalories = Math.round(itemsList.reduce((acc, it) => acc + it.calories * it.quantity, 0));
 
   let discount = current.couponDiscount || 0;
-  let discountLabel = current.couponCode ? `Coupon (${current.couponCode})` : '';
-
-  if (!discount && current.trainerDiscountApplied && current.trainerCode) {
-    discount = Math.round(itemTotal * 0.10);
-    discountLabel = `Coupon (${current.trainerCode} 10% OFF)`;
-  }
+  const discountLabel = current.couponCode ? `Coupon (${current.couponCode})` : '';
 
   discount = Math.min(itemTotal, Math.max(0, roundMoney(discount)));
   const netFood = Math.max(0, roundMoney(itemTotal - discount));
@@ -562,5 +558,6 @@ useCartStore.removeTrainerCode = cartActions.removeTrainerCode;
 useCartStore.setSelectedOutlet = cartActions.setSelectedOutlet;
 useCartStore.setKioskLocation = cartActions.setKioskLocation;
 useCartStore.placeOrder = cartActions.placeOrder;
+useCartStore.setLastSyncedOrderId = cartActions.setLastSyncedOrderId;
 
 export default useCartStore;

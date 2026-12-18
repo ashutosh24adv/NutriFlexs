@@ -3,10 +3,14 @@ import { View, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../src/theme/colors';
 import { DualModeHeader } from '../../src/components/DualModeHeader';
 
 export default function OrderLayout() {
+  const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(insets.bottom, 6);
+
   return (
     <View style={styles.container}>
       <StatusBar style="light" backgroundColor="#2F7D16" />
@@ -27,9 +31,9 @@ export default function OrderLayout() {
             backgroundColor: colors.surface,
             borderTopColor: colors.border,
             borderTopWidth: 1,
-            height: 60,
+            height: 54 + bottomInset,
             paddingTop: 4,
-            paddingBottom: 6,
+            paddingBottom: bottomInset,
           },
         }}
       >
@@ -41,20 +45,6 @@ export default function OrderLayout() {
             tabBarIcon: ({ focused, color, size }) => (
               <Ionicons
                 name={focused ? 'home' : 'home-outline'}
-                size={size || 22}
-                color={color}
-              />
-            ),
-          }}
-        />
-        <Tabs.Screen
-          name="reorder"
-          options={{
-            title: 'Reorder',
-            tabBarLabel: 'Reorder',
-            tabBarIcon: ({ focused, color, size }) => (
-              <Ionicons
-                name={focused ? 'refresh' : 'refresh-outline'}
                 size={size || 22}
                 color={color}
               />

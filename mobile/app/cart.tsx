@@ -12,6 +12,7 @@ import {
   Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
   MapPin,
@@ -26,7 +27,8 @@ import {
 import Svg, { Polygon } from 'react-native-svg';
 import RazorpayCheckout from 'react-native-razorpay';
 import { useCartStore, type CartItem } from '../src/store/cartStore';
-import { useAuthStore } from '../src/store/authStore';
+import { useAuthStore } from '../src/store/useAuthStore';
+import { diaryActions } from '../src/store/diaryStore';
 import { getAuthToken } from '../src/services/apiClient';
 import { sendLocalOrderNotification } from '../src/services/notifications';
 import {
@@ -35,9 +37,9 @@ import {
 } from '../src/services/walletService';
 import {
   API_BASE_URL,
+  getCandidateApiUrls,
   showDiagnosticAlert,
-} from '../src/constants/config';
-import { getCandidateApiUrls } from '../src/config/api';
+} from '../src/config/api';
 import { getLocalDateString } from '../src/utils/date';
 import { KioskPickerModal } from '../src/components/KioskPickerModal';
 
@@ -62,14 +64,21 @@ function roundMoney(value: number): number {
 async function autoLogOrderedItems(
   items: CartItem[],
   token: string | null
-): Promise<void> {
-  if (!token || items.length === 0) return;
+): Promise<boolean> {
+  if (!token || items.length === 0) return false;
   const cleanToken = token.startsWith('Bearer ') ? token.slice(7).trim() : token.trim();
-  if (!cleanToken) return;
+  if (!cleanToken) return false;
 
   const urls = getCandidateApiUrls('/api/mobile/nutrition/food-log');
   const dateKey = getLocalDateString();
   const mealType = inferMealType();
+  const categoryMap: Record<'BREAKFAST' | 'LUNCH' | 'SNACKS' | 'DINNER', 'Breakfast' | 'Lunch' | 'Snacks' | 'Dinner'> = {
+    BREAKFAST: 'Breakfast',
+    LUNCH: 'Lunch',
+    SNACKS: 'Snacks',
+    DINNER: 'Dinner',
+  };
+  let anySynced = false;
 
   for (const item of items) {
     const payload = {
@@ -80,6 +89,8 @@ async function autoLogOrderedItems(
       mealType,
       calories: Math.round((item.calories || 0) * item.quantity),
       protein: Math.round((item.proteinGrams || 0) * item.quantity * 10) / 10,
+      carbohydrates: Math.round((item.carbsGrams || 0) * item.quantity * 10) / 10,
+      fat: Math.round((item.fatsGrams || 0) * item.quantity * 10) / 10,
       dateKey,
     };
 
@@ -99,7 +110,25 @@ async function autoLogOrderedItems(
           body: JSON.stringify(payload),
         });
         clearTimeout(timer);
-        if (res.ok || (res.status >= 400 && res.status < 500)) {
+        if (res.ok) {
+          anySynced = true;
+          const resData = await res.json().catch(() => null);
+          const log = resData?.log;
+          diaryActions.addMeal({
+            title: log?.title || log?.foodName || item.name,
+            category: categoryMap[mealType],
+            calories: Math.round(log?.calories ?? payload.calories),
+            macros: {
+              protein: Math.round((log?.protein ?? payload.protein) * 10) / 10,
+              carbs: Math.round((log?.carbs ?? payload.carbohydrates) * 10) / 10,
+              fat: Math.round((log?.fat ?? payload.fat) * 10) / 10,
+            },
+            autoLoggedFromOrder: true,
+            dateStr: dateKey,
+          });
+          break;
+        }
+        if (res.status >= 400 && res.status < 500) {
           break;
         }
       } catch {
@@ -107,10 +136,13 @@ async function autoLogOrderedItems(
       }
     }
   }
+
+  return anySynced;
 }
 
 export default function CartScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user, isAuthenticated, passBalance, updateProfile } = useAuthStore();
   const isAuthed = Boolean(isAuthenticated && user && !user.isGuest);
   const walletBalance = isAuthed ? (passBalance || 0) : 0;
@@ -122,6 +154,9 @@ export default function CartScreen() {
     totalProtein,
     totalCalories,
     autoLogToDiary,
+    couponCode,
+    couponDiscount,
+    useWallet,
     outletId,
     kioskName,
     kioskLocation,
@@ -129,24 +164,24 @@ export default function CartScreen() {
     decrement,
     clearCart,
     setAutoLogToDiary,
+    setCoupon,
+    removeCoupon,
+    setUseWallet,
     setSelectedOutlet,
+    setLastSyncedOrderId,
     placeOrder,
   } = useCartStore();
 
-  const activeKioskName = kioskName || kioskLocation || 'Cult.fit HSR Layout';
+  const activeKioskName = kioskName || kioskLocation || 'Express Kiosk';
+  const appliedCoupon = couponCode ? couponCode : null;
 
   // Kiosk picker modal state
   const [kioskModalVisible, setKioskModalVisible] = useState(false);
 
-  // Coupon State
+  // Coupon Input UI State (applied coupon & discount live in cartStore)
   const [couponInput, setCouponInput] = useState('');
-  const [appliedCoupon, setAppliedCoupon] = useState<string | null>(null);
-  const [couponDiscount, setCouponDiscount] = useState<number>(0);
   const [isValidatingCoupon, setIsValidatingCoupon] = useState(false);
   const [couponMessage, setCouponMessage] = useState<{ text: string; isError?: boolean } | null>(null);
-
-  // Wallet Toggle State (defaults to true if wallet has positive balance)
-  const [useWallet, setUseWallet] = useState<boolean>(true);
 
   // Payment State
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
@@ -191,8 +226,7 @@ export default function CartScreen() {
     try {
       const res = await validateCoupon(codeToTest, itemTotal);
       if (res.valid) {
-        setAppliedCoupon(res.code);
-        setCouponDiscount(res.discount);
+        setCoupon(res.code, res.discount);
         setCouponMessage({
           text: res.message || `Coupon ${res.code} applied! Saved ₹${res.discount}`,
           isError: false,
@@ -215,8 +249,7 @@ export default function CartScreen() {
   };
 
   const handleRemoveCoupon = () => {
-    setAppliedCoupon(null);
-    setCouponDiscount(0);
+    removeCoupon();
     setCouponInput('');
     setCouponMessage(null);
   };
@@ -312,15 +345,19 @@ export default function CartScreen() {
       }
 
       // Auto-log to health diary via Bearer-authenticated mobile food-log API
+      let diarySynced = false;
       if (autoLogToDiary) {
         setProcessingStatus('Logging meal to Health Diary...');
         try {
-          await autoLogOrderedItems(orderedItemsSnapshot, token);
+          diarySynced = await autoLogOrderedItems(orderedItemsSnapshot, token);
         } catch (diaryErr) {
           console.warn('Auto-log to health diary warning:', diaryErr);
         }
       }
 
+      if (diarySynced) {
+        setLastSyncedOrderId(orderId);
+      }
       placeOrder(orderId);
       setIsProcessingPayment(false);
       setProcessingStatus('');
@@ -331,7 +368,7 @@ export default function CartScreen() {
         { orderId, kioskLocation: activeKioskName }
       ).catch((notifErr) => console.warn('[Cart] Order notification warning:', notifErr));
 
-      router.push(`/orders/${orderId}`);
+      router.replace(`/orders/${orderId}${diarySynced ? '?synced=1' : ''}`);
     } catch (err: any) {
       console.error('Payment verification error:', err);
       setIsProcessingPayment(false);
@@ -412,12 +449,16 @@ export default function CartScreen() {
             `NF-${Math.floor(1000 + Math.random() * 9000)}`;
 
           // Auto-log to health diary via Bearer-authenticated mobile food-log API
+          let diarySynced = false;
           if (autoLogToDiary) {
             setProcessingStatus('Logging meal to Health Diary...');
             const token = await getAuthToken();
-            autoLogOrderedItems(orderedItemsSnapshot, token).catch(() => {});
+            diarySynced = await autoLogOrderedItems(orderedItemsSnapshot, token).catch(() => false);
           }
 
+          if (diarySynced) {
+            setLastSyncedOrderId(orderId);
+          }
           placeOrder(orderId);
           setIsProcessingPayment(false);
           setProcessingStatus('');
@@ -428,7 +469,7 @@ export default function CartScreen() {
             { orderId, kioskLocation: activeKioskName }
           ).catch((notifErr) => console.warn('[Cart] Order notification warning:', notifErr));
 
-          router.push(`/orders/${orderId}`);
+          router.replace(`/orders/${orderId}${diarySynced ? '?synced=1' : ''}`);
           return;
         } else {
           throw new Error(walletResult.error || 'Wallet payment was not accepted');
@@ -444,7 +485,17 @@ export default function CartScreen() {
       }
     }
 
-    // CASE B: Pay via Razorpay (either full or remainder)
+    // CASE B: Pay via Razorpay (check native module BEFORE creating DB order / burning coupon)
+    if (!isNativeRazorpayAvailable) {
+      setIsProcessingPayment(false);
+      setProcessingStatus('');
+      Alert.alert(
+        'Razorpay Unavailable',
+        'Native Razorpay checkout is not available in Expo Go. Please use an Expo Development Build or native device to complete payment.'
+      );
+      return;
+    }
+
     setProcessingStatus('Creating your order...');
 
     const candidateUrls = getCandidateApiUrls('/api/mobile/orders');
@@ -547,16 +598,6 @@ export default function CartScreen() {
     };
     setPendingOrderData(orderPayload);
 
-    if (!isNativeRazorpayAvailable) {
-      setIsProcessingPayment(false);
-      setProcessingStatus('');
-      Alert.alert(
-        'Razorpay Unavailable',
-        'Native Razorpay checkout is not available in Expo Go. Please use an Expo Development Build or native device to complete payment.'
-      );
-      return;
-    }
-
     const rzpKey = data.keyId || data.key || process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID;
     if (!rzpKey) {
       setIsProcessingPayment(false);
@@ -614,7 +655,7 @@ export default function CartScreen() {
   return (
     <View style={styles.container}>
       {/* Top Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(insets.top + 8, 16) }]}>
         <TouchableOpacity
           activeOpacity={0.7}
           onPress={() => router.back()}
@@ -944,7 +985,7 @@ export default function CartScreen() {
 
       {/* Primary Bottom CTA */}
       {itemsList.length > 0 && (
-        <View style={styles.bottomBar}>
+        <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 14) }]}>
           <TouchableOpacity
             activeOpacity={0.88}
             onPress={handleInitiateCheckout}
@@ -1008,7 +1049,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 54,
     paddingBottom: 14,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,

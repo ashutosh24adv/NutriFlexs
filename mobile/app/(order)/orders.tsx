@@ -17,9 +17,10 @@ import {
   Sparkles,
 } from 'lucide-react-native';
 import { useCartStore } from '../../src/store/cartStore';
-import { useAuthStore } from '../../src/store/authStore';
-import { apiClient, ApiError } from '../../src/services/apiClient';
-import { getCandidateApiUrls, API_BASE_URL } from '../../src/config/api';
+import { useAuthStore } from '../../src/store/useAuthStore';
+import { ApiError } from '../../src/services/apiClient';
+import { apiRequestWithFallback } from '../../src/services/trackApi';
+import { API_BASE_URL } from '../../src/config/api';
 import { CardSkeleton, StateView } from '../../src/components/ui';
 import { colors } from '../../src/theme/colors';
 
@@ -29,6 +30,8 @@ interface ParsedItem {
   quantity: number;
   price: number;
   proteinGrams: number;
+  carbsGrams: number;
+  fatsGrams: number;
   calories: number;
   prepTimeMinutes: number;
   isVeg: boolean;
@@ -85,6 +88,10 @@ function parseOrderItems(items: any[] = []): ParsedItem[] {
     const quantity = item.quantity || 1;
     const proteinGrams =
       item.product?.protein ?? meta?.protein ?? item.proteinGrams ?? 0;
+    const carbsGrams =
+      item.product?.carbs ?? meta?.carbs ?? item.carbsGrams ?? 0;
+    const fatsGrams =
+      item.product?.fats ?? meta?.fats ?? item.fatsGrams ?? 0;
     const calories =
       item.product?.calories ?? meta?.calories ?? item.calories ?? 0;
     const prepTimeMinutes = item.product?.preparationTimeMinutes ?? 5;
@@ -99,6 +106,8 @@ function parseOrderItems(items: any[] = []): ParsedItem[] {
       quantity,
       price,
       proteinGrams,
+      carbsGrams,
+      fatsGrams,
       calories,
       prepTimeMinutes,
       isVeg,
@@ -163,41 +172,26 @@ export default function OrdersScreen() {
 
     setError(null);
     try {
-      const candidateUrls = getCandidateApiUrls('/api/mobile/orders');
-      let fetched: RawOrder[] = [];
-      let success = false;
-      let lastErrorMessage = 'Could not connect to NutriFlexs servers.';
-
-      for (const url of candidateUrls) {
-        if (!url) continue;
-        try {
-          const res = await apiClient.get<{ orders?: RawOrder[] }>(url, {
-            suppressNetworkAlert: true,
-          });
-          const payload = res.data ?? res;
-          const list = Array.isArray((payload as any)?.orders)
-            ? (payload as any).orders
-            : Array.isArray(payload)
-            ? payload
-            : [];
-          fetched = list;
-          success = true;
-          break;
-        } catch (err: any) {
-          if (err instanceof ApiError && err.isUnauthorized) {
-            setOrders([]);
-            return;
-          }
-          lastErrorMessage = err?.message || lastErrorMessage;
-        }
+      const res = await apiRequestWithFallback<{ orders?: RawOrder[] }>(
+        '/api/mobile/orders',
+        { method: 'GET', requireToken: true, suppressNetworkAlert: true }
+      );
+      if (!res) {
+        setOrders([]);
+        return;
       }
-
-      if (!success) {
-        setError(lastErrorMessage);
-      } else {
-        setOrders(fetched);
-      }
+      const payload = res.data ?? res;
+      const list = Array.isArray((payload as any)?.orders)
+        ? (payload as any).orders
+        : Array.isArray(payload)
+        ? payload
+        : [];
+      setOrders(list);
     } catch (err: any) {
+      if (err instanceof ApiError && err.isUnauthorized) {
+        setOrders([]);
+        return;
+      }
       setError(err?.message || 'Unable to load your orders right now.');
     } finally {
       setIsLoading(false);
@@ -222,7 +216,10 @@ export default function OrdersScreen() {
         id: item.id,
         name: item.name,
         price: item.price,
+        quantity: item.quantity,
         proteinGrams: item.proteinGrams,
+        carbsGrams: item.carbsGrams,
+        fatsGrams: item.fatsGrams,
         calories: item.calories,
         prepTimeMinutes: item.prepTimeMinutes,
         isVeg: item.isVeg,
@@ -378,7 +375,7 @@ export default function OrdersScreen() {
 
                       <View style={styles.etaRow}>
                         <Clock size={14} color={colors.primary} />
-                        <Text style={styles.etaText}>
+                        <Text style={styles.etaText} numberOfLines={1}>
                           Ready in ~{order.estimatedPrepMinutes || 5} mins at{' '}
                           {orderKiosk}
                         </Text>
@@ -433,52 +430,52 @@ export default function OrdersScreen() {
                   const isCancelled = statusUpper === 'CANCELLED';
 
                   return (
-                    <TouchableOpacity
-                      key={order.id}
-                      activeOpacity={0.85}
-                      onPress={() => router.push(`/orders/${order.id}`)}
-                      style={styles.pastCard}
-                    >
-                      <View style={styles.pastCardHeader}>
-                        <View>
-                          <Text style={styles.orderNumberText}>
-                            #{order.orderNumber}
-                          </Text>
-                          <Text style={styles.orderDateText}>{dateStr}</Text>
-                        </View>
-                        <View
-                          style={[
-                            styles.completedBadge,
-                            isCancelled && styles.cancelledBadge,
-                          ]}
-                        >
-                          <CheckCircle2
-                            size={12}
-                            color={isCancelled ? '#DC2626' : '#059669'}
-                          />
-                          <Text
+                    <View key={order.id} style={styles.pastCard}>
+                      <TouchableOpacity
+                        activeOpacity={0.85}
+                        onPress={() => router.push(`/orders/${order.id}`)}
+                      >
+                        <View style={styles.pastCardHeader}>
+                          <View>
+                            <Text style={styles.orderNumberText}>
+                              #{order.orderNumber}
+                            </Text>
+                            <Text style={styles.orderDateText}>{dateStr}</Text>
+                          </View>
+                          <View
                             style={[
-                              styles.completedBadgeText,
-                              isCancelled && styles.cancelledBadgeText,
+                              styles.completedBadge,
+                              isCancelled && styles.cancelledBadge,
                             ]}
                           >
-                            {isCancelled ? 'CANCELLED' : 'PICKED UP'}
+                            <CheckCircle2
+                              size={12}
+                              color={isCancelled ? '#DC2626' : '#059669'}
+                            />
+                            <Text
+                              style={[
+                                styles.completedBadgeText,
+                                isCancelled && styles.cancelledBadgeText,
+                              ]}
+                            >
+                              {isCancelled ? 'CANCELLED' : 'PICKED UP'}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <Text style={styles.pastItemsText} numberOfLines={2}>
+                          {itemsSummary}
+                        </Text>
+
+                        <View style={styles.pastMetaRow}>
+                          <Text style={styles.pastPriceText}>
+                            ₹{order.totalAmount}
+                          </Text>
+                          <Text style={styles.pastMacroText}>
+                            {protein}g Protein • {calories} kcal
                           </Text>
                         </View>
-                      </View>
-
-                      <Text style={styles.pastItemsText} numberOfLines={2}>
-                        {itemsSummary}
-                      </Text>
-
-                      <View style={styles.pastMetaRow}>
-                        <Text style={styles.pastPriceText}>
-                          ₹{order.totalAmount}
-                        </Text>
-                        <Text style={styles.pastMacroText}>
-                          {protein}g Protein • {calories} kcal
-                        </Text>
-                      </View>
+                      </TouchableOpacity>
 
                       <View style={styles.pastCardFooter}>
                         <Text style={styles.pastKioskText} numberOfLines={1}>
@@ -486,7 +483,10 @@ export default function OrdersScreen() {
                         </Text>
                         <TouchableOpacity
                           activeOpacity={0.8}
-                          onPress={() => handleReorder(items)}
+                          onPress={(e?: any) => {
+                            e?.stopPropagation?.();
+                            handleReorder(items);
+                          }}
                           style={styles.reorderBtn}
                         >
                           <RotateCcw size={13} color="#FFFFFF" />
@@ -495,7 +495,7 @@ export default function OrdersScreen() {
                           </Text>
                         </TouchableOpacity>
                       </View>
-                    </TouchableOpacity>
+                    </View>
                   );
                 })}
               </View>
@@ -616,6 +616,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#374151',
     fontWeight: '600',
+    flexShrink: 1,
   },
   activeMacroRow: {
     flexDirection: 'row',

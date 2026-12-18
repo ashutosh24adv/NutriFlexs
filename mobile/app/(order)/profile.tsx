@@ -14,7 +14,6 @@ import { useRouter } from 'expo-router';
 import {
   ShieldCheck,
   MapPin,
-  CreditCard,
   UserCheck,
   Receipt,
   HeartPulse,
@@ -28,8 +27,8 @@ import {
   Bell,
   Award,
 } from 'lucide-react-native';
-import { useAuthStore, computeAvatarInitials } from '../../src/store/authStore';
-import { cartActions } from '../../src/store/cartStore';
+import { useAuthStore, computeAvatarInitials } from '../../src/store/useAuthStore';
+import { useCartStore, cartActions } from '../../src/store/cartStore';
 import { executeRazorpayWalletRecharge } from '../../src/services/walletService';
 import {
   getNotificationPreferences,
@@ -39,6 +38,18 @@ import {
 export default function OrderProfileScreen() {
   const router = useRouter();
   const { user, isAuthenticated, passBalance, signOut, nutritionGoal } = useAuthStore();
+  const { kioskName, autoLogToDiary } = useCartStore();
+  const activeKioskDisplay = kioskName || user?.homeKiosk || 'Express Kiosk';
+  const hasActiveSubscription = Boolean(
+    (user as any)?.hasActiveSubscription ||
+    (user as any)?.entitlements?.hasActiveSubscription ||
+    (user as any)?.activeSubscription?.status === 'ACTIVE' ||
+    (user as any)?.subscription?.status === 'ACTIVE' ||
+    (user as any)?.subscriptionStatus === 'ACTIVE'
+  );
+  const membershipBadgeLabel = hasActiveSubscription
+    ? (user?.membershipTier || 'PRO')
+    : (user?.membershipTier && user.membershipTier !== 'PRO' ? user.membershipTier : 'MEMBER');
   const isGuest = !isAuthenticated || !user || Boolean(user.isGuest);
   const [isProcessingTopUp, setIsProcessingTopUp] = useState<boolean>(false);
   const [orderUpdates, setOrderUpdates] = useState<boolean>(true);
@@ -222,7 +233,7 @@ export default function OrderProfileScreen() {
                   <Text style={styles.userName}>{user?.name || 'Member'}</Text>
                   <View style={styles.verifiedBadge}>
                     <ShieldCheck size={13} color="#059669" />
-                    <Text style={styles.verifiedText}>{user?.membershipTier || 'MEMBER'}</Text>
+                    <Text style={styles.verifiedText}>{membershipBadgeLabel}</Text>
                   </View>
                 </View>
                 {user?.phone ? <Text style={styles.phoneText}>{user.phone}</Text> : null}
@@ -235,10 +246,10 @@ export default function OrderProfileScreen() {
             {/* Home Kiosk */}
             <View style={styles.gymRow}>
               <MapPin size={16} color="#2F7D16" />
-              <Text style={styles.gymText}>
-                Home Kiosk:{' '}
+              <Text style={styles.gymText} numberOfLines={1}>
+                Pickup Kiosk:{' '}
                 <Text style={styles.gymName}>
-                  {user?.homeKiosk || 'Cult.fit Express Counter'}
+                  {activeKioskDisplay}
                 </Text>
               </Text>
             </View>
@@ -310,7 +321,7 @@ export default function OrderProfileScreen() {
 
                 <TouchableOpacity
                   activeOpacity={0.8}
-                  onPress={() => router.push('/wallet')}
+                  onPress={handleOpenWallet}
                   style={styles.manageWalletBtn}
                 >
                   <Settings size={15} color="#2F7D16" />
@@ -389,7 +400,11 @@ export default function OrderProfileScreen() {
             </View>
             <View style={styles.menuTextContainer}>
               <Text style={styles.menuTitle}>Health Diary Sync</Text>
-              <Text style={styles.menuSub}>Auto-log enabled for Cult.fit kiosk</Text>
+              <Text style={styles.menuSub} numberOfLines={1}>
+                {autoLogToDiary
+                  ? `Auto-log enabled for ${activeKioskDisplay}`
+                  : `Auto-log paused • ${activeKioskDisplay}`}
+              </Text>
             </View>
             <ChevronRight size={18} color="#9CA3AF" />
           </TouchableOpacity>

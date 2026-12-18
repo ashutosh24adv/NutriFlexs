@@ -10,6 +10,7 @@ import {
   Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
   Wallet,
@@ -18,24 +19,16 @@ import {
   CheckCircle,
   Plus,
   RefreshCw,
-  CreditCard,
-  Lock,
-  ChevronRight,
-  Info,
 } from 'lucide-react-native';
-import RazorpayCheckout from 'react-native-razorpay';
-import { useAuthStore } from '../src/store/authStore';
-import {
-  createWalletOrder,
-  verifyWalletPayment,
-  executeRazorpayWalletRecharge,
-} from '../src/services/walletService';
+import { useAuthStore } from '../src/store/useAuthStore';
+import { executeRazorpayWalletRecharge } from '../src/services/walletService';
 
 const QUICK_AMOUNTS = [200, 500, 1000, 2000];
 
 export default function WalletScreen() {
   const router = useRouter();
-  const { user, isAuthenticated, passBalance, updateProfile, setPassBalance } = useAuthStore();
+  const insets = useSafeAreaInsets();
+  const { user, isAuthenticated, passBalance } = useAuthStore();
   const isAuthed = Boolean(isAuthenticated && user && !user.isGuest);
 
   const [selectedAmount, setSelectedAmount] = useState<number>(500);
@@ -63,11 +56,7 @@ export default function WalletScreen() {
   };
 
   /**
-   * Initiates Real Razorpay top-up flow:
-   * 1. POST /api/mobile/wallet/create-order
-   * 2. RazorpayCheckout.open with server keyId & order_id
-   * 3. POST /api/mobile/wallet/verify
-   * 4. update useAuthStore passBalance
+   * Initiates Real Razorpay top-up flow via shared walletService.executeRazorpayWalletRecharge
    */
   const handleInitiateTopUp = async () => {
     if (!isAuthed) {
@@ -84,130 +73,44 @@ export default function WalletScreen() {
     }
 
     setIsProcessing(true);
-    setStatusMessage('Creating top-up order...');
+    setStatusMessage('Creating recharge order...');
 
     try {
-      const orderData = await createWalletOrder(effectiveTopUpAmount);
-      const isNativeRazorpayAvailable =
-        typeof RazorpayCheckout !== 'undefined' &&
-        typeof (RazorpayCheckout as any)?.open === 'function';
+      const { newBalance } = await executeRazorpayWalletRecharge(
+        effectiveTopUpAmount,
+        user,
+        setStatusMessage
+      );
 
-      if (!isNativeRazorpayAvailable) {
-        setIsProcessing(false);
-        Alert.alert(
-          'Razorpay Unavailable',
-          'Native Razorpay checkout is not available in this environment. Please run in an Expo Development Build or native device.'
-        );
-        return;
-      }
-
-      const rzpKey = orderData.keyId || process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID;
-      if (!rzpKey) {
-        setIsProcessing(false);
-        Alert.alert('Configuration Error', 'Razorpay checkout key is not configured.');
-        return;
-      }
-
-      setStatusMessage('Launching 100% Secure Payment...');
-      const options = {
-        key: rzpKey,
-        order_id: orderData.razorpayOrderId,
-        amount: orderData.amount, // in paise
-        currency: orderData.currency || 'INR',
-        name: 'NutriFlexs',
-        description: `NutriFlexs Wallet Top-Up (₹${effectiveTopUpAmount})`,
-        image: 'https://nutriflexs.com/logo.png',
-        prefill: {
-          email: user?.email || '',
-          contact: user?.phone || '',
-          name: user?.name || '',
-        },
-        theme: { color: '#2F7D16' },
-      };
-
-      let paymentResult: any;
-      try {
-        paymentResult = await RazorpayCheckout.open(options);
-      } catch (razorError: any) {
-        setIsProcessing(false);
-        const errorDesc =
-          razorError?.error?.description ||
-          razorError?.description ||
-          razorError?.message ||
-          'Payment cancelled';
-        const isCancellation =
-          errorDesc.toLowerCase().includes('cancel') ||
-          errorDesc.toLowerCase().includes('dismiss') ||
-          errorDesc.toLowerCase().includes('closed') ||
-          razorError?.code === 0 ||
-          razorError?.code === 2;
-
-        Alert.alert(
-          isCancellation ? 'Payment Cancelled' : 'Payment Status',
-          isCancellation
-            ? 'Payment Cancelled — No amount was deducted.'
-            : (errorDesc || 'Payment was not completed. No amount was deducted.')
-        );
-        return;
-      }
-
-      // Backend verification
-      setStatusMessage('Verifying payment with bank...');
-      try {
-        const verifyRes = await verifyWalletPayment({
-          razorpay_order_id: paymentResult.razorpay_order_id,
-          razorpay_payment_id: paymentResult.razorpay_payment_id,
-          razorpay_signature: paymentResult.razorpay_signature,
-          amount: effectiveTopUpAmount,
-        });
-
-        if (verifyRes.success) {
-          const newBalance =
-            typeof verifyRes.walletBalance === 'number'
-              ? verifyRes.walletBalance
-              : typeof verifyRes.passBalance === 'number'
-              ? verifyRes.passBalance
-              : (passBalance || 0) + effectiveTopUpAmount;
-
-          if (typeof setPassBalance === 'function') {
-            setPassBalance(newBalance);
-          }
-          updateProfile({ passBalance: newBalance });
-          useAuthStore.fetchMe().catch(() => {});
-
-          setIsProcessing(false);
-          setStatusMessage('');
-
-          Alert.alert(
-            'Top-Up Successful',
-            `₹${effectiveTopUpAmount.toLocaleString('en-IN')} has been added to your NutriFlexs Wallet.\nNew Balance: ₹${newBalance.toLocaleString('en-IN')}`,
-            [{ text: 'Great!', style: 'default' }]
-          );
-        } else {
-          throw new Error(verifyRes.error || 'Payment verification failed on server');
-        }
-      } catch (verifyErr: any) {
-        setIsProcessing(false);
-        setStatusMessage('');
-        Alert.alert(
-          'Verification Failed',
-          verifyErr?.message || 'Payment could not be verified by the server. If any amount was deducted, it will be refunded to your source account automatically.'
-        );
-      }
+      Alert.alert(
+        'Top-Up Successful',
+        `₹${effectiveTopUpAmount.toLocaleString('en-IN')} has been added to your NutriFlexs Wallet.\nNew Balance: ₹${newBalance.toLocaleString('en-IN')}`,
+        [{ text: 'Great!', style: 'default' }]
+      );
     } catch (err: any) {
+      const errorMsg = err?.message || 'Could not initiate top-up. Please try again.';
+      const isCancelled =
+        Boolean(err?.isCancellation) ||
+        errorMsg.toLowerCase().includes('cancel') ||
+        errorMsg.toLowerCase().includes('dismiss') ||
+        errorMsg.toLowerCase().includes('closed');
+
+      Alert.alert(
+        isCancelled ? 'Payment Cancelled' : 'Top-Up Failed',
+        isCancelled
+          ? 'Payment Cancelled — No amount was deducted.'
+          : errorMsg
+      );
+    } finally {
       setIsProcessing(false);
       setStatusMessage('');
-      Alert.alert(
-        'Top-Up Failed',
-        err?.message || 'Could not initiate top-up. Please try again.'
-      );
     }
   };
 
   return (
     <View style={styles.container}>
       {/* Top Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: Math.max(insets.top + 8, 16) }]}>
         <TouchableOpacity
           activeOpacity={0.7}
           onPress={() => router.back()}
@@ -223,7 +126,10 @@ export default function WalletScreen() {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom + 24, 40) },
+        ]}
       >
         {/* Wallet Balance Hero Card */}
         <View style={styles.heroCard}>
@@ -243,7 +149,7 @@ export default function WalletScreen() {
             ₹{currentBalance.toLocaleString('en-IN')}
           </Text>
           <Text style={styles.heroSubtext}>
-            Use up to 100% of your balance for instant 1-tap checkout at Cult.fit kiosks.
+            Use up to 100% of your balance for instant 1-tap checkout at partner gym kiosks.
           </Text>
         </View>
 
@@ -403,7 +309,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingTop: 54,
     paddingBottom: 14,
     backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
@@ -642,65 +547,5 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     color: '#059669',
     marginLeft: 6,
-  },
-  modalOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  sheetContainer: {
-    width: '100%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    padding: 22,
-    alignItems: 'center',
-  },
-  sheetHeader: {
-    width: '100%',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  sheetTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#111111',
-  },
-  sheetClose: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#6B7280',
-  },
-  sheetAmount: {
-    fontSize: 32,
-    fontWeight: '800',
-    color: '#2F7D16',
-    marginVertical: 8,
-  },
-  sheetSub: {
-    fontSize: 13,
-    color: '#6B7280',
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-  sheetConfirmBtn: {
-    width: '100%',
-    backgroundColor: '#2F7D16',
-    borderRadius: 12,
-    height: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sheetConfirmText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '700',
   },
 });
