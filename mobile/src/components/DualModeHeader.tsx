@@ -1,17 +1,25 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import * as ReactNative from 'react-native';
-const { View, Text, TouchableOpacity, StyleSheet, Animated, Platform } = ReactNative;
+const {
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  Animated,
+  Platform,
+  StatusBar: RNStatusBar,
+} = ReactNative;
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter, usePathname } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../theme/colors';
-import { typography } from '../theme/typography';
 import { spacing } from '../theme/spacing';
-import { radii } from '../theme/radii';
 import { KioskPickerModal } from './KioskPickerModal';
-import { useAuthStore, authActions, computeAvatarInitials } from '../store/authStore';
+import { useAuthStore, authActions, computeAvatarInitials } from '../store/useAuthStore';
+import { useCartStore, cartActions } from '../store/cartStore';
 import { useDiaryStore } from '../store/diaryStore';
-import { useHealthSync } from '../services/useHealthSync';
-import { API_BASE_URL } from '../config/api';
+import { useHealthSync } from '../hooks/useHealthSync';
+import { apiClient, subscribeNutritionSync } from '../services/apiClient';
 import { getLocalDateString } from '../utils/date';
 
 export type AppMode = 'order' | 'track';
@@ -29,9 +37,9 @@ export interface DualModeHeaderProps {
 /**
  * DualModeHeader
  * Unified top header for NutriFlexs in #2F7D16 (Forest Green) and #FCFDFC (Off-white) theme:
- * 1. Top row: Compact Pickup Kiosk selector on top-left, user avatar initials on top-right.
+ * 1. Top row: Live Pickup Kiosk selector bound to cartStore.kioskName on top-left, user avatar initials on top-right.
  * 2. Segmented pill switcher below: "Order Food" (Ready in 5 min) and "Track Health" ({remainingCalories} kcal left).
- * 3. Dynamically binds remainingCalories to real budget (calorieTarget - consumed + burned) from useAuthStore.
+ * 3. Dynamically syncs remainingCalories across diaryStore.todayCalories, useAuthStore, and /api/mobile/nutrition/summary.
  */
 export const DualModeHeader: React.FC<DualModeHeaderProps> = ({
   activeTab: propActiveTab,
@@ -44,80 +52,120 @@ export const DualModeHeader: React.FC<DualModeHeaderProps> = ({
 }) => {
   const router = useRouter();
   const pathname = usePathname();
+  const insets = useSafeAreaInsets();
 
   const authStore = useAuthStore();
   const { user, isAuthenticated, nutritionGoal } = authStore;
-  const isAuthed = Boolean(isAuthenticated && user && !user.isGuest);
+  const isAuthed = Boolean(isAuthenticated && user && !user.isGuest && authStore.token);
   const initials = user?.name
     ? computeAvatarInitials(user.name)
     : (user?.avatarInitials || authStore.avatarInitials || '?');
 
+  const { kioskName: cartKioskName } = useCartStore();
+  const displayKiosk = propKioskLocation || cartKioskName || user?.homeKiosk || 'Select Kiosk';
+
+  const { todayCalories, todayMeals } = useDiaryStore();
+  const { telemetry } = useHealthSync();
+
   // Remote summary state for consumed calories & target from GET /api/mobile/nutrition/summary
   const [remoteConsumed, setRemoteConsumed] = useState<number | null>(null);
   const [remoteTarget, setRemoteTarget] = useState<number | null>(null);
+  const [baselineLocalCalories, setBaselineLocalCalories] = useState<number>(0);
+
+  const todayCaloriesRef = useRef<number>(todayCalories || 0);
+  todayCaloriesRef.current = todayCalories || 0;
+  const isMountedRef = useRef<boolean>(true);
 
   useEffect(() => {
-    let isMounted = true;
-    async function loadSummary() {
-      try {
-        const token = authStore.token;
-        if (!token) return;
-        const base = (process.env.EXPO_PUBLIC_API_URL || API_BASE_URL || 'https://nutri-flexs.vercel.app').replace(/\/+$/, '');
-        const todayDateStr = getLocalDateString();
-        const res = await fetch(`${base}/api/mobile/nutrition/summary?date=${todayDateStr}`, {
-          method: 'GET',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-        });
-        if (res.ok && isMounted) {
-          const data = await res.json();
-          const summary = data.summary || data;
-          if (summary?.consumed?.calories !== undefined) {
-            setRemoteConsumed(Math.round(summary.consumed.calories));
-          }
-          const tgt =
-            summary?.targets?.calorieTarget ||
-            summary?.targets?.calories ||
-            summary?.targets?.dailyCalorieGoal;
-          if (tgt) {
-            setRemoteTarget(Math.round(tgt));
-          }
-        }
-      } catch (err) {
-        // Fallback cleanly to store
-      }
-    }
-    loadSummary();
+    isMountedRef.current = true;
     return () => {
-      isMounted = false;
+      isMountedRef.current = false;
     };
-  }, [authStore.token]);
+  }, []);
 
-  // Kiosk Location state & modal
-  const [modalVisible, setModalVisible] = useState(false);
-  const [selectedKiosk, setSelectedKiosk] = useState(
-    propKioskLocation || user?.homeKiosk || 'Cult.fit HSR Layout'
-  );
+  // Ensure Android status bar keeps high-contrast light icons over #2F7D16 Forest Green
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    try {
+      RNStatusBar?.setBarStyle?.('light-content');
+      RNStatusBar?.setBackgroundColor?.('#2F7D16');
+    } catch {}
+  }, [pathname]);
+
+  const loadSummary = useCallback(async () => {
+    if (!isAuthed || !authStore.token) {
+      if (isMountedRef.current) {
+        setRemoteConsumed(null);
+        setRemoteTarget(null);
+        setBaselineLocalCalories(0);
+      }
+      return;
+    }
+
+    const localAtStart = todayCaloriesRef.current;
+    try {
+      const todayDateStr = getLocalDateString();
+      const res = await apiClient.get('/api/mobile/nutrition/summary', {
+        params: { date: todayDateStr },
+        suppressNetworkAlert: true,
+      });
+
+      if (!isMountedRef.current) return;
+      const payload = res?.data && typeof res.data === 'object' ? res.data : res;
+      const summary = payload?.summary || payload;
+
+      if (summary?.consumed?.calories !== undefined) {
+        setRemoteConsumed(Math.round(Number(summary.consumed.calories) || 0));
+        setBaselineLocalCalories(localAtStart);
+      }
+
+      const tgt =
+        summary?.targets?.calorieTarget ||
+        summary?.targets?.calories ||
+        summary?.targets?.dailyCalorieGoal;
+      if (tgt) {
+        setRemoteTarget(Math.round(Number(tgt) || 0));
+      }
+    } catch {
+      // Fallback cleanly to local store values
+    }
+  }, [isAuthed, authStore.token]);
+
+  // Initial load & refresh on auth/route changes
+  useEffect(() => {
+    loadSummary();
+  }, [loadSummary, pathname]);
+
+  // Refresh when local diary changes (meal added or deleted) or nutrition API mutations complete
+  useEffect(() => {
+    if (!isAuthed) return;
+    const timer = setTimeout(() => {
+      loadSummary();
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [isAuthed, todayCalories, todayMeals.length, loadSummary]);
 
   useEffect(() => {
-    if (propKioskLocation) {
-      setSelectedKiosk(propKioskLocation);
-    } else if (user?.homeKiosk) {
-      setSelectedKiosk(user.homeKiosk);
-    }
-  }, [propKioskLocation, user?.homeKiosk]);
+    return subscribeNutritionSync(() => {
+      loadSummary();
+    });
+  }, [loadSummary]);
+
+  // Kiosk Location modal
+  const [modalVisible, setModalVisible] = useState(false);
 
   const handleKioskPress = () => {
     setModalVisible(true);
   };
 
   const handleSelectKiosk = (name: string) => {
-    setSelectedKiosk(name);
-    if (propOnSelectKiosk) {
-      propOnSelectKiosk(name);
-    }
+    propOnSelectKiosk?.(name);
+    setModalVisible(false);
+  };
+
+  const handleSelectOutlet = (outlet: { outletId: string | null; kioskName: string }) => {
+    cartActions.setSelectedOutlet(outlet.outletId, outlet.kioskName);
+    propOnSelectKiosk?.(outlet.kioskName);
     setModalVisible(false);
   };
 
@@ -130,9 +178,15 @@ export const DualModeHeader: React.FC<DualModeHeaderProps> = ({
     }
   };
 
-  // Dynamic real calorie budget calculation strictly bound to useAuthStore and GET /api/mobile/nutrition/summary
-  const authGoal = nutritionGoal || (authStore as any)?.nutritionGoal || (user as any)?.nutritionGoal || (user as any)?.goals;
+  // Dynamic real calorie budget calculation bound to useAuthStore, diaryStore, and /api/mobile/nutrition/summary
+  const authGoal =
+    nutritionGoal ||
+    (authStore as any)?.nutritionGoal ||
+    (user as any)?.nutritionGoal ||
+    (user as any)?.goals;
+
   const calorieTarget =
+    authStore.calorieTarget ||
     authGoal?.calorieTarget ||
     authGoal?.dailyCalorieGoal ||
     authGoal?.calories ||
@@ -141,20 +195,23 @@ export const DualModeHeader: React.FC<DualModeHeaderProps> = ({
     (user as any)?.targets?.calories ||
     (user as any)?.dailyCalorieGoal ||
     (user as any)?.calorieTarget ||
-    authStore.calorieTarget ||
     0;
 
-  const { todayCalories } = useDiaryStore();
-  const { telemetry } = useHealthSync();
+  const localDelta = (todayCalories || 0) - baselineLocalCalories;
+  const consumed =
+    remoteConsumed !== null
+      ? Math.max(0, remoteConsumed + localDelta)
+      : (todayCalories || 0);
 
-  const consumed = remoteConsumed !== null ? remoteConsumed : (todayCalories || 0);
   const burned =
     telemetry?.activeCaloriesBurned ??
     telemetry?.activeBurned ??
     telemetry?.activeCalories ??
     0;
 
-  const remainingCalories = calorieTarget > 0 ? Math.max(0, calorieTarget - consumed + burned) : 0;
+  const remainingCalories =
+    calorieTarget > 0 ? Math.max(0, calorieTarget - consumed + burned) : 0;
+
   const liveTrackSubtext =
     customTrackSubtext ??
     (calorieTarget > 0 ? `${remainingCalories.toLocaleString()} kcal left` : 'Daily Tracker');
@@ -219,8 +276,9 @@ export const DualModeHeader: React.FC<DualModeHeaderProps> = ({
 
   return (
     <>
-      <View style={styles.container}>
-        {/* Top Row: Compact Pickup Kiosk selector pill on the left + circular avatar initials on the right */}
+      <StatusBar style="light" backgroundColor="#2F7D16" />
+      <View style={[styles.container, { paddingTop: insets.top + spacing.xs }]}>
+        {/* Top Row: Live Pickup Kiosk selector pill on the left + circular avatar initials on the right */}
         <View style={styles.topRow}>
           <TouchableOpacity
             activeOpacity={0.75}
@@ -229,7 +287,7 @@ export const DualModeHeader: React.FC<DualModeHeaderProps> = ({
           >
             <Text style={styles.kioskPinIcon}>📍</Text>
             <Text style={styles.kioskPillText} numberOfLines={1}>
-              Pickup at {selectedKiosk}
+              Pickup at {displayKiosk}
             </Text>
             <Text style={styles.kioskDropdownArrow}> ▾</Text>
           </TouchableOpacity>
@@ -336,8 +394,9 @@ export const DualModeHeader: React.FC<DualModeHeaderProps> = ({
       <KioskPickerModal
         visible={modalVisible}
         onClose={() => setModalVisible(false)}
-        selectedKiosk={selectedKiosk}
+        selectedKiosk={displayKiosk}
         onSelectKiosk={handleSelectKiosk}
+        onSelectOutlet={handleSelectOutlet}
       />
     </>
   );
@@ -348,7 +407,6 @@ export default DualModeHeader;
 const styles = StyleSheet.create({
   container: {
     backgroundColor: '#2F7D16',
-    paddingTop: spacing.xs,
   },
   topRow: {
     paddingHorizontal: spacing.md,
@@ -468,4 +526,3 @@ const styles = StyleSheet.create({
     color: 'rgba(255, 255, 255, 0.72)',
   },
 });
-

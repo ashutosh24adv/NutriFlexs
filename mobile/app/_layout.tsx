@@ -1,45 +1,70 @@
 import React, { useEffect } from 'react';
-import { StyleSheet, SafeAreaView, Platform, StatusBar as RNStatusBar } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { Slot } from 'expo-router';
+import { Slot, useSegments } from 'expo-router';
 import { colors } from '../src/theme/colors';
 import { registerForPushNotificationsAsync } from '../src/services/notifications';
 import { useAuthStore } from '../src/store/useAuthStore';
 import { initLocalFoodDatabase } from '../src/services/localFoodDb';
 
-/**
- * Root Mobile App Layout
- * Strictly renders SafeAreaView, StatusBar, and Slot.
- * HeaderBand and FolderTabs are mounted strictly in the (order) and (track) sub-layouts,
- * keeping splash, welcome, auth, and onboarding screens clean.
- */
-export default function RootLayout() {
+function RootShell() {
   const { isAuthenticated } = useAuthStore();
+  const segments = useSegments();
+  const insets = useSafeAreaInsets();
+
+  const firstSegment = String(segments?.[0] || '');
+  const isDualModeShell = firstSegment === '(track)' || firstSegment === '(order)';
+  const handlesOwnSafeArea =
+    isDualModeShell ||
+    firstSegment === 'welcome' ||
+    firstSegment === 'index' ||
+    firstSegment === '';
 
   useEffect(() => {
-    // Configure channels and register push token on launch and authentication state change
     registerForPushNotificationsAsync().catch((err) => {
       console.warn('[RootLayout] Push notification registration error:', err);
     });
 
-    // Initialize 3,000+ item local SQLite food database in background
     initLocalFoodDatabase().catch((err) => {
       console.warn('[RootLayout] Food DB init error:', err);
     });
   }, [isAuthenticated]);
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar style="dark" backgroundColor={colors.canvas} />
+    <View
+      style={[
+        styles.shell,
+        {
+          backgroundColor: isDualModeShell ? '#2F7D16' : colors.canvas,
+          paddingTop: handlesOwnSafeArea ? 0 : insets.top,
+        },
+      ]}
+    >
+      {!isDualModeShell && (
+        <StatusBar style="dark" backgroundColor={colors.canvas} />
+      )}
       <Slot />
-    </SafeAreaView>
+    </View>
+  );
+}
+
+/**
+ * Root Mobile App Layout
+ * Wraps the entire router tree in SafeAreaProvider and applies top safe-area insets
+ * only for standalone routes that do not manage their own header/safe-area container.
+ */
+export default function RootLayout() {
+  return (
+    <SafeAreaProvider>
+      <RootShell />
+    </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
+  shell: {
     flex: 1,
-    backgroundColor: colors.canvas, // Off-white #FCFDFC
-    paddingTop: Platform.OS === 'android' ? (RNStatusBar.currentHeight || 24) : 0,
+    backgroundColor: colors.canvas,
   },
 });

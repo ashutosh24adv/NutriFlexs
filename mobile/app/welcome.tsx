@@ -16,12 +16,11 @@ import {
   View,
   Text,
   StyleSheet,
-  SafeAreaView,
   ScrollView,
   TouchableOpacity,
   Image,
-  Platform,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -53,7 +52,7 @@ export default function WelcomeScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom', 'left', 'right']}>
       <StatusBar style="dark" backgroundColor="#FCFDFC" />
 
       {/* Top Header with Clean NutriFlexs Brand Mark & Crisp Auth Pills */}
@@ -65,23 +64,25 @@ export default function WelcomeScreen() {
           <Text style={styles.brandName}>NutriFlexs</Text>
         </View>
 
-        <View style={styles.authPillsRow}>
-          <TouchableOpacity
-            style={styles.loginPill}
-            onPress={() => router.push('/auth/login')}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.loginPillText}>Log In</Text>
-          </TouchableOpacity>
+        {!isLoggedIn ? (
+          <View style={styles.authPillsRow}>
+            <TouchableOpacity
+              style={styles.loginPill}
+              onPress={() => router.push('/auth/login')}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.loginPillText}>Log In</Text>
+            </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.signupPill}
-            onPress={() => router.push('/auth/signup')}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.signupPillText}>Sign Up</Text>
-          </TouchableOpacity>
-        </View>
+            <TouchableOpacity
+              style={styles.signupPill}
+              onPress={() => router.push('/auth/signup')}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.signupPillText}>Sign Up</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
       </View>
 
       <ScrollView
@@ -150,6 +151,7 @@ export default function WelcomeScreen() {
 
               {/* Clean Visual Macro & Calorie Progress Graphic */}
               <View style={styles.macroGraphicBadge}>
+                <Text style={styles.samplePreviewLabel}>Sample Daily Preview</Text>
                 <View style={styles.macroTopRow}>
                   <View style={styles.macroCalorieLabelRow}>
                     <Ionicons name="flame" size={13} color="#F59E0B" />
@@ -202,7 +204,6 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#FCFDFC', // Warm Off-White brand canvas
-    paddingTop: Platform.OS === 'android' ? 28 : 0,
   },
   header: {
     flexDirection: 'row',
@@ -343,6 +344,14 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 8,
+  },
+  samplePreviewLabel: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: 'rgba(255, 255, 255, 0.68)',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginBottom: 4,
   },
   macroTopRow: {
     flexDirection: 'row',

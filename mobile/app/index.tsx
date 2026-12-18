@@ -19,49 +19,6 @@ async function triggerCrispHaptic(): Promise<void> {
   }
 }
 
-/**
- * Non-blocking background session refresh:
- * Sends GET /api/mobile/auth/me with Bearer token.
- * ONLY clears session and invokes onUnauthorized() if the server returns HTTP 401 Unauthorized.
- * On network timeout, 500, or offline state, it NEVER clears session or routes to /welcome.
- */
-async function refreshSessionInBackground(
-  token: string,
-  onUnauthorized: () => void
-): Promise<void> {
-  try {
-    const base = (process.env.EXPO_PUBLIC_API_URL || 'https://nutri-flexs.vercel.app').replace(/\/+$/, '');
-    const res = await fetch(`${base}/api/mobile/auth/me`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-    });
-
-    if (res.status === 401) {
-      console.warn('[BrandIntroScreen] Background refresh 401 Unauthorized: clearing session and routing to /welcome');
-      await authActions.signOut();
-      onUnauthorized();
-      return;
-    }
-
-    if (res.ok) {
-      const data = await res.json();
-      if (data?.user) {
-        authActions.updateProfile(data.user);
-        if (data.nutritionGoal) {
-          authActions.updateGoals(data.nutritionGoal);
-        }
-      }
-    }
-    // Any other status (500, 502, 503, 404, etc.): keep cached session!
-  } catch (netErr) {
-    // Network timeout, DNS failure, or offline: NEVER clear session or route to /welcome!
-    console.log('[BrandIntroScreen] Background refresh skipped (network offline/timeout):', netErr);
-  }
-}
-
 export default function BrandIntroScreen() {
   const router = useRouter();
   const destinationRef = useRef<string | null>(null);
@@ -73,40 +30,27 @@ export default function BrandIntroScreen() {
   const taglineOpacityAnim = useRef(new Animated.Value(0)).current;
   const ambientScaleAnim = useRef(new Animated.Value(0.9)).current;
 
-  const navigateToDestination = () => {
-    if (hasNavigatedRef.current) return;
-    hasNavigatedRef.current = true;
-    const target = destinationRef.current || '/welcome';
-    router.replace(target as any);
-  };
-
   useEffect(() => {
     let isMounted = true;
 
     // 1. Cold start hydration: explicitly await authActions.hydrate() before deciding route.
-    // Returns the target route string after SecureStore/AsyncStorage reads are complete.
+    // authActions.hydrate() performs a single non-blocking GET /api/mobile/auth/me in background
+    // and only triggers onUnauthorized when the server explicitly responds with HTTP 401.
     const hydrationPromise = (async (): Promise<string> => {
       try {
-        const result = await authActions.hydrate();
+        const result = await authActions.hydrate({
+          onUnauthorized: () => {
+            if (!isMounted) return;
+            destinationRef.current = '/welcome';
+            if (hasNavigatedRef.current) {
+              router.replace('/welcome');
+            }
+          },
+        });
 
         if (result && result.isAuthenticated && result.token) {
-          // Token found — route into the app based on last active mode
           const rawMode = (result.lastMode || '').toLowerCase();
-          const targetRoute = rawMode === 'order' || rawMode === '/(order)' ? '/(order)' : '/(track)';
-
-          // Non-blocking background GET /api/mobile/auth/me:
-          // ONLY clear session and redirect to /welcome if the server explicitly returns HTTP 401.
-          // Never clear on network timeout, 500, or offline state.
-          refreshSessionInBackground(result.token, () => {
-            if (isMounted) {
-              destinationRef.current = '/welcome';
-              if (hasNavigatedRef.current) {
-                router.replace('/welcome');
-              }
-            }
-          }).catch(() => {});
-
-          return targetRoute;
+          return rawMode === 'order' || rawMode === '/(order)' ? '/(order)' : '/(track)';
         }
       } catch (err) {
         console.warn('[BrandIntroScreen] Cold start hydration error:', err);
@@ -121,12 +65,8 @@ export default function BrandIntroScreen() {
       }, 4500);
     });
 
-    // Race: navigate as soon as hydration finishes (or timeout fires after 3 s).
-    // This replaces the old unconditional 1800 ms safety timer so the router always
-    // sees the hydrated token value rather than the unset in-memory default.
     const racePromise = Promise.race([hydrationPromise, timeoutPromise]);
 
-    // Helper: navigate once — called by animation callback or the race winner.
     const proceedWhenReady = async () => {
       if (hasNavigatedRef.current || !isMounted) return;
 
@@ -144,9 +84,8 @@ export default function BrandIntroScreen() {
       router.replace(targetRoute as Parameters<typeof router.replace>[0]);
     };
 
-    // 2. 1.8-second Netflix-style zoom-through animation using React Native Native Driver (60fps)
+    // 2. 1.8-second zoom-through animation using React Native Native Driver (60fps)
     Animated.parallel([
-      // Scale: 0.8 -> 1.0 (750ms), then dramatic 1.0 -> 18.0 (1050ms) zooming straight through letters
       Animated.sequence([
         Animated.timing(scaleAnim, {
           toValue: 1.0,
@@ -161,7 +100,6 @@ export default function BrandIntroScreen() {
           useNativeDriver: true,
         }),
       ]),
-      // Opacity: fade in (350ms), delay, then fade out (600ms)
       Animated.sequence([
         Animated.timing(opacityAnim, {
           toValue: 1.0,
@@ -177,7 +115,6 @@ export default function BrandIntroScreen() {
           useNativeDriver: true,
         }),
       ]),
-      // Tagline: subtle fade in, hold, and fade out
       Animated.sequence([
         Animated.timing(taglineOpacityAnim, {
           toValue: 1.0,
@@ -193,7 +130,6 @@ export default function BrandIntroScreen() {
           useNativeDriver: true,
         }),
       ]),
-      // Ambient glow backdrop expands
       Animated.sequence([
         Animated.timing(ambientScaleAnim, {
           toValue: 1.0,
@@ -212,7 +148,6 @@ export default function BrandIntroScreen() {
       proceedWhenReady();
     });
 
-    // High-precision haptic pulse at 750ms when wordmark locks center
     const hapticTimer = setTimeout(() => {
       triggerCrispHaptic();
     }, 750);
@@ -227,7 +162,6 @@ export default function BrandIntroScreen() {
     <View style={styles.container}>
       <StatusBar style="dark" backgroundColor="#FCFDFC" />
 
-      {/* Ambient Forest Green Backdrop Glow */}
       <Animated.View
         style={[
           styles.ambientGlow,
@@ -237,7 +171,6 @@ export default function BrandIntroScreen() {
         ]}
       />
 
-      {/* Center Brand Zoom Container */}
       <Animated.View
         style={[
           styles.brandWrapper,
@@ -251,7 +184,6 @@ export default function BrandIntroScreen() {
           <Text style={styles.brandWordmark}>NUTRIFLEXS</Text>
         </View>
 
-        {/* Emerald Accent Bar */}
         <View style={styles.emeraldAccentBar} />
 
         <Animated.View
@@ -272,7 +204,7 @@ export default function BrandIntroScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FCFDFC', // Warm Off-White brand background
+    backgroundColor: '#FCFDFC',
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
@@ -282,7 +214,7 @@ const styles = StyleSheet.create({
     width: 360,
     height: 360,
     borderRadius: 180,
-    backgroundColor: '#2F7D16', // Forest Green ambient tone
+    backgroundColor: '#2F7D16',
     opacity: 0.05,
   },
   brandWrapper: {
@@ -298,7 +230,7 @@ const styles = StyleSheet.create({
   brandWordmark: {
     fontSize: 42,
     fontWeight: '900',
-    color: '#2F7D16', // Deep Forest Green
+    color: '#2F7D16',
     letterSpacing: 5.5,
     textAlign: 'center',
     includeFontPadding: false,
@@ -307,7 +239,7 @@ const styles = StyleSheet.create({
     width: 56,
     height: 3.5,
     borderRadius: 2,
-    backgroundColor: '#10B981', // Emerald accent bar
+    backgroundColor: '#10B981',
     marginTop: 10,
     marginBottom: 8,
   },
@@ -319,7 +251,7 @@ const styles = StyleSheet.create({
   taglineText: {
     fontSize: 11,
     fontWeight: '800',
-    color: '#2F7D16', // Deep Forest Green subtle accent
+    color: '#2F7D16',
     opacity: 0.75,
     letterSpacing: 2.2,
     textAlign: 'center',

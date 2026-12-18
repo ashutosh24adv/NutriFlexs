@@ -18,8 +18,13 @@ import {
   Target,
   Sparkles,
 } from 'lucide-react-native';
-import { triggerHaptic, mobileApiRequest } from './_authHelpers';
-import { useAuthStore } from '../../src/store/authStore';
+import {
+  triggerHaptic,
+  mobileApiRequest,
+  calculateDailyTargets,
+  calculatePacedWeeklyRateKg,
+} from './_authHelpers';
+import { useAuthStore } from '../../src/store/useAuthStore';
 
 export default function GoalTargetScreen() {
   const router = useRouter();
@@ -36,7 +41,12 @@ export default function GoalTargetScreen() {
   }>();
 
   const name = params.name || 'Member';
+  const sex = params.sex || 'Male';
+  const age = parseInt(params.age || '25', 10) || 25;
+  const heightCm = parseFloat(params.heightCm || '175') || 175;
   const currentWeightKg = parseFloat(params.weightKg || '74') || 74;
+  const workoutFrequency = params.workoutFrequency || '4-6 days/wk';
+  const dietPreference = params.dietPreference || 'Vegetarian';
   const primaryGoal = params.primaryGoal || 'Lose weight';
   const isLoss = primaryGoal === 'Lose weight';
 
@@ -85,10 +95,28 @@ export default function GoalTargetScreen() {
   }, [resolvedTargetKg, currentWeightKg]);
 
   const weeklyChangeRate = useMemo(() => {
-    const totalDiff = Math.abs(weightDeltaKg);
-    const weeks = timelineDays / 7;
-    return weeks > 0 ? totalDiff / weeks : 0;
-  }, [weightDeltaKg, timelineDays]);
+    return calculatePacedWeeklyRateKg({
+      currentWeightKg,
+      targetWeightKg: resolvedTargetKg,
+      timelineDays,
+      pace,
+    });
+  }, [currentWeightKg, resolvedTargetKg, timelineDays, pace]);
+
+  // Live daily calorie & macro targets wired to pace
+  const calibratedTargets = useMemo(() => {
+    return calculateDailyTargets({
+      sex,
+      age,
+      heightCm,
+      weightKg: currentWeightKg,
+      workoutFrequency,
+      primaryGoal,
+      desiredTargetWeightKg: resolvedTargetKg,
+      goalDays: timelineDays,
+      goalPace: pace,
+    });
+  }, [sex, age, heightCm, currentWeightKg, workoutFrequency, primaryGoal, resolvedTargetKg, timelineDays, pace]);
 
   // Formatted weekly rate with explicit sign
   // When desiredTargetWeightKg > currentWeightKg (Build muscle), display with a "+" sign (e.g. "+0.47 kg/wk"), NOT negative "-0.47 kg/wk"
@@ -116,24 +144,30 @@ export default function GoalTargetScreen() {
   const handleContinue = async () => {
     triggerHaptic('selection');
 
+    const goalPayload = {
+      desiredTargetWeightKg: resolvedTargetKg,
+      goalDays: timelineDays,
+      goalPace: pace,
+      primaryGoal,
+      calorieTarget: calibratedTargets.calories,
+      proteinTarget: calibratedTargets.protein,
+      carbsTarget: calibratedTargets.carbs,
+      fatsTarget: calibratedTargets.fat,
+      waterGoalMl: calibratedTargets.water,
+      dailyCalorieGoal: calibratedTargets.calories,
+      proteinGoal: calibratedTargets.protein,
+      carbohydrateGoal: calibratedTargets.carbs,
+      fatGoal: calibratedTargets.fat,
+    };
+
     // Immediately persist calibrated targets to useAuthStore
     try {
-      await useAuthStore.updateGoals({
-        desiredTargetWeightKg: resolvedTargetKg,
-        goalDays: timelineDays,
-        goalPace: pace,
-        primaryGoal,
-      });
+      await useAuthStore.updateGoals(goalPayload);
 
       // Non-blocking background sync of calibrated targets to PUT /api/mobile/nutrition/goals
       mobileApiRequest('/api/mobile/nutrition/goals', {
         method: 'PUT',
-        body: JSON.stringify({
-          desiredTargetWeightKg: resolvedTargetKg,
-          goalDays: timelineDays,
-          goalPace: pace,
-          primaryGoal,
-        }),
+        body: JSON.stringify(goalPayload),
       }).catch((err) => {
         console.warn('[GoalTarget] Non-blocking PUT goals error:', err);
       });
@@ -143,12 +177,12 @@ export default function GoalTargetScreen() {
 
     const query = new URLSearchParams({
       name,
-      sex: params.sex || 'Male',
-      age: params.age || '25',
-      heightCm: params.heightCm || '175',
+      sex,
+      age: age.toString(),
+      heightCm: heightCm.toString(),
       weightKg: currentWeightKg.toString(),
-      workoutFrequency: params.workoutFrequency || '4-6 days/wk',
-      dietPreference: params.dietPreference || 'Vegetarian',
+      workoutFrequency,
+      dietPreference,
       primaryGoal,
       desiredTargetWeightKg: resolvedTargetKg.toString(),
       goalDays: timelineDays.toString(),
@@ -449,9 +483,16 @@ export default function GoalTargetScreen() {
               ]}
             >
               {isRealistic
-                ? `Your projected change rate of ${formattedWeeklyRate} is healthy and preserves peak gym performance while preventing metabolic slowdown.`
-                : `Your projected change rate of ${formattedWeeklyRate} is aggressive. Following a high-protein nutrition plan will be essential to protect muscle mass.`}
+                ? `Your projected change rate of ${formattedWeeklyRate} (${pace}) is healthy and preserves peak gym performance while preventing metabolic slowdown.`
+                : `Your projected change rate of ${formattedWeeklyRate} (${pace}) is aggressive. Following a high-protein nutrition plan will be essential to protect muscle mass.`}
             </Text>
+            <View style={styles.targetPreviewStrip}>
+              <Text style={styles.targetPreviewText}>
+                Est. Daily Target: {calibratedTargets.calories.toLocaleString()} kcal •{' '}
+                {calibratedTargets.protein}g P • {calibratedTargets.carbs}g C •{' '}
+                {calibratedTargets.fat}g F
+              </Text>
+            </View>
           </View>
         </View>
 
@@ -835,6 +876,17 @@ const styles = StyleSheet.create({
   },
   realismDescAmber: {
     color: '#92400E',
+  },
+  targetPreviewStrip: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(0, 0, 0, 0.08)',
+  },
+  targetPreviewText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#111827',
   },
   continueButton: {
     backgroundColor: '#2F7D16',

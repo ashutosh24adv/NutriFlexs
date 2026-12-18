@@ -83,3 +83,95 @@ export function getApiEndpoint(path: string, baseUrl: string = API_BASE_URL): st
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
   return `${normalizeApiUrl(baseUrl)}${cleanPath}`;
 }
+
+export interface NetworkDiagnostic {
+  isHostResolutionError: boolean;
+  isTimeout: boolean;
+  title: string;
+  message: string;
+  hints: string[];
+}
+
+export function parseNetworkDiagnostic(
+  error: any,
+  _targetUrl: string = API_BASE_URL
+): NetworkDiagnostic {
+  if (error && typeof error === 'object' && 'isHostResolutionError' in error && 'hints' in error) {
+    return error as NetworkDiagnostic;
+  }
+
+  const rawMsg = String(error?.message || error || '');
+  const isUnknownHost =
+    rawMsg.includes('UnknownHostException') ||
+    rawMsg.includes('Unable to resolve host') ||
+    rawMsg.includes('ENOTFOUND') ||
+    rawMsg.includes('EAI_AGAIN') ||
+    (rawMsg.includes('Network request failed') && !rawMsg.includes('timeout'));
+
+  const isTimeout =
+    rawMsg.includes('timeout') ||
+    rawMsg.includes('timed out') ||
+    rawMsg.includes('ETIMEDOUT') ||
+    error?.name === 'AbortError';
+
+  const title = isTimeout ? 'Connection Timed Out' : 'Connection Issue';
+  const message = isTimeout
+    ? 'The server took longer than expected to respond. Please check your connection and retry.'
+    : 'Unable to connect to the server. Please check your internet connection and try again.';
+
+  return {
+    isHostResolutionError: isUnknownHost,
+    isTimeout,
+    title,
+    message,
+    hints: isTimeout
+      ? ['Check your internet connection speed.', 'Please tap Retry to attempt reconnecting.']
+      : ['Ensure your device has an active internet connection.', 'Please try again in a moment.'],
+  };
+}
+
+let lastDiagnosticAlertAt = 0;
+const DIAGNOSTIC_ALERT_COOLDOWN_MS = 10000;
+
+/**
+ * Displays a throttled, user-facing Alert when host resolution or connection fails.
+ * Resolves react-native lazily so Node-based security tests can import this config module safely.
+ */
+export function showDiagnosticAlert(
+  error: any,
+  targetUrl: string = API_BASE_URL,
+  onRetry?: () => void
+): void {
+  const now = Date.now();
+  if (!onRetry && now - lastDiagnosticAlertAt < DIAGNOSTIC_ALERT_COOLDOWN_MS) {
+    return;
+  }
+  lastDiagnosticAlertAt = now;
+
+  const diag = parseNetworkDiagnostic(error, targetUrl);
+  console.warn('[Network Diagnostic Alert]:', { ...diag, targetUrl });
+
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { Alert } = require('react-native');
+    if (!Alert || typeof Alert.alert !== 'function') return;
+
+    const buttons: Array<{
+      text: string;
+      style?: 'cancel' | 'default' | 'destructive';
+      onPress?: () => void;
+    }> = [{ text: 'OK', style: 'cancel' }];
+
+    if (onRetry) {
+      buttons.push({
+        text: 'Retry',
+        style: 'default',
+        onPress: onRetry,
+      });
+    }
+
+    Alert.alert(diag.title, diag.message, buttons);
+  } catch {
+    // Safe no-op in non-RN environments
+  }
+}

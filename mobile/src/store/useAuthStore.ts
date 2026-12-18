@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { cartActions } from './cartStore';
-import { API_BASE_URL } from '../config/api';
+import { getCandidateApiUrls } from '../config/api';
 
 const isWebPlatform = Platform?.OS === 'web';
 
@@ -303,6 +303,9 @@ async function removeItemFromAsyncStorage(key: string): Promise<void> {
 }
 
 // Global in-memory state
+let shouldPersistSession = true;
+let sessionMutationVersion = 0;
+
 let state: AuthState = {
   user: null,
   token: null,
@@ -333,6 +336,9 @@ export async function persistSession(params: {
   nutritionGoal?: NutritionGoalProfile | null;
   lastMode?: 'track' | 'order' | string | null;
 }): Promise<void> {
+  if (!shouldPersistSession) {
+    return;
+  }
   const token = params.token !== undefined ? params.token : state.token;
   const user = params.user !== undefined ? params.user : state.user;
   const nutritionGoal = params.nutritionGoal !== undefined ? params.nutritionGoal : state.nutritionGoal;
@@ -391,63 +397,95 @@ export async function clearPersistedSession(): Promise<void> {
   ]);
 }
 
+async function fetchMeWithCandidates(
+  token: string
+): Promise<{ status: number; data?: any } | null> {
+  const urls = getCandidateApiUrls('/api/mobile/auth/me');
+  for (const url of urls) {
+    if (!url) continue;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        signal: controller.signal,
+      });
+      if (res.status === 401) {
+        return { status: 401 };
+      }
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        return { status: res.status, data };
+      }
+      if (res.status >= 400 && res.status < 500) {
+        return { status: res.status };
+      }
+    } catch {
+      // Network timeout or unreachable host: try next candidate
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
 /**
  * Background refresh of authenticated user via GET /api/mobile/auth/me
  * Only clears auth on HTTP 401 Unauthorized; never on offline or network timeouts.
+ * Guards against overwriting newer local goal/session mutations using sessionMutationVersion.
  */
-async function fetchMeBackground(token: string): Promise<void> {
+async function fetchMeBackground(
+  token: string,
+  onUnauthorized?: () => void
+): Promise<void> {
+  const startVersion = sessionMutationVersion;
   try {
-    const base = API_BASE_URL;
-    const res = await fetch(`${base}/api/mobile/auth/me`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-    });
+    const result = await fetchMeWithCandidates(token);
+    if (!result) return;
 
-    if (res.status === 401) {
-      // ONLY clear auth if server returns HTTP 401 Unauthorized
-      await authActions.signOut();
+    if (result.status === 401) {
+      if (sessionMutationVersion === startVersion) {
+        await authActions.signOut();
+        onUnauthorized?.();
+      }
       return;
     }
 
-    if (res.ok) {
-      const data = await res.json();
-      if (data?.user) {
-        const userGoal = data.nutritionGoal || data.user.nutritionGoal || data.user.goals || state.nutritionGoal;
-        const updatedUser: UserProfile = {
-          ...state.user,
-          ...data.user,
-          avatarInitials: computeAvatarInitials(data.user.name),
-          passBalance: typeof data.user.passBalance === 'number' ? data.user.passBalance : (state.user?.passBalance ?? 0),
-          isGuest: false,
-          nutritionGoal: userGoal,
-        };
+    const data = result.data;
+    if (data?.user && sessionMutationVersion === startVersion) {
+      const userGoal = data.nutritionGoal || data.user.nutritionGoal || data.user.goals || state.nutritionGoal;
+      const updatedUser: UserProfile = {
+        ...state.user,
+        ...data.user,
+        avatarInitials: computeAvatarInitials(data.user.name),
+        passBalance: typeof data.user.passBalance === 'number' ? data.user.passBalance : (state.user?.passBalance ?? 0),
+        isGuest: false,
+        nutritionGoal: userGoal,
+      };
 
-        state = {
-          ...state,
-          user: updatedUser,
-          nutritionGoal: userGoal,
-          token,
-          isAuthenticated: true,
-          isLoading: false,
-          error: null,
-        };
-        notify();
+      state = {
+        ...state,
+        user: updatedUser,
+        nutritionGoal: userGoal,
+        token,
+        isAuthenticated: true,
+        isLoading: false,
+        error: null,
+      };
+      notify();
 
-        // Update AsyncStorage cache with latest { user, nutritionGoal, lastMode } and SecureStore token
-        await persistSession({
-          token,
-          user: updatedUser,
-          nutritionGoal: userGoal,
-          lastMode: state.lastMode || 'track',
-        });
-      }
+      await persistSession({
+        token,
+        user: updatedUser,
+        nutritionGoal: userGoal,
+        lastMode: state.lastMode || 'track',
+      });
     }
-    // Any other HTTP code (500, 502, 503, 404, etc.): do not wipe auth!
   } catch (netErr) {
-    // Network timeout, DNS failure, or offline: NEVER clear auth!
     console.log('[useAuthStore] Background session verification skipped (offline/timeout):', netErr);
   }
 }
@@ -458,13 +496,16 @@ export const authActions = {
    * On cold start, if token & user exist, stay logged in. In the background call GET /api/mobile/auth/me
    * to refresh; only clear auth if the server returns HTTP 401 Unauthorized (never on network timeout or offline).
    */
-  hydrate: async (): Promise<{
+  hydrate: async (options?: {
+    onUnauthorized?: () => void;
+  }): Promise<{
     isAuthenticated: boolean;
     user: UserProfile | null;
     token: string | null;
     nutritionGoal: NutritionGoalProfile | null;
     lastMode: string;
   }> => {
+    shouldPersistSession = true;
     state = { ...state, isLoading: true, error: null };
     notify();
 
@@ -561,7 +602,7 @@ export const authActions = {
 
       // Trigger non-blocking background refresh:
       // ONLY clear session if server returns HTTP 401 Unauthorized (never on network timeout or offline)
-      fetchMeBackground(token).catch(() => {});
+      fetchMeBackground(token, options?.onUnauthorized).catch(() => {});
 
       return {
         isAuthenticated: true,
@@ -595,15 +636,19 @@ export const authActions = {
   },
 
   /**
-   * Persists session: saves token in expo-secure-store and { user, nutritionGoal, lastMode }
-   * in @react-native-async-storage/async-storage on login.
+   * Persists session when rememberMe !== false (saves token in expo-secure-store and { user, nutritionGoal, lastMode }
+   * in AsyncStorage); when rememberMe === false, stores session in memory only and clears persisted storage.
    */
   login: async (params: {
     token: string;
     user: UserProfile;
     nutritionGoal?: NutritionGoalProfile | null;
     lastMode?: 'track' | 'order' | string;
+    rememberMe?: boolean;
   }): Promise<void> => {
+    sessionMutationVersion += 1;
+    shouldPersistSession = params.rememberMe !== false;
+
     const { token, user } = params;
     const nutritionGoal = params.nutritionGoal || user.nutritionGoal || user.goals || null;
     const lastMode = params.lastMode || state.lastMode || 'track';
@@ -627,12 +672,16 @@ export const authActions = {
     };
     notify();
 
-    await persistSession({
-      token,
-      user: normalizedUser,
-      nutritionGoal,
-      lastMode,
-    });
+    if (shouldPersistSession) {
+      await persistSession({
+        token,
+        user: normalizedUser,
+        nutritionGoal,
+        lastMode,
+      });
+    } else {
+      await clearPersistedSession();
+    }
   },
 
   /**
@@ -644,40 +693,79 @@ export const authActions = {
     user: UserProfile;
     nutritionGoal?: NutritionGoalProfile | null;
     lastMode?: 'track' | 'order' | string;
+    rememberMe?: boolean;
   }): Promise<void> => {
     await authActions.login(params);
   },
 
   /**
-   * Persists session: saves token in expo-secure-store and { user, nutritionGoal, lastMode }
-   * in @react-native-async-storage/async-storage on updateGoals.
+   * Updates nutrition goals and syncs user profile fields cleanly so stale hydration cannot revert calibrated targets.
    */
   updateGoals: async (goal: Partial<NutritionGoalProfile>): Promise<void> => {
+    sessionMutationVersion += 1;
+
+    const normalizedCalories = goal.calorieTarget ?? goal.dailyCalorieGoal;
+    const normalizedProtein = goal.proteinTarget ?? goal.proteinGoal;
+    const normalizedCarbs = goal.carbsTarget ?? goal.carbohydrateGoal;
+    const normalizedFat = goal.fatsTarget ?? goal.fatGoal;
+
     const mergedGoal: NutritionGoalProfile = {
       ...(state.nutritionGoal || {}),
       ...goal,
+      ...(normalizedCalories !== undefined
+        ? { calorieTarget: normalizedCalories, dailyCalorieGoal: normalizedCalories }
+        : {}),
+      ...(normalizedProtein !== undefined
+        ? { proteinTarget: normalizedProtein, proteinGoal: normalizedProtein }
+        : {}),
+      ...(normalizedCarbs !== undefined
+        ? { carbsTarget: normalizedCarbs, carbohydrateGoal: normalizedCarbs }
+        : {}),
+      ...(normalizedFat !== undefined
+        ? { fatsTarget: normalizedFat, fatGoal: normalizedFat }
+        : {}),
     };
 
     const updatedUser: UserProfile | null = state.user
       ? {
           ...state.user,
-          goals: { ...(state.user.goals || {}), ...goal },
+          ...(goal.sex !== undefined ? { sex: goal.sex } : {}),
+          ...(goal.dateOfBirth !== undefined ? { dateOfBirth: goal.dateOfBirth } : {}),
+          ...(goal.heightCm !== undefined ? { heightCm: goal.heightCm } : {}),
+          ...(goal.weightKg !== undefined ? { weightKg: goal.weightKg } : {}),
+          ...(goal.workoutFrequency !== undefined ? { workoutFrequency: goal.workoutFrequency } : {}),
+          ...(goal.primaryGoal !== undefined
+            ? { primaryGoal: goal.primaryGoal, primaryNutritionGoal: goal.primaryGoal }
+            : {}),
+          ...(goal.desiredTargetWeightKg !== undefined
+            ? { desiredTargetWeightKg: goal.desiredTargetWeightKg }
+            : {}),
+          ...(goal.goalDays !== undefined ? { goalDays: goal.goalDays } : {}),
+          ...(goal.goalPace !== undefined ? { goalPace: goal.goalPace } : {}),
+          ...(goal.dietPreference !== undefined ? { dietPreference: goal.dietPreference } : {}),
+          ...(goal.calorieRollover !== undefined ? { calorieRollover: goal.calorieRollover } : {}),
+          ...(goal.notificationsEnabled !== undefined
+            ? { notificationsEnabled: goal.notificationsEnabled }
+            : {}),
+          goals: mergedGoal,
           nutritionGoal: mergedGoal,
           targets: {
             ...(state.user.targets || {}),
-            ...(goal.calorieTarget !== undefined || goal.dailyCalorieGoal !== undefined
-              ? { calories: goal.calorieTarget ?? goal.dailyCalorieGoal ?? undefined }
+            ...(normalizedCalories !== undefined && normalizedCalories !== null
+              ? { calories: normalizedCalories, calorieTarget: normalizedCalories }
               : {}),
-            ...(goal.proteinTarget !== undefined || goal.proteinGoal !== undefined
-              ? { proteinGrams: goal.proteinTarget ?? goal.proteinGoal ?? undefined }
+            ...(normalizedProtein !== undefined && normalizedProtein !== null
+              ? { proteinGrams: normalizedProtein, proteinTarget: normalizedProtein }
               : {}),
-            ...(goal.carbsTarget !== undefined || goal.carbohydrateGoal !== undefined
-              ? { carbsGrams: goal.carbsTarget ?? goal.carbohydrateGoal ?? undefined }
+            ...(normalizedCarbs !== undefined && normalizedCarbs !== null
+              ? { carbsGrams: normalizedCarbs, carbsTarget: normalizedCarbs }
               : {}),
-            ...(goal.fatsTarget !== undefined || goal.fatGoal !== undefined
-              ? { fatGrams: goal.fatsTarget ?? goal.fatGoal ?? undefined }
+            ...(normalizedFat !== undefined && normalizedFat !== null
+              ? { fatGrams: normalizedFat, fatsTarget: normalizedFat }
               : {}),
-            ...(goal.waterGoalMl !== undefined ? { waterMl: goal.waterGoalMl ?? undefined } : {}),
+            ...(goal.waterGoalMl !== undefined && goal.waterGoalMl !== null
+              ? { waterMl: goal.waterGoalMl, waterGoalMl: goal.waterGoalMl }
+              : {}),
           },
         }
       : null;
@@ -740,6 +828,7 @@ export const authActions = {
     nutritionGoal?: NutritionGoalProfile | null;
     lastMode?: 'track' | 'order' | string;
   }) => {
+    sessionMutationVersion += 1;
     const goal =
       params.nutritionGoal !== undefined
         ? params.nutritionGoal
@@ -778,6 +867,7 @@ export const authActions = {
    * Updates user profile and syncs nested goals and session to storage
    */
   updateProfile: (updates: Partial<UserProfile>) => {
+    sessionMutationVersion += 1;
     if (!state.user) {
       if (updates && (updates.id || updates.email || updates.name)) {
         const newUser = {
@@ -829,6 +919,7 @@ export const authActions = {
     if (goal) {
       authActions.updateGoals(goal);
     } else {
+      sessionMutationVersion += 1;
       state = {
         ...state,
         nutritionGoal: null,
@@ -843,66 +934,56 @@ export const authActions = {
    * Whenever me/fetchMe succeeds, persists token in SecureStore and { user, nutritionGoal, lastMode } in AsyncStorage.
    */
   fetchMe: async (): Promise<void> => {
+    const startVersion = sessionMutationVersion;
     state = { ...state, isLoading: true, error: null };
     notify();
 
     try {
-      const token = state.token || (await readTokenFromSecureStore());
+      const token = state.token || (shouldPersistSession ? await readTokenFromSecureStore() : null);
       if (!token) {
         state = { ...state, isLoading: false };
         notify();
         return;
       }
 
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      };
-
-      const base = API_BASE_URL;
-      const res = await fetch(`${base}/api/mobile/auth/me`, {
-        method: 'GET',
-        headers,
-      });
-
-      if (res.status === 401) {
-        // Clear auth ONLY on 401 Unauthorized
-        await authActions.signOut();
+      const result = await fetchMeWithCandidates(token);
+      if (result?.status === 401) {
+        if (sessionMutationVersion === startVersion) {
+          await authActions.signOut();
+        }
         return;
       }
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.user) {
-          const userGoal = data.nutritionGoal || data.user.nutritionGoal || data.user.goals || state.nutritionGoal;
-          const updatedUser: UserProfile = {
-            ...state.user,
-            ...data.user,
-            avatarInitials: computeAvatarInitials(data.user.name),
-            passBalance: typeof data.user.passBalance === 'number' ? data.user.passBalance : (state.user?.passBalance ?? 0),
-            isGuest: false,
-            nutritionGoal: userGoal,
-          };
+      const data = result?.data;
+      if (data?.user && sessionMutationVersion === startVersion) {
+        const userGoal = data.nutritionGoal || data.user.nutritionGoal || data.user.goals || state.nutritionGoal;
+        const updatedUser: UserProfile = {
+          ...state.user,
+          ...data.user,
+          avatarInitials: computeAvatarInitials(data.user.name),
+          passBalance: typeof data.user.passBalance === 'number' ? data.user.passBalance : (state.user?.passBalance ?? 0),
+          isGuest: false,
+          nutritionGoal: userGoal,
+        };
 
-          state = {
-            ...state,
-            user: updatedUser,
-            nutritionGoal: userGoal,
-            token,
-            isLoading: false,
-            isAuthenticated: true,
-            error: null,
-          };
-          notify();
+        state = {
+          ...state,
+          user: updatedUser,
+          nutritionGoal: userGoal,
+          token,
+          isLoading: false,
+          isAuthenticated: true,
+          error: null,
+        };
+        notify();
 
-          await persistSession({
-            token,
-            user: updatedUser,
-            nutritionGoal: userGoal,
-            lastMode: state.lastMode || 'track',
-          });
-          return;
-        }
+        await persistSession({
+          token,
+          user: updatedUser,
+          nutritionGoal: userGoal,
+          lastMode: state.lastMode || 'track',
+        });
+        return;
       }
     } catch (err: any) {
       console.warn('[authStore fetchMe error]:', err?.message || err);
@@ -949,6 +1030,8 @@ export const authActions = {
   },
 
   resetAuth: () => {
+    sessionMutationVersion += 1;
+    shouldPersistSession = true;
     state = {
       user: null,
       token: null,
@@ -967,8 +1050,19 @@ export const authActions = {
   },
 
   signOut: async () => {
+    sessionMutationVersion += 1;
+    shouldPersistSession = true;
+
     // 1. Clear JWT tokens from expo-secure-store and session cache from AsyncStorage
     await clearPersistedSession();
+
+    // Also clear apiClient in-memory token cache
+    try {
+      const client = require('../services/apiClient');
+      if (client && typeof client.clearAuthToken === 'function') {
+        await client.clearAuthToken();
+      }
+    } catch {}
 
     // 2. Reset auth state
     state = {

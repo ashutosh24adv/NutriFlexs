@@ -20,7 +20,8 @@ import {
   AlertCircle,
   Check,
 } from 'lucide-react-native';
-import { useAuthStore } from '../../src/store/authStore';
+import { useAuthStore } from '../../src/store/useAuthStore';
+import { setAuthToken } from '../../src/services/apiClient';
 import {
   saveSecureToken,
   triggerHaptic,
@@ -31,7 +32,6 @@ export default function LoginScreen() {
   const router = useRouter();
   const searchParams = useLocalSearchParams<{ redirect?: string }>();
   const redirectParam = searchParams.redirect || 'track';
-  const { fetchMe, updateProfile } = useAuthStore();
 
   const [emailOrPhone, setEmailOrPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -139,8 +139,9 @@ export default function LoginScreen() {
         return;
       }
 
-      // Store JWT in SecureStore
-      await saveSecureToken(token);
+      // Persist JWT only when rememberMe is checked; otherwise keep strictly in memory
+      await saveSecureToken(token, { persist: rememberMe });
+      await setAuthToken(token, { persist: rememberMe });
 
       // Hydrate user profile in store with ALL athlete fields (do not strip them!)
       const rawUser = res.data?.user || {};
@@ -153,7 +154,7 @@ export default function LoginScreen() {
         email: rawUser.email || (isEmail ? emailOrPhone.trim().toLowerCase() : `${emailOrPhone.trim()}@nutriflex.fit`),
         phone: rawUser.phone || (!isEmail ? emailOrPhone.trim() : ''),
         membershipTier: rawUser.membershipTier || 'PRO',
-        homeKiosk: rawUser.homeKiosk || 'Cult.fit HSR Layout, Bengaluru',
+        homeKiosk: rawUser.homeKiosk || undefined,
         passBalance: rawUser.passBalance ?? 0,
         memberCode: rawUser.memberCode,
         avatarInitials: rawUser.avatarInitials,
@@ -169,17 +170,14 @@ export default function LoginScreen() {
         nutritionGoal: nutritionGoal,
       };
 
-      // Persist session to SecureStore and AsyncStorage with complete athlete user
+      // Persist session to SecureStore/AsyncStorage when rememberMe=true, or memory-only when false
       await useAuthStore.login({
         token,
         user: athleteUser,
         nutritionGoal,
+        rememberMe,
       });
 
-      // Background hydration
-      if (typeof fetchMe === 'function') {
-        fetchMe().catch(() => {});
-      }
       await triggerHaptic('success');
 
       // Navigate to destination (supporting redirect=cart, order, or default track)

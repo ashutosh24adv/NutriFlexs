@@ -2,21 +2,43 @@
  * NutriFlexs Unified Mobile API Client
  *
  * Automatically:
- * - Reads JWT from expo-secure-store and attaches `Authorization: Bearer <token>`
- * - Normalizes endpoints against production / configured API_BASE_URL
- * - Catches network / UnknownHostException errors with human-readable alerts
- * - Automatically routes to /welcome on 401 unauthenticated
+ * - Reads JWT from expo-secure-store (or in-memory session cache) and attaches `Authorization: Bearer <token>`
+ * - Normalizes endpoints against configured API_BASE_URL (with optional __DEV__ candidate-URL fallback)
+ * - Enforces AbortController request timeouts (12s default)
+ * - Throttles network error alerts so parallel offline requests don't spam dialogs
+ * - Restricts session wipe + /welcome redirect strictly to /api/mobile/auth/me or explicit token-invalid checks
  */
 
 import { Alert, Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { API_BASE_URL, normalizeApiUrl } from '../config/api';
+import { API_BASE_URL, getCandidateApiUrls, normalizeApiUrl } from '../config/api';
 import { useAuthStore, authActions } from '../store/useAuthStore';
 
 const isWebPlatform = Platform?.OS === 'web';
+const DEFAULT_TIMEOUT_MS = 12000;
+const NETWORK_ALERT_COOLDOWN_MS = 10000;
 
-// In-memory fallback token cache when secure storage is unavailable
+// In-memory token cache (also supports rememberMe=false memory-only sessions)
 let inMemoryToken: string | null = null;
+let lastNetworkAlertAt = 0;
+
+// Lightweight nutrition mutation listeners so DualModeHeader updates immediately
+const nutritionSyncListeners = new Set<() => void>();
+
+export function subscribeNutritionSync(listener: () => void): () => void {
+  nutritionSyncListeners.add(listener);
+  return () => {
+    nutritionSyncListeners.delete(listener);
+  };
+}
+
+function notifyNutritionSync(): void {
+  for (const listener of nutritionSyncListeners) {
+    try {
+      listener();
+    } catch {}
+  }
+}
 
 const TOKEN_KEYS = [
   'jwt_token',
@@ -25,29 +47,6 @@ const TOKEN_KEYS = [
   'refreshToken',
   'user_session',
 ] as const;
-
-/**
- * Safely resolves expo-secure-store across native and web runtimes without static bundling failures
- */
-function getSecureStore() {
-  try {
-    // @ts-ignore
-    if (typeof require !== 'undefined') {
-      // @ts-ignore
-      const req = (function () {
-        try {
-          return require('expo-secure-store');
-        } catch {
-          return null;
-        }
-      })();
-      return req?.default || req;
-    }
-  } catch {
-    // Graceful fallback for non-native environments
-  }
-  return null;
-}
 
 /**
  * Reliably retrieves stored JWT token from:
@@ -59,7 +58,8 @@ function getSecureStore() {
 export async function getAuthToken(): Promise<string | null> {
   // 1. Check in-memory reactive state from useAuthStore
   try {
-    const storeToken = useAuthStore.getState?.()?.token;
+    const storeState = useAuthStore.getState?.();
+    const storeToken = storeState?.token;
     if (storeToken && typeof storeToken === 'string' && storeToken.trim().length > 0) {
       inMemoryToken = storeToken.trim();
       return inMemoryToken;
@@ -101,17 +101,28 @@ export async function getAuthToken(): Promise<string | null> {
 }
 
 /**
- * Saves JWT token into expo-secure-store and in-memory backup (web localStorage only on web)
+ * Saves JWT token into in-memory cache and optionally expo-secure-store / web localStorage.
+ * When persist=false (rememberMe unchecked), stores only in memory and removes persisted copies.
  */
-export async function setAuthToken(token: string): Promise<void> {
+export async function setAuthToken(
+  token: string,
+  options: { persist?: boolean } = {}
+): Promise<void> {
   const clean = token.startsWith('Bearer ') ? token.slice(7).trim() : token.trim();
+  const shouldPersist = options.persist !== false;
+
+  if (!shouldPersist) {
+    await clearAuthToken();
+    inMemoryToken = clean;
+    return;
+  }
+
   inMemoryToken = clean;
   try {
-    const store = getSecureStore();
-    if (store && typeof store.setItemAsync === 'function') {
+    if (SecureStore && typeof SecureStore.setItemAsync === 'function') {
       await Promise.allSettled([
-        store.setItemAsync('jwt_token', clean),
-        store.setItemAsync('token', clean),
+        SecureStore.setItemAsync('jwt_token', clean),
+        SecureStore.setItemAsync('token', clean),
       ]);
     }
   } catch {
@@ -131,10 +142,9 @@ export async function setAuthToken(token: string): Promise<void> {
 export async function clearAuthToken(): Promise<void> {
   inMemoryToken = null;
   try {
-    const store = getSecureStore();
-    if (store && typeof store.deleteItemAsync === 'function') {
+    if (SecureStore && typeof SecureStore.deleteItemAsync === 'function') {
       await Promise.allSettled(
-        TOKEN_KEYS.map((k) => store.deleteItemAsync(k))
+        TOKEN_KEYS.map((k) => SecureStore.deleteItemAsync(k))
       );
     }
   } catch {
@@ -155,6 +165,9 @@ export interface RequestOptions {
   baseUrl?: string;
   skipAuth?: boolean;
   suppressNetworkAlert?: boolean;
+  timeoutMs?: number;
+  useCandidateFallback?: boolean;
+  wipeSessionOn401?: boolean;
 }
 
 export interface ApiResponse<T = any> {
@@ -196,6 +209,57 @@ function navigateToWelcome(): void {
   }
 }
 
+function maybeAlertNetworkError(isTimeout: boolean): void {
+  const now = Date.now();
+  if (now - lastNetworkAlertAt < NETWORK_ALERT_COOLDOWN_MS) {
+    return;
+  }
+  lastNetworkAlertAt = now;
+  Alert.alert(
+    isTimeout ? 'Connection Timed Out' : 'Connection Error',
+    isTimeout
+      ? 'The server took too long to respond. Please check your internet connection and try again.'
+      : 'Unable to connect to NutriFlex servers. Please check your internet connection and try again.'
+  );
+}
+
+function appendQueryParams(
+  url: string,
+  params?: Record<string, string | number | boolean | undefined>
+): string {
+  if (!params) return url;
+  const queryParts: string[] = [];
+  for (const [key, val] of Object.entries(params)) {
+    if (val !== undefined && val !== null) {
+      queryParts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(val))}`);
+    }
+  }
+  if (queryParts.length === 0) return url;
+  return `${url}${url.includes('?') ? '&' : '?'}${queryParts.join('&')}`;
+}
+
+function shouldWipeSessionOn401(
+  fullUrl: string,
+  sentAuthHeader: boolean,
+  parsedData: any,
+  explicitWipe?: boolean
+): boolean {
+  if (explicitWipe) return true;
+  const isAuthMeCheck = /\/api\/mobile\/auth\/me(?:[?#]|$)/.test(fullUrl);
+  if (isAuthMeCheck && sentAuthHeader) return true;
+
+  const code = typeof parsedData?.code === 'string' ? parsedData.code.toUpperCase() : '';
+  if (
+    parsedData?.tokenInvalid === true ||
+    code === 'TOKEN_INVALID' ||
+    code === 'TOKEN_EXPIRED' ||
+    code === 'SESSION_REVOKED'
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Core Request Dispatcher
  */
@@ -204,29 +268,34 @@ export async function apiRequest<T = any>(
   options: RequestOptions = {}
 ): Promise<ApiResponse<T>> {
   const method = options.method || 'GET';
-  const base = options.baseUrl ? normalizeApiUrl(options.baseUrl) : API_BASE_URL;
+  const timeoutMs =
+    typeof options.timeoutMs === 'number' && options.timeoutMs > 0
+      ? options.timeoutMs
+      : DEFAULT_TIMEOUT_MS;
 
-  // Build full URL
-  let fullUrl = endpoint.startsWith('http://') || endpoint.startsWith('https://')
-    ? endpoint
-    : `${base}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
+  const isAbsoluteUrl =
+    endpoint.startsWith('http://') || endpoint.startsWith('https://');
 
-  // Attach query parameters if provided
-  if (options.params) {
-    const queryParts: string[] = [];
-    for (const [key, val] of Object.entries(options.params)) {
-      if (val !== undefined && val !== null) {
-        queryParts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(val))}`);
-      }
-    }
-    if (queryParts.length > 0) {
-      fullUrl += (fullUrl.includes('?') ? '&' : '?') + queryParts.join('&');
-    }
+  let candidateUrls: string[];
+  if (isAbsoluteUrl) {
+    candidateUrls = [appendQueryParams(endpoint, options.params)];
+  } else if (options.baseUrl) {
+    const base = normalizeApiUrl(options.baseUrl);
+    const path = `${base}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
+    candidateUrls = [appendQueryParams(path, options.params)];
+  } else if (options.useCandidateFallback !== false) {
+    const cleanPath = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+    candidateUrls = getCandidateApiUrls(cleanPath).map((u) =>
+      appendQueryParams(u, options.params)
+    );
+  } else {
+    const path = `${API_BASE_URL}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
+    candidateUrls = [appendQueryParams(path, options.params)];
   }
 
   // Construct request headers
   const headers: Record<string, string> = {
-    'Accept': 'application/json',
+    Accept: 'application/json',
     ...(options.headers || {}),
   };
 
@@ -239,66 +308,72 @@ export async function apiRequest<T = any>(
     (k) => k.toLowerCase() === 'authorization'
   );
 
-  if (!options.skipAuth && (!existingAuthKey || !headers[existingAuthKey])) {
+  let sentAuthHeader = Boolean(existingAuthKey && headers[existingAuthKey]);
+  if (!options.skipAuth && !sentAuthHeader) {
     const token = await getAuthToken();
     if (token) {
       const cleanToken = token.startsWith('Bearer ') ? token.slice(7).trim() : token.trim();
       headers['Authorization'] = `Bearer ${cleanToken}`;
+      sentAuthHeader = true;
     }
   }
 
-  const requestInit: any = {
-    method,
-    headers,
-  };
-
-  if (options.body) {
-    requestInit.body = typeof options.body === 'object' && !(options.body instanceof FormData)
-      ? JSON.stringify(options.body)
-      : options.body;
-  }
+  const requestBody =
+    options.body !== undefined
+      ? typeof options.body === 'object' && !(options.body instanceof FormData)
+        ? JSON.stringify(options.body)
+        : options.body
+      : undefined;
 
   let response: any = null;
+  let activeUrl = candidateUrls[0] || endpoint;
+  let lastNetErr: any = null;
 
-  try {
-    response = await fetch(fullUrl, requestInit);
-  } catch (netErr: any) {
-    const errText = String(netErr?.message || netErr || '');
-    const isNetwork =
-      errText.includes('Network request failed') ||
-      errText.includes('UnknownHostException') ||
-      errText.includes('Failed to fetch') ||
-      errText.includes('ENOTFOUND') ||
-      errText.includes('ECONNREFUSED') ||
-      errText.includes('NetworkError') ||
-      errText.includes('AbortError');
+  for (const url of candidateUrls) {
+    if (!url) continue;
+    activeUrl = url;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const requestInit: any = {
+        method,
+        headers,
+        signal: controller.signal,
+      };
+      if (requestBody !== undefined) {
+        requestInit.body = requestBody;
+      }
+      response = await fetch(url, requestInit);
+      lastNetErr = null;
+      break;
+    } catch (netErr: any) {
+      lastNetErr = netErr;
+      response = null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
-    // Trigger human-readable alert for network / UnknownHostException failures
+  if (!response) {
+    const errText = String(lastNetErr?.message || lastNetErr || '');
+    const isTimeout =
+      lastNetErr?.name === 'AbortError' ||
+      errText.includes('AbortError') ||
+      errText.includes('timeout') ||
+      errText.includes('timed out');
+
     if (!options.suppressNetworkAlert) {
-      Alert.alert(
-        'Connection Error',
-        'Unable to connect to NutriFlex servers. Please check your internet connection and try again.'
-      );
+      maybeAlertNetworkError(isTimeout);
     }
 
     throw new ApiError(
-      'Network connection failed. Please check your network connection.',
+      isTimeout
+        ? 'Request timed out. Please check your network connection and retry.'
+        : 'Network connection failed. Please check your network connection.',
       0,
       null,
-      isNetwork
+      true
     );
-  }
-
-  // Handle 401 Unauthenticated: wipe tokens and route to /welcome
-  if (response.status === 401) {
-    try {
-      await clearAuthToken();
-      await authActions.signOut();
-    } catch {
-      // Safe cleanup
-    }
-    navigateToWelcome();
-    throw new ApiError('Session expired. Please log in again.', 401);
   }
 
   // Parse response body safely (read text once so non-JSON bodies are never silently lost as null)
@@ -326,12 +401,36 @@ export async function apiRequest<T = any>(
     parsedData = null;
   }
 
+  // Handle 401 Unauthenticated: only wipe session & redirect on /api/mobile/auth/me or explicit token-invalid checks
+  if (response.status === 401) {
+    if (shouldWipeSessionOn401(activeUrl, sentAuthHeader, parsedData, options.wipeSessionOn401)) {
+      try {
+        await clearAuthToken();
+        await authActions.signOut();
+      } catch {
+        // Safe cleanup
+      }
+      navigateToWelcome();
+      throw new ApiError('Session expired. Please log in again.', 401, parsedData);
+    }
+
+    const msg401 =
+      parsedData?.error ||
+      parsedData?.message ||
+      'Authentication required for this action.';
+    throw new ApiError(msg401, 401, parsedData);
+  }
+
   if (!response.ok) {
     const serverMessage =
       parsedData?.error ||
       parsedData?.message ||
       `Request failed with status ${response.status}`;
     throw new ApiError(serverMessage, response.status, parsedData);
+  }
+
+  if (method !== 'GET' && activeUrl.includes('/api/mobile/nutrition/')) {
+    notifyNutritionSync();
   }
 
   const result: ApiResponse<T> = {
@@ -374,8 +473,8 @@ export const apiClient = Object.assign(
     getAuthToken,
     setAuthToken,
     clearAuthToken,
+    subscribeNutritionSync,
   }
 );
 
 export default apiClient;
-

@@ -9,9 +9,9 @@ import {
   ActivityIndicator,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Flame,
-  Check,
   Droplets,
   Bell,
   RotateCcw,
@@ -24,7 +24,7 @@ import {
   triggerHaptic,
   mobileApiRequest,
 } from './_authHelpers';
-import { useAuthStore } from '../../src/store/authStore';
+import { useAuthStore } from '../../src/store/useAuthStore';
 
 // Optional Reanimated loader with fallback to frame animation
 let Reanimated: any = null;
@@ -37,6 +37,7 @@ try {
 
 export default function PlanReadyScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const authStore = useAuthStore();
   const params = useLocalSearchParams<{
     name?: string;
@@ -53,17 +54,20 @@ export default function PlanReadyScreen() {
     redirect?: string;
   }>();
 
-  const fullName = params.name || 'Member';
+  const fullName = params.name || authStore.user?.name || 'Member';
   const firstName = fullName.trim().split(/\s+/)[0] || 'Member';
-  const sex = params.sex || 'Male';
+  const sex = params.sex || authStore.user?.sex || 'Male';
   const age = parseInt(params.age || '25', 10) || 25;
-  const heightCm = parseFloat(params.heightCm || '175') || 175;
-  const weightKg = parseFloat(params.weightKg || '74') || 74;
-  const workoutFrequency = params.workoutFrequency || '4-6 days/wk';
-  const primaryGoal = params.primaryGoal || 'Lose weight';
-  const targetWeightKg = parseFloat(params.desiredTargetWeightKg || '70') || weightKg;
-  const goalDays = parseInt(params.goalDays || '90', 10) || 90;
-  const goalPace = params.goalPace || 'Moderate';
+  const heightCm = parseFloat(params.heightCm || String(authStore.user?.heightCm || 175)) || 175;
+  const weightKg = parseFloat(params.weightKg || String(authStore.user?.weightKg || 74)) || 74;
+  const workoutFrequency = params.workoutFrequency || authStore.user?.workoutFrequency || '4-6 days/wk';
+  const dietPreference = params.dietPreference || authStore.user?.dietPreference || 'Vegetarian';
+  const primaryGoal = params.primaryGoal || authStore.user?.primaryGoal || 'Lose weight';
+  const targetWeightKg = params.desiredTargetWeightKg
+    ? parseFloat(params.desiredTargetWeightKg) || weightKg
+    : authStore.user?.desiredTargetWeightKg || weightKg;
+  const goalDays = parseInt(params.goalDays || String(authStore.user?.goalDays || 90), 10) || 90;
+  const goalPace = params.goalPace || authStore.user?.goalPace || 'Moderate';
   const redirectTarget =
     params.redirect === 'order'
       ? '/(order)'
@@ -71,18 +75,32 @@ export default function PlanReadyScreen() {
       ? '/cart'
       : '/(track)';
 
-  // Calculate science-backed daily targets aligned with lib/nutrition-baseline.ts
+  const hasOnboardingParams = Boolean(
+    params.primaryGoal ||
+      params.weightKg ||
+      params.desiredTargetWeightKg ||
+      params.goalPace ||
+      params.goalDays
+  );
+
+  // Compute fresh calibrated targets whenever arriving from signup / goal-target so stale existingGoal never reverts calibrated choices
   const targets = useMemo(() => {
-    // If store already has baseline goals aligned from registration/backend, prefer them
-    const existingGoal = authStore.nutritionGoal || (authStore.user as any)?.nutritionGoal || (authStore.user as any)?.goals;
-    if (existingGoal?.calorieTarget && existingGoal?.proteinTarget) {
-      return {
-        calories: existingGoal.calorieTarget,
-        protein: existingGoal.proteinTarget,
-        carbs: existingGoal.carbsTarget || existingGoal.carbohydrateGoal || 250,
-        fat: existingGoal.fatsTarget || existingGoal.fatGoal || 65,
-        water: existingGoal.waterGoalMl || 3000,
-      };
+    if (!hasOnboardingParams) {
+      const existingGoal =
+        authStore.nutritionGoal ||
+        (authStore.user as any)?.nutritionGoal ||
+        (authStore.user as any)?.goals;
+      if (existingGoal?.calorieTarget && existingGoal?.proteinTarget) {
+        const prot = existingGoal.proteinTarget;
+        return {
+          calories: existingGoal.calorieTarget,
+          protein: prot,
+          carbs: existingGoal.carbsTarget || existingGoal.carbohydrateGoal || 250,
+          fat: existingGoal.fatsTarget || existingGoal.fatGoal || 65,
+          water: existingGoal.waterGoalMl || 3000,
+          proteinPerKg: weightKg > 0 ? Math.round((prot / weightKg) * 10) / 10 : 1.8,
+        };
+      }
     }
 
     return calculateDailyTargets({
@@ -93,8 +111,23 @@ export default function PlanReadyScreen() {
       workoutFrequency,
       primaryGoal,
       desiredTargetWeightKg: targetWeightKg,
+      goalDays,
+      goalPace,
     });
-  }, [authStore.nutritionGoal, authStore.user, sex, age, heightCm, weightKg, workoutFrequency, primaryGoal, targetWeightKg]);
+  }, [
+    hasOnboardingParams,
+    authStore.nutritionGoal,
+    authStore.user,
+    sex,
+    age,
+    heightCm,
+    weightKg,
+    workoutFrequency,
+    primaryGoal,
+    targetWeightKg,
+    goalDays,
+    goalPace,
+  ]);
 
   // Switches
   const [calorieRollover, setCalorieRollover] = useState(true);
@@ -105,8 +138,11 @@ export default function PlanReadyScreen() {
   const [isHolding, setIsHolding] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showTapHint, setShowTapHint] = useState(false);
 
   const holdStartTimeRef = useRef<number>(0);
+  const holdCompletedRef = useRef<boolean>(false);
+  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const animFrameRef = useRef<any>(null);
 
   // Clean up animation on unmount
@@ -115,11 +151,26 @@ export default function PlanReadyScreen() {
       if (animFrameRef.current) {
         cancelAnimationFrame(animFrameRef.current);
       }
+      if (hintTimerRef.current) {
+        clearTimeout(hintTimerRef.current);
+      }
     };
   }, []);
 
+  const triggerTapHint = () => {
+    setShowTapHint(true);
+    if (hintTimerRef.current) {
+      clearTimeout(hintTimerRef.current);
+    }
+    hintTimerRef.current = setTimeout(() => {
+      setShowTapHint(false);
+    }, 2800);
+  };
+
   const startHold = () => {
     if (isCompleted || isSubmitting) return;
+    holdCompletedRef.current = false;
+    setShowTapHint(false);
     setIsHolding(true);
     triggerHaptic('light');
     holdStartTimeRef.current = Date.now();
@@ -132,7 +183,7 @@ export default function PlanReadyScreen() {
       setHoldProgress(progress);
 
       if (progress >= 1.0) {
-        // Complete hold!
+        holdCompletedRef.current = true;
         completePersonalization();
       } else {
         animFrameRef.current = requestAnimationFrame(tick);
@@ -144,26 +195,32 @@ export default function PlanReadyScreen() {
 
   const cancelHold = () => {
     if (isCompleted || isSubmitting) return;
+    const heldMs = Date.now() - holdStartTimeRef.current;
     setIsHolding(false);
     if (animFrameRef.current) {
       cancelAnimationFrame(animFrameRef.current);
     }
-    // Smooth reset
     setHoldProgress(0);
+    if (!holdCompletedRef.current && heldMs < 1500) {
+      triggerTapHint();
+    }
   };
 
   const completePersonalization = async () => {
     setIsCompleted(true);
     setIsHolding(false);
     setIsSubmitting(true);
+    setShowTapHint(false);
 
-    // Haptics requirement: Haptics.selectionAsync
     await triggerHaptic('selection');
     await triggerHaptic('success');
 
-    // Finalized targets dictionary matching exact names requested:
-    // (calorieTarget, proteinTarget, carbsTarget, fatsTarget, waterGoalMl, calorieRollover, notificationsEnabled)
     const finalizedTargets = {
+      onboardingCompleted: true,
+      sex,
+      heightCm,
+      weightKg,
+      dietPreference,
       calorieTarget: targets.calories,
       proteinTarget: targets.protein,
       carbsTarget: targets.carbs,
@@ -171,16 +228,10 @@ export default function PlanReadyScreen() {
       waterGoalMl: targets.water,
       calorieRollover,
       notificationsEnabled,
-      // Standard schema aliases for backend & UI compatibility
       dailyCalorieGoal: targets.calories,
       proteinGoal: targets.protein,
       carbohydrateGoal: targets.carbs,
       fatGoal: targets.fat,
-      calories: targets.calories,
-      protein: targets.protein,
-      carbs: targets.carbs,
-      fat: targets.fat,
-      water: targets.water,
       desiredTargetWeightKg: targetWeightKg,
       goalDays,
       goalPace,
@@ -188,27 +239,14 @@ export default function PlanReadyScreen() {
       primaryGoal,
     };
 
-    // 1. Immediately save finalized targets to useAuthStore
+    // 1. Immediately save finalized calibrated targets to useAuthStore
     try {
       await useAuthStore.updateGoals(finalizedTargets);
-      if (typeof (authStore as any)?.updateProfile === 'function') {
-        (authStore as any).updateProfile({
-          goals: finalizedTargets,
-          nutritionGoal: finalizedTargets,
-          targets: {
-            calories: targets.calories,
-            proteinGrams: targets.protein,
-            carbsGrams: targets.carbs,
-            fatGrams: targets.fat,
-            waterMl: targets.water,
-          },
-        });
-      }
     } catch (storeErr) {
       console.warn('[PlanReady] Store persistence warning:', storeErr);
     }
 
-    // 2. Trigger PUT /api/mobile/nutrition/goals with a 5s timeout fallback so network delays never freeze the screen
+    // 2. Persist to PUT /api/mobile/nutrition/goals with a 5s timeout fallback
     const putGoalsPromise = mobileApiRequest('/api/mobile/nutrition/goals', {
       method: 'PUT',
       body: JSON.stringify(finalizedTargets),
@@ -301,7 +339,9 @@ export default function PlanReadyScreen() {
             <View style={styles.macroDotProtein} />
             <Text style={styles.macroLabel}>Protein</Text>
             <Text style={styles.macroValue}>{targets.protein}g</Text>
-            <Text style={styles.macroSub}>2.0g/kg lean muscle</Text>
+            <Text style={styles.macroSub}>
+              {targets.proteinPerKg.toFixed(1)}g/kg lean muscle
+            </Text>
           </View>
 
           {/* Carbs */}
@@ -383,7 +423,19 @@ export default function PlanReadyScreen() {
         </View>
 
         {/* Hold-to-Personalize Interactive Ring Button */}
-        <View style={styles.holdContainer}>
+        <View
+          style={[
+            styles.holdContainer,
+            { paddingBottom: Math.max(insets.bottom, 16) },
+          ]}
+        >
+          {showTapHint && !isCompleted && (
+            <View style={styles.tapHintPill}>
+              <Text style={styles.tapHintText}>
+                Keep holding for 1.5s to lock in your personalized plan
+              </Text>
+            </View>
+          )}
           {React.createElement(
             TouchableOpacity as any,
             {
@@ -394,9 +446,9 @@ export default function PlanReadyScreen() {
               onPressIn: startHold,
               onPressOut: cancelHold,
               onPress: () => {
-                // If tapped instead of held, trigger friendly prompt
-                if (!isCompleted) {
+                if (!isCompleted && !holdCompletedRef.current) {
                   triggerHaptic('light');
+                  triggerTapHint();
                 }
               },
               activeOpacity: 0.9,
@@ -700,6 +752,21 @@ const styles = StyleSheet.create({
   holdContainer: {
     alignItems: 'center',
     marginBottom: 16,
+  },
+  tapHintPill: {
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginBottom: 10,
+  },
+  tapHintText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#92400E',
+    textAlign: 'center',
   },
   holdButton: {
     position: 'relative',

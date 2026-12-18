@@ -7,7 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
-  Alert,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import {
@@ -23,11 +22,13 @@ import {
   AlertCircle,
   Scale,
 } from 'lucide-react-native';
-import { useAuthStore } from '../../src/store/authStore';
+import { useAuthStore } from '../../src/store/useAuthStore';
+import { setAuthToken } from '../../src/services/apiClient';
 import {
   saveSecureToken,
   triggerHaptic,
   calculateAge,
+  isValidCalendarDob,
   mobileApiRequest,
 } from './_authHelpers';
 
@@ -35,7 +36,6 @@ export default function SignupScreen() {
   const router = useRouter();
   const searchParams = useLocalSearchParams<{ redirect?: string }>();
   const redirectParam = searchParams.redirect || 'track';
-  const { fetchMe, updateProfile } = useAuthStore();
 
   // --- Section 1: Account Credentials ---
   const [name, setName] = useState('');
@@ -79,14 +79,16 @@ export default function SignupScreen() {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Live Age Calculation - only calculate when year has 4 valid digits (1930 <= year <= 2018)
-  const numericYear = parseInt(dobYear, 10);
-  const isValidYear = dobYear.length === 4 && !isNaN(numericYear) && numericYear >= 1930 && numericYear <= 2018;
-  const formattedDob = `${dobYear}-${dobMonth.padStart(2, '0')}-${dobDay.padStart(2, '0')}`;
+  // Live calendar DOB & Age Validation
+  const dobCheck = useMemo(
+    () => isValidCalendarDob(dobYear, dobMonth, dobDay),
+    [dobYear, dobMonth, dobDay]
+  );
+  const formattedDob = dobCheck.formatted;
   const liveAge = useMemo(() => {
-    if (!isValidYear) return null;
-    return calculateAge(formattedDob);
-  }, [isValidYear, formattedDob]);
+    if (!dobCheck.valid) return null;
+    return calculateAge(dobCheck.formatted);
+  }, [dobCheck]);
 
   // Height Unit Toggle Handler
   const toggleHeightUnit = (targetUnit: 'cm' | 'ft') => {
@@ -160,6 +162,18 @@ export default function SignupScreen() {
       setErrorMessage('Password must be at least 6 characters');
       return;
     }
+    if (!dobCheck.valid) {
+      setErrorMessage('Please enter a valid calendar date of birth (DD / MM / YYYY)');
+      return;
+    }
+    if (resolvedHeightCm < 60 || resolvedHeightCm > 260) {
+      setErrorMessage('Please enter a valid height (60 - 260 cm)');
+      return;
+    }
+    if (resolvedWeightKg < 20 || resolvedWeightKg > 350) {
+      setErrorMessage('Please enter a valid weight (20 - 350 kg)');
+      return;
+    }
 
     setLoading(true);
     triggerHaptic('light');
@@ -197,7 +211,6 @@ export default function SignupScreen() {
         const errorMsg = res.error || 'Registration failed. Please verify your details and try again.';
         setErrorMessage(errorMsg);
         triggerHaptic('warning');
-        Alert.alert('Error', errorMsg);
         setLoading(false);
         return;
       }
@@ -210,13 +223,13 @@ export default function SignupScreen() {
         const errorMsg = 'No authentication token received from server.';
         setErrorMessage(errorMsg);
         triggerHaptic('warning');
-        Alert.alert('Error', errorMsg);
         setLoading(false);
         return;
       }
 
-      // 1. Immediately persist token into expo-secure-store
-      await saveSecureToken(token);
+      // 1. Immediately persist token into expo-secure-store and apiClient cache
+      await saveSecureToken(token, { persist: true });
+      await setAuthToken(token, { persist: true });
 
       // 2. Immediately persist { token, user, nutritionGoal } into useAuthStore
       const normalizedUser = {
@@ -227,7 +240,7 @@ export default function SignupScreen() {
         phone: user?.phone || registerPayload.phone,
         passBalance: user?.passBalance ?? 0,
         membershipTier: user?.membershipTier || 'PRO',
-        homeKiosk: user?.homeKiosk || 'Cult.fit HSR Layout, Bengaluru',
+        homeKiosk: user?.homeKiosk || undefined,
         sex: user?.sex || sex,
         dateOfBirth: user?.dateOfBirth || formattedDob,
         heightCm: user?.heightCm || resolvedHeightCm,
@@ -244,6 +257,7 @@ export default function SignupScreen() {
           token,
           user: normalizedUser,
           nutritionGoal: nutritionGoal || null,
+          rememberMe: true,
         });
 
         await useAuthStore.updateGoals({
@@ -259,13 +273,6 @@ export default function SignupScreen() {
         console.warn('[Signup] Store persistence warning:', storeErr);
       }
 
-      // Ensure profile and goals are reflected
-      updateProfile(normalizedUser);
-
-      // Background hydration
-      if (typeof fetchMe === 'function') {
-        fetchMe().catch(() => {});
-      }
       await triggerHaptic('success');
 
       // Construct forward URL query string
@@ -293,7 +300,6 @@ export default function SignupScreen() {
       const errorMsg = err?.message || 'Unable to connect to server. Please check your network connection.';
       setErrorMessage(errorMsg);
       triggerHaptic('warning');
-      Alert.alert('Error', errorMsg);
     } finally {
       setLoading(false);
     }
@@ -455,11 +461,13 @@ export default function SignupScreen() {
                 <Calendar size={15} color="#2F7D16" />
                 <Text style={styles.labelWithIcon}>Date of Birth</Text>
               </View>
-              {isValidYear && liveAge !== null ? (
+              {dobCheck.valid && liveAge !== null ? (
                 <View style={styles.liveAgeBadge}>
                   <Text style={styles.liveAgeText}>🎂 {liveAge} yrs old</Text>
                 </View>
-              ) : null}
+              ) : (
+                <Text style={styles.dobHintText}>Enter valid DD/MM/YYYY</Text>
+              )}
             </View>
             <View style={styles.dobInputsRow}>
               <View style={styles.dobInputCol}>
@@ -992,6 +1000,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: '#2F7D16',
+  },
+  dobHintText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#DC2626',
   },
   dobInputsRow: {
     flexDirection: 'row',

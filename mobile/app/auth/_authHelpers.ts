@@ -5,17 +5,30 @@ import { API_BASE_URL, LOCAL_LAN_URL, LOCAL_USB_URL, normalizeApiUrl } from '../
 
 const isWebPlatform = Platform?.OS === 'web';
 const isDevEnv = typeof __DEV__ !== 'undefined' && __DEV__;
+const AUTH_REQUEST_TIMEOUT_MS = 12000;
 
 /**
- * In-memory fallback token cache when secure storage is unavailable
+ * In-memory fallback token cache when secure storage is unavailable or rememberMe is false
  */
 let inMemoryToken: string | null = null;
 
 /**
- * Save JWT token safely to Expo SecureStore with web-only localStorage fallback and memory cache
+ * Save JWT token safely to memory and optionally Expo SecureStore (with web-only localStorage fallback).
+ * When persist=false, clears any persisted token and keeps it strictly in memory.
  */
-export async function saveSecureToken(token: string): Promise<void> {
+export async function saveSecureToken(
+  token: string,
+  options: { persist?: boolean } = {}
+): Promise<void> {
   if (!token) return;
+  const shouldPersist = options.persist !== false;
+
+  if (!shouldPersist) {
+    await clearSecureToken();
+    inMemoryToken = token;
+    return;
+  }
+
   inMemoryToken = token;
 
   // 1. Expo SecureStore (Native)
@@ -43,7 +56,7 @@ export async function saveSecureToken(token: string): Promise<void> {
 }
 
 /**
- * Retrieve JWT token safely from Expo SecureStore or web-only fallbacks
+ * Retrieve JWT token safely from Expo SecureStore, web-only fallback, or in-memory cache
  */
 export async function getSecureToken(): Promise<string | null> {
   // 1. Try Native Expo SecureStore
@@ -123,41 +136,34 @@ export async function clearSecureToken(): Promise<void> {
 
 /**
  * Global Sign Out Helper:
- * Clears Expo SecureStore, resets useAuthStore & useCartStore,
- * and calls router.dismissAll(); router.replace('/welcome') so the back button
- * can never return to authenticated or onboarding screens.
+ * Clears Expo SecureStore, apiClient cache, AsyncStorage session keys via signOut(),
+ * resets cart/health state, and routes to /welcome clearing stack history.
  */
 export async function performSignOut(router?: any): Promise<void> {
-  // 1. Clear secure store tokens
+  // 1. Clear secure store tokens & apiClient in-memory cache
   await clearSecureToken();
-
-  // 2. Reset auth store
   try {
     // @ts-ignore
-    const { authActions } = require('../../src/store/authStore');
-    if (authActions && typeof authActions.resetAuth === 'function') {
-      authActions.resetAuth();
-    } else if (authActions && typeof authActions.signOut === 'function') {
+    const { clearAuthToken } = require('../../src/services/apiClient');
+    if (typeof clearAuthToken === 'function') {
+      await clearAuthToken();
+    }
+  } catch {}
+
+  // 2. Full signOut() clears all AsyncStorage session keys, cart, and health cache
+  try {
+    // @ts-ignore
+    const { authActions } = require('../../src/store/useAuthStore');
+    if (authActions && typeof authActions.signOut === 'function') {
       await authActions.signOut();
+    } else if (authActions && typeof authActions.resetAuth === 'function') {
+      authActions.resetAuth();
     }
   } catch {
     // Store fallback
   }
 
-  // 3. Reset cart store
-  try {
-    // @ts-ignore
-    const { cartActions } = require('../../src/store/cartStore');
-    if (cartActions && typeof cartActions.clearCart === 'function') {
-      cartActions.clearCart();
-      cartActions.setPassApplied(false);
-      cartActions.removeTrainerCode();
-    }
-  } catch {
-    // Store fallback
-  }
-
-  // 4. Safe navigation to welcome screen, clearing navigation history stack
+  // 3. Safe navigation to welcome screen, clearing navigation history stack
   if (router) {
     if (typeof router.dismissAll === 'function') {
       try {
@@ -185,25 +191,116 @@ export async function triggerHaptic(type: 'selection' | 'success' | 'warning' | 
 }
 
 /**
+ * Strict calendar validation for Date of Birth inputs (rejects Feb 30/31, Apr 31, etc.)
+ */
+export function isValidCalendarDob(
+  yearStr: string,
+  monthStr: string,
+  dayStr: string
+): { valid: boolean; formatted: string } {
+  const cleanY = yearStr.trim();
+  const cleanM = monthStr.trim();
+  const cleanD = dayStr.trim();
+
+  if (!/^\d{4}$/.test(cleanY) || !/^\d{1,2}$/.test(cleanM) || !/^\d{1,2}$/.test(cleanD)) {
+    return { valid: false, formatted: '' };
+  }
+
+  const year = parseInt(cleanY, 10);
+  const month = parseInt(cleanM, 10);
+  const day = parseInt(cleanD, 10);
+
+  if (year < 1930 || year > 2018 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return { valid: false, formatted: '' };
+  }
+
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  if (
+    utc.getUTCFullYear() !== year ||
+    utc.getUTCMonth() !== month - 1 ||
+    utc.getUTCDate() !== day
+  ) {
+    return { valid: false, formatted: '' };
+  }
+
+  const formatted = `${cleanY}-${cleanM.padStart(2, '0')}-${cleanD.padStart(2, '0')}`;
+  return { valid: true, formatted };
+}
+
+/**
  * Live Age Calculator from Date of Birth string (YYYY-MM-DD)
  */
 export function calculateAge(dobString?: string | null): number {
-  if (!dobString) return 25; // Sensible default
+  if (!dobString) return 25;
   const parts = dobString.split('-');
+  if (parts.length !== 3) return 25;
+
+  const check = isValidCalendarDob(parts[0], parts[1], parts[2]);
+  if (!check.valid) return 25;
+
   const year = parseInt(parts[0], 10);
-  if (isNaN(year) || year < 1930 || year > 2018) {
-    return 25;
-  }
-  const birthDate = new Date(dobString);
-  if (isNaN(birthDate.getTime())) return 25;
+  const month = parseInt(parts[1], 10);
+  const day = parseInt(parts[2], 10);
 
   const today = new Date();
-  let age = today.getFullYear() - birthDate.getFullYear();
-  const monthDiff = today.getMonth() - birthDate.getMonth();
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+  let age = today.getFullYear() - year;
+  const monthDiff = today.getMonth() + 1 - month;
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < day)) {
     age--;
   }
   return Math.max(10, Math.min(100, age));
+}
+
+export type TransformationPace = 'Slow & steady' | 'Moderate' | 'Fast';
+
+export interface PaceConfig {
+  key: TransformationPace;
+  rateMultiplier: number;
+  lossDelta: number;
+  gainDelta: number;
+  proteinBoost: number;
+}
+
+export function getPaceConfig(pace?: string | null): PaceConfig {
+  const normalized = (pace || '').toLowerCase();
+  if (normalized.includes('slow')) {
+    return {
+      key: 'Slow & steady',
+      rateMultiplier: 0.75,
+      lossDelta: -250,
+      gainDelta: 200,
+      proteinBoost: 0,
+    };
+  }
+  if (normalized.includes('fast')) {
+    return {
+      key: 'Fast',
+      rateMultiplier: 1.35,
+      lossDelta: -600,
+      gainDelta: 450,
+      proteinBoost: 0.1,
+    };
+  }
+  return {
+    key: 'Moderate',
+    rateMultiplier: 1.0,
+    lossDelta: -400,
+    gainDelta: 300,
+    proteinBoost: 0,
+  };
+}
+
+export function calculatePacedWeeklyRateKg(params: {
+  currentWeightKg: number;
+  targetWeightKg: number;
+  timelineDays: number;
+  pace?: string | null;
+}): number {
+  const weeks = params.timelineDays > 0 ? params.timelineDays / 7 : 1;
+  const totalDiff = Math.abs(params.targetWeightKg - params.currentWeightKg);
+  const baseRate = weeks > 0 ? totalDiff / weeks : 0;
+  const paceCfg = getPaceConfig(params.pace);
+  return Math.round(baseRate * paceCfg.rateMultiplier * 100) / 100;
 }
 
 export interface CalculatedPlanTargets {
@@ -212,11 +309,12 @@ export interface CalculatedPlanTargets {
   carbs: number;
   fat: number;
   water: number;
+  proteinPerKg: number;
 }
 
 /**
  * Science-backed Mifflin-St Jeor daily nutrition calculator
- * Strictly aligned with lib/nutrition-baseline.ts to prevent target jumps
+ * Incorporates goalPace (Slow & steady | Moderate | Fast) and aligns Moderate baseline with lib/nutrition-baseline.ts
  */
 export function calculateDailyTargets(params: {
   sex?: string;
@@ -226,6 +324,8 @@ export function calculateDailyTargets(params: {
   workoutFrequency?: string;
   primaryGoal?: string;
   desiredTargetWeightKg?: number;
+  goalDays?: number;
+  goalPace?: string;
 }): CalculatedPlanTargets {
   const weight = params.weightKg && params.weightKg > 0 ? params.weightKg : 70;
   const height = params.heightCm && params.heightCm > 0 ? params.heightCm : 175;
@@ -260,7 +360,8 @@ export function calculateDailyTargets(params: {
 
   let tdee = bmr * activityMultiplier;
 
-  // 3. Fitness goal adjustment
+  // 3. Fitness goal & pace adjustment
+  const paceCfg = getPaceConfig(params.goalPace);
   const goal = (params.primaryGoal || '').toLowerCase();
   if (
     goal.includes('lose') ||
@@ -268,7 +369,7 @@ export function calculateDailyTargets(params: {
     goal.includes('cut') ||
     goal.includes('weight loss')
   ) {
-    tdee -= 400; // Calorie deficit
+    tdee += paceCfg.lossDelta;
   } else if (
     goal.includes('build') ||
     goal.includes('muscle') ||
@@ -276,10 +377,10 @@ export function calculateDailyTargets(params: {
     goal.includes('mass') ||
     goal.includes('gain')
   ) {
-    tdee += 300; // Calorie surplus
+    tdee += paceCfg.gainDelta;
   }
 
-  // Exact alignment with lib/nutrition-baseline.ts: rounded to nearest 50 kcal
+  // Rounded to nearest 50 kcal
   const dailyCalorieGoal = Math.max(1200, Math.min(4500, Math.round(tdee / 50) * 50));
 
   // 4. Macro Distribution
@@ -294,7 +395,10 @@ export function calculateDailyTargets(params: {
   } else if (goal.includes('lose') || goal.includes('fat loss')) {
     proteinPerKg = 1.8;
   }
+  proteinPerKg = Math.round((proteinPerKg + paceCfg.proteinBoost) * 10) / 10;
+
   const protein = Math.max(60, Math.min(260, Math.round(weight * proteinPerKg)));
+  const effectiveProteinPerKg = Math.round((protein / weight) * 10) / 10;
 
   // Fat: ~25% of calories / 9
   const fat = Math.max(40, Math.min(120, Math.round((dailyCalorieGoal * 0.25) / 9)));
@@ -311,6 +415,7 @@ export function calculateDailyTargets(params: {
     carbs,
     fat,
     water,
+    proteinPerKg: effectiveProteinPerKg,
   };
 }
 
@@ -339,11 +444,16 @@ export async function mobileApiRequest<T = any>(
     if (LOCAL_LAN_URL) urlsToTry.push(`${LOCAL_LAN_URL}${cleanPath}`);
   }
 
+  let lastServerError: { ok: false; status: number; error: string } | null = null;
+
   for (const url of urlsToTry) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), AUTH_REQUEST_TIMEOUT_MS);
     try {
       const res = await fetch(url, {
         ...options,
         headers,
+        signal: controller.signal,
       });
 
       let json: any = null;
@@ -359,19 +469,34 @@ export async function mobileApiRequest<T = any>(
           status: res.status,
           data: json as T,
         };
-      } else {
-        // Only return if it's an intentional client/server error response from the real server
-        if (res.status === 400 || res.status === 401 || res.status === 409 || res.status === 422) {
-          return {
-            ok: false,
-            status: res.status,
-            error: json?.error || json?.message || `Request failed with status ${res.status}`,
-          };
-        }
       }
+
+      const errorMessage =
+        json?.error || json?.message || `Request failed with status ${res.status}`;
+
+      // Never mask 4xx server responses (including 403, 429, 400, 401, 409, 422) as 503
+      if (res.status >= 400 && res.status < 500) {
+        return {
+          ok: false,
+          status: res.status,
+          error: errorMessage,
+        };
+      }
+
+      lastServerError = {
+        ok: false,
+        status: res.status,
+        error: errorMessage,
+      };
     } catch {
       // Continue to next endpoint URL
+    } finally {
+      clearTimeout(timer);
     }
+  }
+
+  if (lastServerError) {
+    return lastServerError;
   }
 
   return {
