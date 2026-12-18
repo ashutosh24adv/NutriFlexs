@@ -210,6 +210,46 @@ export async function POST(req: NextRequest) {
           throw new AlreadyPaidError();
         }
 
+        if (existingOrder.couponId) {
+          const coupon = await tx.coupon.findUnique({
+            where: { id: existingOrder.couponId },
+          });
+          if (!coupon) {
+            const err: any = new Error("Coupon is no longer available");
+            err.code = "COUPON_LIMIT_REACHED";
+            throw err;
+          }
+          const couponUpdate = await tx.coupon.updateMany({
+            where: {
+              id: existingOrder.couponId,
+              isActive: true,
+              ...(coupon.usageLimit !== null && coupon.usageLimit !== undefined
+                ? { usageCount: { lt: coupon.usageLimit } }
+                : { usageLimit: null }),
+            },
+            data: { usageCount: { increment: 1 } },
+          });
+
+          if (couponUpdate.count === 0) {
+            const err: any = new Error("Coupon usage limit reached or coupon is no longer active");
+            err.code = "COUPON_LIMIT_REACHED";
+            throw err;
+          }
+
+          await tx.rewardRedemption.updateMany({
+            where: {
+              couponId: existingOrder.couponId,
+              userId: existingOrder.userId,
+              status: "ACTIVE",
+            },
+            data: {
+              status: "USED",
+              usedAt: new Date(),
+              orderId: existingOrder.id,
+            },
+          });
+        }
+
         if (walletUsed > 0) {
           const walletDebit = await tx.user.updateMany({
             where: {
@@ -328,7 +368,7 @@ export async function POST(req: NextRequest) {
       message: "Order payment verified and confirmed",
     });
   } catch (error: any) {
-    if (error?.code === "INSUFFICIENT_BALANCE") {
+    if (error?.code === "INSUFFICIENT_BALANCE" || error?.code === "COUPON_LIMIT_REACHED") {
       return NextResponse.json(
         { success: false, error: error.message },
         { status: 400 }

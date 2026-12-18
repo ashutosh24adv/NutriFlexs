@@ -30,6 +30,9 @@ const mobileFoodLogSchema = z.object({
   carbohydrates: z.coerce.number().finite().min(0).max(3000).optional(),
   carbs: z.coerce.number().finite().min(0).max(3000).optional(),
   fat: z.coerce.number().finite().min(0).max(2000).optional().default(0),
+  totalSugar: z.coerce.number().finite().min(0).max(2000).nullable().optional(),
+  addedSugar: z.coerce.number().finite().min(0).max(2000).nullable().optional(),
+  sugar: z.coerce.number().finite().min(0).max(2000).nullable().optional(),
   gramsCalculated: z.coerce.number().finite().min(0).max(20000).nullable().optional(),
   grams: z.coerce.number().finite().min(0).max(20000).nullable().optional(),
   foodItemId: z.string().trim().max(100).nullable().optional(),
@@ -130,6 +133,16 @@ export async function POST(req: NextRequest) {
     let protein = data.protein;
     let carbohydrates = data.carbohydrates ?? data.carbs ?? 0;
     let fat = data.fat;
+    let totalSugar: number | null =
+      data.totalSugar !== undefined && data.totalSugar !== null
+        ? Math.round(data.totalSugar * 10) / 10
+        : data.sugar !== undefined && data.sugar !== null
+        ? Math.round(data.sugar * 10) / 10
+        : null;
+    let addedSugar: number | null =
+      data.addedSugar !== undefined && data.addedSugar !== null
+        ? Math.round(data.addedSugar * 10) / 10
+        : null;
     let gramsCalculated = data.gramsCalculated ?? data.grams ?? null;
 
     let resolvedFoodItemId: string | null = null;
@@ -160,6 +173,12 @@ export async function POST(req: NextRequest) {
         carbohydrates = computed.carbohydrates;
         fat = computed.fat;
         gramsCalculated = computed.grams;
+        if (computed.totalSugar !== null) {
+          totalSugar = computed.totalSugar;
+        }
+        if (computed.addedSugar !== null) {
+          addedSugar = computed.addedSugar;
+        }
       }
     } else if (data.foodItemId) {
       const item = await withDbRetry(() =>
@@ -173,6 +192,12 @@ export async function POST(req: NextRequest) {
         carbohydrates = computed.carbohydrates;
         fat = computed.fat;
         gramsCalculated = computed.grams;
+        if (computed.totalSugar !== null) {
+          totalSugar = computed.totalSugar;
+        }
+        if (computed.addedSugar !== null) {
+          addedSugar = computed.addedSugar;
+        }
       }
     } else if (data.productId) {
       const product = await withDbRetry(() =>
@@ -184,8 +209,20 @@ export async function POST(req: NextRequest) {
         protein = Math.round(product.protein * quantity * 10) / 10;
         carbohydrates = Math.round(product.carbs * quantity * 10) / 10;
         fat = Math.round(product.fats * quantity * 10) / 10;
+        if (product.totalSugar !== null && product.totalSugar !== undefined) {
+          totalSugar = Math.round(product.totalSugar * quantity * 10) / 10;
+          addedSugar =
+            product.addedSugar !== null && product.addedSugar !== undefined
+              ? Math.round(product.addedSugar * quantity * 10) / 10
+              : 0;
+        }
       }
     }
+
+    if (totalSugar === null && addedSugar !== null) {
+      totalSugar = addedSugar;
+    }
+    const hasSugarData = totalSugar !== null || addedSugar !== null;
 
     const newLog = await withDbRetry(() =>
       prisma.foodLog.create({
@@ -201,6 +238,9 @@ export async function POST(req: NextRequest) {
           protein,
           carbohydrates,
           fat,
+          totalSugar,
+          addedSugar,
+          hasSugarData,
           dateKey,
           loggedAt,
           foodItemId: resolvedFoodItemId,
@@ -232,6 +272,9 @@ export async function POST(req: NextRequest) {
         protein: newLog.protein,
         carbs: newLog.carbohydrates,
         fat: newLog.fat,
+        totalSugar: newLog.totalSugar,
+        addedSugar: newLog.addedSugar,
+        hasSugarData: newLog.hasSugarData,
         loggedAt: newLog.loggedAt.toISOString(),
         dateKey: newLog.dateKey,
       },

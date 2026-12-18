@@ -8,8 +8,8 @@ import { isValidDateKey } from "@/services/nutrition-goal.service";
 export const dynamic = "force-dynamic";
 
 const mobileWaterSchema = z.object({
-  amountMl: z.coerce.number().finite().min(0).max(15000).optional(),
-  amount: z.coerce.number().finite().min(0).max(15000).optional(),
+  amountMl: z.coerce.number().finite().min(-15000).max(15000).optional(),
+  amount: z.coerce.number().finite().min(-15000).max(15000).optional(),
   waterMl: z.coerce.number().finite().min(0).max(15000).optional(),
   totalMl: z.coerce.number().finite().min(0).max(15000).optional(),
   dateKey: z.string().trim().max(20).optional(),
@@ -66,7 +66,6 @@ export async function POST(req: NextRequest) {
     }
 
     const body = parsed.data;
-    const rawAmount = body.amountMl ?? body.amount ?? body.waterMl ?? 250;
 
     const rawDateKey = (body.dateKey || body.dateStr || body.date || "").trim();
     if (rawDateKey && !isValidDateKey(rawDateKey)) {
@@ -89,8 +88,6 @@ export async function POST(req: NextRequest) {
       })
     );
 
-    let finalAmount = Math.max(0, rawAmount);
-
     const isExplicitSet =
       body.action === "set" ||
       body.mode === "set" ||
@@ -98,13 +95,25 @@ export async function POST(req: NextRequest) {
       body.delta === false ||
       typeof body.totalMl === "number";
 
+    let finalAmount = 0;
+
     if (typeof body.totalMl === "number") {
-      finalAmount = Math.min(15000, Math.max(0, body.totalMl));
+      finalAmount = Math.round(Math.min(15000, Math.max(0, body.totalMl)));
     } else if (isExplicitSet) {
-      finalAmount = Math.min(15000, Math.max(0, rawAmount));
+      const setAmount = body.waterMl ?? body.amountMl ?? body.amount;
+      if (setAmount === undefined) {
+        return NextResponse.json(
+          { success: false, error: "Water amount is required when mode is 'set'" },
+          { status: 400 }
+        );
+      }
+      finalAmount = Math.round(Math.min(15000, Math.max(0, setAmount)));
     } else {
-      // Treat as increment (+250ml, +500ml, etc.) capped at 15000ml daily
-      finalAmount = Math.min(15000, (existing?.amountMl || 0) + Math.max(0, rawAmount));
+      // Treat as delta adjustment (+250ml, +500ml, or negative undo e.g. -250ml), clamped to [0, 15000]
+      const deltaAmount = body.amountMl ?? body.amount ?? body.waterMl ?? 250;
+      finalAmount = Math.round(
+        Math.min(15000, Math.max(0, (existing?.amountMl || 0) + deltaAmount))
+      );
     }
 
     // Upsert WaterLog

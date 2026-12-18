@@ -23,6 +23,13 @@ export async function GET(req: NextRequest) {
         where: { id: authUser.id },
         include: {
           nutritionGoal: true,
+          selectedOutlet: {
+            select: {
+              id: true,
+              name: true,
+              address: true,
+            },
+          },
         },
       })
     );
@@ -142,7 +149,9 @@ export async function GET(req: NextRequest) {
         phone: user.phone || null,
         email: user.email,
         membershipTier: "PRO",
-        homeKiosk: "Cult.fit HSR Layout, Bengaluru",
+        homeKiosk: user.selectedOutlet?.name ?? null,
+        selectedGymId: user.selectedGymId || null,
+        selectedOutletId: user.selectedOutletId || null,
         passBalance: typeof user.passBalance === "number" ? user.passBalance : 0,
         memberCode: `NF-${user.id.substring(0, 6).toUpperCase()}`,
         avatarInitials,

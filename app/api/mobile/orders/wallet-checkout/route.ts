@@ -6,6 +6,7 @@ import { OrderStatus, PaymentStatus } from "@/types/enums";
 import { awardPurchaseFuelPoints } from "@/services/rewards.service";
 import { calculateFoodOrderPassDiscount } from "@/services/subscription-entitlement.service";
 import { safeErrorResponse } from "@/lib/api-security";
+import { resolveCoupon } from "@/lib/coupons";
 
 export const dynamic = "force-dynamic";
 
@@ -157,38 +158,27 @@ export async function POST(req: NextRequest) {
 
     subtotal = Math.round(subtotal * 100) / 100;
 
-    // Validate optional coupon strictly server-side & apply Pass discount (non-stacking max)
+    // Validate optional coupon strictly server-side (built-in promos + DB) & apply Pass discount (non-stacking max)
     let couponId: string | null = null;
     let couponUsageLimit: number | null = null;
     let couponDiscount = 0;
     if (couponCode !== undefined && couponCode !== null && String(couponCode).trim() !== "") {
-      const dbCoupon = await prisma.coupon.findUnique({
-        where: { code: String(couponCode).toUpperCase().trim() },
+      const couponResolution = await resolveCoupon({
+        code: String(couponCode),
+        subtotal,
+        userId: authUser.id,
       });
-      if (
-        !dbCoupon ||
-        !dbCoupon.isActive ||
-        (dbCoupon.validUntil && new Date() > new Date(dbCoupon.validUntil)) ||
-        (dbCoupon.usageLimit !== null && dbCoupon.usageCount >= dbCoupon.usageLimit) ||
-        (dbCoupon.userId && dbCoupon.userId !== authUser.id) ||
-        subtotal < dbCoupon.minOrderAmount
-      ) {
+
+      if (!couponResolution.valid) {
         return NextResponse.json(
-          { success: false, error: "Invalid, expired, or ineligible coupon code" },
+          { success: false, error: couponResolution.error },
           { status: 400 }
         );
       }
-      couponId = dbCoupon.id;
-      couponUsageLimit = dbCoupon.usageLimit;
-      if (dbCoupon.discountType === "PERCENTAGE") {
-        const calculated = Math.round((subtotal * dbCoupon.discountValue) / 100);
-        couponDiscount =
-          dbCoupon.maxDiscount !== null && dbCoupon.maxDiscount !== undefined
-            ? Math.min(calculated, dbCoupon.maxDiscount)
-            : calculated;
-      } else {
-        couponDiscount = Math.min(dbCoupon.discountValue, subtotal);
-      }
+
+      couponId = couponResolution.couponId;
+      couponUsageLimit = couponResolution.couponUsageLimit;
+      couponDiscount = couponResolution.discountAmount;
     }
 
     const passRes = await calculateFoodOrderPassDiscount(authUser.id, subtotal);

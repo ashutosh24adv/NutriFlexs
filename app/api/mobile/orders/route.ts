@@ -7,12 +7,13 @@ import { getMobileAuthUser } from "@/lib/mobile-auth";
 import { getUserOrders } from "@/services/order.service";
 import { calculateFoodOrderPassDiscount } from "@/services/subscription-entitlement.service";
 import { safeErrorResponse } from "@/lib/api-security";
+import { resolveCoupon } from "@/lib/coupons";
 
 export const dynamic = "force-dynamic";
 
 /**
  * GET /api/mobile/orders
- * Returns orders for the authenticated mobile user.
+ * Returns orders for the authenticated mobile user, hiding abandoned/unpaid Razorpay attempts.
  */
 export async function GET(request: Request) {
   try {
@@ -24,7 +25,17 @@ export async function GET(request: Request) {
       );
     }
 
-    const orders = await getUserOrders(authUser.id);
+    const rawOrders = await getUserOrders(authUser.id);
+    const orders = rawOrders.filter((o) => {
+      const isRazorpayMethod =
+        o.paymentMethod === "RAZORPAY" ||
+        Boolean(o.paymentMethod?.startsWith("PARTIAL_WALLET:")) ||
+        !o.paymentMethod;
+      const isUnpaidAttempt =
+        o.paymentStatus === PaymentStatus.PENDING ||
+        o.paymentStatus === PaymentStatus.FAILED;
+      return !(isRazorpayMethod && isUnpaidAttempt);
+    });
     return NextResponse.json({ success: true, orders });
   } catch (error: any) {
     return safeErrorResponse(error, "Failed to fetch orders", 500);
@@ -210,44 +221,26 @@ export async function POST(request: Request) {
 
     subtotal = Math.round(subtotal * 100) / 100;
 
-    // 5. Validate optional coupon strictly server-side & apply Pass discount (non-stacking max)
+    // 5. Validate optional coupon strictly server-side (built-in promos + DB) & apply Pass discount (non-stacking max)
     let couponId: string | null = null;
-    let couponUsageLimit: number | null = null;
     let couponDiscount = 0;
 
     if (couponCode !== undefined && couponCode !== null && String(couponCode).trim() !== "") {
-      const cleanCode = String(couponCode).toUpperCase().trim();
-      const dbCoupon = await prisma.coupon.findUnique({
-        where: { code: cleanCode },
+      const couponResolution = await resolveCoupon({
+        code: String(couponCode),
+        subtotal,
+        userId: user.id,
       });
 
-      const now = new Date();
-      if (
-        !dbCoupon ||
-        !dbCoupon.isActive ||
-        (dbCoupon.validUntil && now > new Date(dbCoupon.validUntil)) ||
-        (dbCoupon.usageLimit !== null && dbCoupon.usageCount >= dbCoupon.usageLimit) ||
-        (dbCoupon.userId && dbCoupon.userId !== user.id) ||
-        subtotal < dbCoupon.minOrderAmount
-      ) {
+      if (!couponResolution.valid) {
         return NextResponse.json(
-          { success: false, error: "Invalid, expired, or ineligible coupon code" },
+          { success: false, error: couponResolution.error },
           { status: 400 }
         );
       }
 
-      couponId = dbCoupon.id;
-      couponUsageLimit = dbCoupon.usageLimit;
-
-      if (dbCoupon.discountType === "PERCENTAGE") {
-        const calculated = Math.round((subtotal * dbCoupon.discountValue) / 100);
-        couponDiscount =
-          dbCoupon.maxDiscount !== null && dbCoupon.maxDiscount !== undefined
-            ? Math.min(calculated, dbCoupon.maxDiscount)
-            : calculated;
-      } else {
-        couponDiscount = Math.min(dbCoupon.discountValue, subtotal);
-      }
+      couponId = couponResolution.couponId;
+      couponDiscount = couponResolution.discountAmount;
     }
 
     const passRes = await calculateFoodOrderPassDiscount(user.id, subtotal);
@@ -308,30 +301,13 @@ export async function POST(request: Request) {
       userId: user.id,
       walletUsed,
       finalPayable,
+      ...(couponId ? { deferCouponUsage: "true" } : {}),
     });
     const keyId = razorpayOrder.keyId || process.env.RAZORPAY_KEY_ID || "";
 
-    // 7. Atomically increment coupon usageCount (if any) and create Order + Payment in transaction
+    // 7. Create PENDING Order + Payment in transaction without incrementing coupon.usageCount yet
+    //    (coupon.usageCount & RewardRedemption are claimed atomically on /verify or webhook capture)
     const { order, payment } = await prisma.$transaction(async (tx) => {
-      if (couponId) {
-        const couponUpdate = await tx.coupon.updateMany({
-          where: {
-            id: couponId,
-            isActive: true,
-            ...(couponUsageLimit !== null
-              ? { usageCount: { lt: couponUsageLimit } }
-              : { usageLimit: null }),
-          },
-          data: { usageCount: { increment: 1 } },
-        });
-
-        if (couponUpdate.count === 0) {
-          const err: any = new Error("Coupon usage limit reached or coupon is no longer active");
-          err.code = "COUPON_LIMIT_REACHED";
-          throw err;
-        }
-      }
-
       const createdOrder = await tx.order.create({
         data: {
           id: orderId,
@@ -357,13 +333,6 @@ export async function POST(request: Request) {
           outlet: true,
         },
       });
-
-      if (couponId) {
-        await tx.rewardRedemption.updateMany({
-          where: { couponId, userId: user.id, status: "ACTIVE" },
-          data: { status: "USED", usedAt: new Date(), orderId: createdOrder.id },
-        });
-      }
 
       const createdPayment = await tx.payment.create({
         data: {

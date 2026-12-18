@@ -69,6 +69,13 @@ export async function POST(req: NextRequest) {
         },
         include: {
           nutritionGoal: true,
+          selectedOutlet: {
+            select: {
+              id: true,
+              name: true,
+              address: true,
+            },
+          },
         },
       })
     );
@@ -227,7 +234,9 @@ export async function POST(req: NextRequest) {
         email: user.email,
         phone: user.phone || null,
         membershipTier: "PRO",
-        homeKiosk: "Cult.fit HSR Layout, Bengaluru",
+        homeKiosk: user.selectedOutlet?.name ?? null,
+        selectedGymId: user.selectedGymId || null,
+        selectedOutletId: user.selectedOutletId || null,
         passBalance: user.passBalance ?? 0,
         memberCode: `NF-${user.id.substring(0, 6).toUpperCase()}`,
         avatarInitials,

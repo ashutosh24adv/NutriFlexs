@@ -734,16 +734,33 @@ async function runTests() {
   assert.equal(validOrderJson.finalPayable, 140, "Server must compute 300 - 60 - 100 = 140");
   assert.equal(validOrderJson.order.subtotal, 300);
   assert.equal(validOrderJson.order.discount, 60);
-  assert.equal(dbState.coupons.get("SINGLE50").usageCount, 1);
+  assert.equal(
+    dbState.coupons.get("SINGLE50").usageCount,
+    0,
+    "Unpaid PENDING Razorpay order must NOT increment coupon.usageCount before payment verification"
+  );
 
-  // Second attempt using SINGLE50 (usageLimit: 1) must be rejected
-  const reusedCouponRes = await mobileOrdersRoute.POST(
+  // Built-in promos (WELCOME10, FIT50) must work at order checkout even without DB rows
+  const builtInPromoOrderRes = await mobileOrdersRoute.POST(
+    jsonReq("http://localhost/api/mobile/orders", "POST", {
+      items: [{ productId: "prod-bowl", quantity: 1 }],
+      couponCode: "FIT50",
+    })
+  );
+  assert.equal(builtInPromoOrderRes.status, 200, "Built-in FIT50 promo must resolve at checkout without DB row");
+  const builtInPromoOrderJson = await builtInPromoOrderRes.json();
+  assert.equal(builtInPromoOrderJson.discount, 50);
+  assert.equal(builtInPromoOrderJson.finalPayable, 250);
+
+  // Second PENDING Razorpay attempt using SINGLE50 while first is still unpaid (to test atomic verify lock)
+  const pendingReuseOrderRes = await mobileOrdersRoute.POST(
     jsonReq("http://localhost/api/mobile/orders", "POST", {
       items: [{ productId: "prod-bowl", quantity: 1 }],
       couponCode: "SINGLE50",
     })
   );
-  assert.equal(reusedCouponRes.status, 400, "Exhausted coupon must be rejected");
+  assert.equal(pendingReuseOrderRes.status, 200);
+  const pendingReuseOrderJson = await pendingReuseOrderRes.json();
 
   // =========================================================================
   // 2. Cross-Order Signature Replay, Client walletUsed Override, TOCTOU & Negative Balance
@@ -815,6 +832,45 @@ async function runTests() {
     1,
     "FuelPoints must be awarded only once on concurrent verify"
   );
+  assert.equal(
+    dbState.coupons.get("SINGLE50").usageCount,
+    1,
+    "Verify must atomically increment single-use coupon usageCount ONCE"
+  );
+
+  // Verifying the competing pending order with exhausted SINGLE50 must be rejected with 400
+  const pendingReuseSig = signRazorpay(pendingReuseOrderJson.razorpayOrderId, "pay_reuse_fail");
+  const pendingReuseVerifyRes = await mobileOrdersVerifyRoute.POST(
+    jsonReq("http://localhost/api/mobile/orders/verify", "POST", {
+      orderId: pendingReuseOrderJson.orderId,
+      razorpayOrderId: pendingReuseOrderJson.razorpayOrderId,
+      razorpayPaymentId: "pay_reuse_fail",
+      razorpaySignature: pendingReuseSig,
+    })
+  );
+  assert.equal(pendingReuseVerifyRes.status, 400, "Second pending order with exhausted single-use coupon must fail verify");
+
+  // New order attempt using exhausted SINGLE50 (usageLimit: 1) must be rejected
+  const reusedCouponRes = await mobileOrdersRoute.POST(
+    jsonReq("http://localhost/api/mobile/orders", "POST", {
+      items: [{ productId: "prod-bowl", quantity: 1 }],
+      couponCode: "SINGLE50",
+    })
+  );
+  assert.equal(reusedCouponRes.status, 400, "Exhausted coupon must be rejected");
+
+  // GET /api/mobile/orders must hide abandoned/unpaid Razorpay PENDING attempts and return only paid orders
+  const getOrdersRes = await mobileOrdersRoute.GET(
+    new Request("http://localhost/api/mobile/orders")
+  );
+  assert.equal(getOrdersRes.status, 200);
+  const getOrdersJson = await getOrdersRes.json();
+  assert.equal(
+    getOrdersJson.orders.length,
+    1,
+    "GET /api/mobile/orders must hide unpaid PENDING Razorpay orders"
+  );
+  assert.equal(getOrdersJson.orders[0].id, orderId1);
 
   // Negative balance guard in services/payment.service.ts
   dbState.orders.set("ord-overdraft", {

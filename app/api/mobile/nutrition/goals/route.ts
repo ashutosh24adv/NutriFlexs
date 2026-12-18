@@ -11,10 +11,12 @@ function parseBoundedNumber(
   min: number,
   max: number,
   fieldName: string,
-  integer = false
+  integer = false,
+  treatZeroAsUnset = false
 ): { value?: number; error?: string } {
   if (raw === undefined || raw === null || raw === "") return {};
   const num = Number(raw);
+  if (treatZeroAsUnset && num === 0) return {};
   if (!Number.isFinite(num) || num < min || num > max) {
     return { error: `${fieldName} must be a finite number between ${min} and ${max}` };
   }
@@ -152,15 +154,28 @@ export async function GET(req: NextRequest) {
       fatGoal: targetFat,
       waterMl: targetWater,
       waterGoalMl: targetWater,
+      waterGoal: targetWater,
+      sugarTarget: goal?.sugarTarget ?? 35,
+      addedSugarTarget: goal?.addedSugarTarget ?? 25,
     };
+
+    const goalWithAlias = goal
+      ? {
+          ...goal,
+          focusAreas: goal.accomplishments ?? [],
+          waterGoal: goal.waterGoalMl ?? targetWater,
+        }
+      : null;
 
     return NextResponse.json({
       success: true,
-      goals: goal,
-      nutritionGoal: goal,
-      data: goal,
+      goals: goalWithAlias,
+      nutritionGoal: goalWithAlias,
+      data: goalWithAlias,
       targets,
-      user,
+      user: user
+        ? { ...user, focusAreas: user.accomplishments ?? [] }
+        : user,
     });
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to fetch nutrition goals", 500);
@@ -192,14 +207,14 @@ async function handleUpsertGoals(req: NextRequest) {
 
     const calRes = parseBoundedNumber(
       targetObj.dailyCalorieGoal ?? targetObj.calorieTarget ?? targetObj.calories ?? body.dailyCalorieGoal ?? body.calorieTarget ?? body.calories,
-      500, 10000, "dailyCalorieGoal", true
+      500, 10000, "dailyCalorieGoal", true, true
     );
     if (calRes.error) return NextResponse.json({ success: false, error: calRes.error }, { status: 400 });
     const dailyCalorieGoal = calRes.value;
 
     const protRes = parseBoundedNumber(
       targetObj.proteinGoal ?? targetObj.proteinTarget ?? targetObj.proteinGrams ?? targetObj.protein ?? body.proteinGoal ?? body.proteinTarget ?? body.proteinGrams ?? body.protein,
-      10, 1000, "proteinGoal"
+      10, 1000, "proteinGoal", false, true
     );
     if (protRes.error) return NextResponse.json({ success: false, error: protRes.error }, { status: 400 });
     const proteinGoal = protRes.value;
@@ -209,21 +224,44 @@ async function handleUpsertGoals(req: NextRequest) {
       0, 1500, "carbohydrateGoal"
     );
     if (carbsRes.error) return NextResponse.json({ success: false, error: carbsRes.error }, { status: 400 });
-    const carbohydrateGoal = carbsRes.value;
 
     const fatRes = parseBoundedNumber(
       targetObj.fatGoal ?? targetObj.fatsTarget ?? targetObj.fatGrams ?? targetObj.fat ?? body.fatGoal ?? body.fatsTarget ?? body.fat,
       0, 1000, "fatGoal"
     );
     if (fatRes.error) return NextResponse.json({ success: false, error: fatRes.error }, { status: 400 });
-    const fatGoal = fatRes.value;
 
     const waterRes = parseBoundedNumber(
-      targetObj.waterGoalMl ?? targetObj.waterMl ?? targetObj.water ?? body.waterGoalMl ?? body.waterMl ?? body.water,
-      250, 15000, "waterGoalMl", true
+      targetObj.waterGoalMl ?? targetObj.waterGoal ?? targetObj.waterMl ?? targetObj.water ?? body.waterGoalMl ?? body.waterGoal ?? body.waterMl ?? body.water,
+      250, 15000, "waterGoalMl", true, true
     );
     if (waterRes.error) return NextResponse.json({ success: false, error: waterRes.error }, { status: 400 });
     const waterGoalMl = waterRes.value;
+
+    // When a client sends all-zero unset placeholders for every macro + water field,
+    // avoid overwriting carbohydrateGoal/fatGoal with 0.
+    const allTargetsZeroOrUnset =
+      dailyCalorieGoal === undefined &&
+      proteinGoal === undefined &&
+      waterGoalMl === undefined &&
+      (carbsRes.value === undefined || carbsRes.value === 0) &&
+      (fatRes.value === undefined || fatRes.value === 0);
+    const carbohydrateGoal = allTargetsZeroOrUnset ? undefined : carbsRes.value;
+    const fatGoal = allTargetsZeroOrUnset ? undefined : fatRes.value;
+
+    const sugarRes = parseBoundedNumber(
+      targetObj.sugarTarget ?? body.sugarTarget,
+      0, 500, "sugarTarget"
+    );
+    if (sugarRes.error) return NextResponse.json({ success: false, error: sugarRes.error }, { status: 400 });
+    const sugarTarget = sugarRes.value;
+
+    const addedSugarRes = parseBoundedNumber(
+      targetObj.addedSugarTarget ?? body.addedSugarTarget,
+      0, 500, "addedSugarTarget"
+    );
+    if (addedSugarRes.error) return NextResponse.json({ success: false, error: addedSugarRes.error }, { status: 400 });
+    const addedSugarTarget = addedSugarRes.value;
 
     const onboardingCompleted =
       body.onboardingCompleted !== undefined
@@ -283,7 +321,9 @@ async function handleUpsertGoals(req: NextRequest) {
     if (barriersRes.error) return NextResponse.json({ success: false, error: barriersRes.error }, { status: 400 });
     const barriers = barriersRes.value;
 
-    const accomplishmentsRes = sanitizeStringArray(body.accomplishments);
+    const accomplishmentsRes = sanitizeStringArray(
+      body.accomplishments !== undefined ? body.accomplishments : body.focusAreas
+    );
     if (accomplishmentsRes.error) return NextResponse.json({ success: false, error: accomplishmentsRes.error }, { status: 400 });
     const accomplishments = accomplishmentsRes.value;
 
@@ -300,30 +340,35 @@ async function handleUpsertGoals(req: NextRequest) {
     const notificationsEnabled =
       body.notificationsEnabled !== undefined ? Boolean(body.notificationsEnabled) : undefined;
 
-    // Fetch existing user to calculate baseline in case no NutritionGoal exists yet
-    const existingUser = await withDbRetry(() =>
-      prisma.user.findUnique({
-        where: { id: userId },
-        select: {
-          sex: true,
-          dateOfBirth: true,
-          heightCm: true,
-          weightKg: true,
-          workoutFrequency: true,
-          primaryGoal: true,
-          desiredTargetWeightKg: true,
-          goalDays: true,
-          goalPace: true,
-          dietPreference: true,
-          barriers: true,
-          accomplishments: true,
-          dietitianConsulted: true,
-          calorieRollover: true,
-          notificationsEnabled: true,
-          proteinGoalGrams: true,
-          customDailyProteinGoal: true,
-        },
-      })
+    // Fetch existing user and goal to preserve existing targets on partial updates
+    const [existingUser, existingGoal] = await withDbRetry(() =>
+      Promise.all([
+        prisma.user.findUnique({
+          where: { id: userId },
+          select: {
+            sex: true,
+            dateOfBirth: true,
+            heightCm: true,
+            weightKg: true,
+            workoutFrequency: true,
+            primaryGoal: true,
+            desiredTargetWeightKg: true,
+            goalDays: true,
+            goalPace: true,
+            dietPreference: true,
+            barriers: true,
+            accomplishments: true,
+            dietitianConsulted: true,
+            calorieRollover: true,
+            notificationsEnabled: true,
+            proteinGoalGrams: true,
+            customDailyProteinGoal: true,
+          },
+        }),
+        prisma.nutritionGoal.findUnique({
+          where: { userId },
+        }),
+      ])
     );
 
     const baseline = calculateBaselineGoals({
@@ -337,23 +382,42 @@ async function handleUpsertGoals(req: NextRequest) {
       proteinGoalGrams: existingUser?.proteinGoalGrams,
     });
 
+    const statsChanged =
+      (weightKg !== undefined && weightKg !== existingUser?.weightKg) ||
+      (heightCm !== undefined && heightCm !== existingUser?.heightCm) ||
+      (sex !== undefined && sex !== existingUser?.sex) ||
+      (workoutFrequency !== undefined && workoutFrequency !== existingUser?.workoutFrequency) ||
+      (primaryGoal !== undefined && primaryGoal !== existingUser?.primaryGoal);
+
+    const existingHasPositiveTargets = Boolean(
+      existingGoal &&
+        ((existingGoal.dailyCalorieGoal && existingGoal.dailyCalorieGoal > 0) ||
+          (existingGoal.calorieTarget && existingGoal.calorieTarget > 0))
+    );
+
     // Build update object for NutritionGoal
     const goalData: any = {};
     const shouldRecalculate =
       Boolean(body.recalculateGoals) ||
-      ((weightKg !== undefined || heightCm !== undefined || sex !== undefined || workoutFrequency !== undefined || primaryGoal !== undefined) &&
-        dailyCalorieGoal === undefined);
+      (dailyCalorieGoal === undefined && (!existingHasPositiveTargets || statsChanged) &&
+        (weightKg !== undefined || heightCm !== undefined || sex !== undefined || workoutFrequency !== undefined || primaryGoal !== undefined));
 
     if (shouldRecalculate) {
-      goalData.dailyCalorieGoal = baseline.dailyCalorieGoal;
-      goalData.calorieTarget = baseline.dailyCalorieGoal;
-      goalData.proteinGoal = baseline.proteinGoal;
-      goalData.proteinTarget = baseline.proteinGoal;
-      goalData.carbohydrateGoal = baseline.carbohydrateGoal;
-      goalData.carbsTarget = baseline.carbohydrateGoal;
-      goalData.fatGoal = baseline.fatGoal;
-      goalData.fatsTarget = baseline.fatGoal;
-      goalData.waterGoalMl = baseline.waterGoalMl;
+      const nextCal = dailyCalorieGoal ?? baseline.dailyCalorieGoal;
+      const nextProt = proteinGoal ?? baseline.proteinGoal;
+      const nextCarbs = carbohydrateGoal ?? baseline.carbohydrateGoal;
+      const nextFat = fatGoal ?? baseline.fatGoal;
+      const nextWater = waterGoalMl ?? existingGoal?.waterGoalMl ?? baseline.waterGoalMl;
+
+      goalData.dailyCalorieGoal = nextCal;
+      goalData.calorieTarget = nextCal;
+      goalData.proteinGoal = nextProt;
+      goalData.proteinTarget = nextProt;
+      goalData.carbohydrateGoal = nextCarbs;
+      goalData.carbsTarget = nextCarbs;
+      goalData.fatGoal = nextFat;
+      goalData.fatsTarget = nextFat;
+      goalData.waterGoalMl = nextWater;
     } else {
       if (dailyCalorieGoal !== undefined) {
         goalData.dailyCalorieGoal = dailyCalorieGoal;
@@ -373,6 +437,8 @@ async function handleUpsertGoals(req: NextRequest) {
       }
       if (waterGoalMl !== undefined) goalData.waterGoalMl = waterGoalMl;
     }
+    if (sugarTarget !== undefined) goalData.sugarTarget = sugarTarget;
+    if (addedSugarTarget !== undefined) goalData.addedSugarTarget = addedSugarTarget;
     if (onboardingCompleted !== undefined) goalData.onboardingCompleted = onboardingCompleted;
     if (sex !== undefined) goalData.sex = sex;
     if (dateOfBirth !== undefined) goalData.dateOfBirth = dateOfBirth;
@@ -405,6 +471,8 @@ async function handleUpsertGoals(req: NextRequest) {
           carbsTarget: carbohydrateGoal ?? baseline.carbohydrateGoal,
           fatsTarget: fatGoal ?? baseline.fatGoal,
           waterGoalMl: waterGoalMl ?? baseline.waterGoalMl,
+          sugarTarget: sugarTarget ?? 35,
+          addedSugarTarget: addedSugarTarget ?? 25,
           onboardingCompleted: onboardingCompleted ?? true,
           sex: sex ?? existingUser?.sex ?? null,
           dateOfBirth: dateOfBirth ?? existingUser?.dateOfBirth ?? null,
@@ -523,16 +591,27 @@ async function handleUpsertGoals(req: NextRequest) {
       fatGoal: targetFat,
       waterMl: targetWater,
       waterGoalMl: targetWater,
+      waterGoal: targetWater,
+      sugarTarget: updatedGoal.sugarTarget ?? 35,
+      addedSugarTarget: updatedGoal.addedSugarTarget ?? 25,
+    };
+
+    const goalWithAlias = {
+      ...updatedGoal,
+      focusAreas: updatedGoal.accomplishments ?? [],
+      waterGoal: updatedGoal.waterGoalMl ?? targetWater,
     };
 
     return NextResponse.json({
       success: true,
       message: "Nutrition goals updated successfully",
-      goals: updatedGoal,
-      nutritionGoal: updatedGoal,
-      data: updatedGoal,
+      goals: goalWithAlias,
+      nutritionGoal: goalWithAlias,
+      data: goalWithAlias,
       targets,
-      user: updatedUser,
+      user: updatedUser
+        ? { ...updatedUser, focusAreas: updatedUser.accomplishments ?? [] }
+        : updatedUser,
     });
   } catch (error: unknown) {
     return safeErrorResponse(error, "Failed to update nutrition goals", 500);

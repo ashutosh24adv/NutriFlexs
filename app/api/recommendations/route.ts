@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
 import { z } from "zod";
-import { authOptions } from "@/lib/auth";
+import { resolveAuthUser } from "@/lib/rewards-auth";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { safeErrorResponse } from "@/lib/api-security";
 import { getRecommendations } from "@/services/recommendation.service";
@@ -37,8 +36,8 @@ const recommendationSchema = z.object({
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    const userId = (session?.user as { id?: string } | undefined)?.id ?? null;
+    const authUser = await resolveAuthUser(request);
+    const userId = authUser?.id ?? null;
 
     const clientIp = getClientIp(request);
     const rateLimit = checkRateLimit({
@@ -100,6 +99,7 @@ export async function GET(request: NextRequest) {
           "Cache-Control": userId
             ? "private, no-store, max-age=0"
             : "public, s-maxage=60, stale-while-revalidate=300",
+          Vary: "Authorization, Cookie",
         },
       }
     );

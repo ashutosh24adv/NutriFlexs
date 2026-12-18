@@ -121,7 +121,7 @@ async function inferPurposeFromOrderId(razorpayOrderId: string): Promise<Webhook
   return null;
 }
 
-async function handleOrderCaptured(payment: any): Promise<void> {
+async function handleOrderCaptured(payment: any, orderEntity?: any): Promise<void> {
   const razorpayOrderId = typeof payment.order_id === "string" ? payment.order_id : "";
   const razorpayPaymentId = typeof payment.id === "string" ? payment.id : "";
   const capturedPaise = Math.round(Number(payment.amount) || 0);
@@ -137,6 +137,7 @@ async function handleOrderCaptured(payment: any): Promise<void> {
           paymentStatus: true,
           paymentMethod: true,
           trainerId: true,
+          couponId: true,
           discount: true,
         },
       },
@@ -195,6 +196,46 @@ async function handleOrderCaptured(payment: any): Promise<void> {
 
       if (orderClaim.count === 0) {
         return { transitioned: false };
+      }
+
+      const deferCouponUsage =
+        payment?.notes?.deferCouponUsage === "true" ||
+        payment?.notes?.deferCouponUsage === true ||
+        orderEntity?.notes?.deferCouponUsage === "true" ||
+        orderEntity?.notes?.deferCouponUsage === true;
+
+      if (deferCouponUsage && existingPayment.order.couponId) {
+        const coupon = await tx.coupon.findUnique({
+          where: { id: existingPayment.order.couponId },
+        });
+        if (!coupon) {
+          throw new Error("Coupon is no longer available during webhook reconciliation");
+        }
+        const couponUpdate = await tx.coupon.updateMany({
+          where: {
+            id: existingPayment.order.couponId,
+            isActive: true,
+            ...(coupon.usageLimit !== null && coupon.usageLimit !== undefined
+              ? { usageCount: { lt: coupon.usageLimit } }
+              : { usageLimit: null }),
+          },
+          data: { usageCount: { increment: 1 } },
+        });
+        if (couponUpdate.count === 0) {
+          throw new Error("Coupon usage limit reached during webhook reconciliation");
+        }
+        await tx.rewardRedemption.updateMany({
+          where: {
+            couponId: existingPayment.order.couponId,
+            userId: existingPayment.order.userId,
+            status: "ACTIVE",
+          },
+          data: {
+            status: "USED",
+            usedAt: new Date(),
+            orderId: existingPayment.orderId,
+          },
+        });
       }
 
       if (walletUsed > 0) {
@@ -502,7 +543,7 @@ async function handlePaymentCaptured(event: any): Promise<void> {
 
   switch (purpose) {
     case "ORDER":
-      await handleOrderCaptured(payment);
+      await handleOrderCaptured(payment, orderEntity);
       break;
     case "SUBSCRIPTION":
       await handleSubscriptionCaptured(payment);

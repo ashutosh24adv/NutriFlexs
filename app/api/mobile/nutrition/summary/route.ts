@@ -148,6 +148,11 @@ export async function GET(req: NextRequest) {
           userId,
           dateKey: targetDate,
         },
+        include: {
+          product: { select: { totalSugar: true, addedSugar: true } },
+          foodItem: { select: { totalSugar: true, addedSugar: true, sugar: true } },
+          foodVariant: { select: { totalSugar: true, addedSugar: true } },
+        },
         orderBy: { loggedAt: "asc" },
       })
     );
@@ -156,6 +161,9 @@ export async function GET(req: NextRequest) {
     let consumedProtein = 0;
     let consumedCarbs = 0;
     let consumedFat = 0;
+    let consumedTotalSugar = 0;
+    let consumedAddedSugar = 0;
+    let hasAnySugarData = false;
 
     const meals: Record<MealType, any[]> = {
       [MealType.BREAKFAST]: [],
@@ -169,6 +177,67 @@ export async function GET(req: NextRequest) {
       const prot = Math.round(log.protein * 10) / 10;
       const carbs = Math.round(log.carbohydrates * 10) / 10;
       const fat = Math.round(log.fat * 10) / 10;
+
+      let itemTotalSugar: number | null =
+        log.totalSugar !== null && log.totalSugar !== undefined
+          ? Math.round(log.totalSugar * 10) / 10
+          : null;
+      let itemAddedSugar: number | null =
+        log.addedSugar !== null && log.addedSugar !== undefined
+          ? Math.round(log.addedSugar * 10) / 10
+          : null;
+      let itemHasSugar = Boolean(
+        log.hasSugarData || itemTotalSugar !== null || itemAddedSugar !== null
+      );
+
+      if (itemTotalSugar === null && log.foodVariant && log.foodVariant.totalSugar !== null && log.foodVariant.totalSugar !== undefined) {
+        const factor = (log.gramsCalculated || 100) / 100;
+        itemTotalSugar = Math.round(log.foodVariant.totalSugar * factor * 10) / 10;
+        itemAddedSugar =
+          log.foodVariant.addedSugar !== null && log.foodVariant.addedSugar !== undefined
+            ? Math.round(log.foodVariant.addedSugar * factor * 10) / 10
+            : 0;
+        itemHasSugar = true;
+      } else if (
+        itemTotalSugar === null &&
+        log.foodItem &&
+        (log.foodItem.totalSugar !== null || log.foodItem.sugar !== null)
+      ) {
+        const fallbackSugar = log.foodItem.totalSugar ?? log.foodItem.sugar;
+        if (fallbackSugar !== null && fallbackSugar !== undefined) {
+          const factor = (log.gramsCalculated || 100) / 100;
+          itemTotalSugar = Math.round(fallbackSugar * factor * 10) / 10;
+          itemAddedSugar =
+            log.foodItem.addedSugar !== null && log.foodItem.addedSugar !== undefined
+              ? Math.round(log.foodItem.addedSugar * factor * 10) / 10
+              : 0;
+          itemHasSugar = true;
+        }
+      } else if (
+        itemTotalSugar === null &&
+        log.product &&
+        log.product.totalSugar !== null &&
+        log.product.totalSugar !== undefined
+      ) {
+        itemTotalSugar = Math.round(log.product.totalSugar * log.quantity * 10) / 10;
+        itemAddedSugar =
+          log.product.addedSugar !== null && log.product.addedSugar !== undefined
+            ? Math.round(log.product.addedSugar * log.quantity * 10) / 10
+            : 0;
+        itemHasSugar = true;
+      }
+
+      if (itemTotalSugar === null && itemAddedSugar !== null) {
+        itemTotalSugar = itemAddedSugar;
+      }
+
+      if (itemHasSugar && itemTotalSugar !== null) {
+        hasAnySugarData = true;
+        consumedTotalSugar += itemTotalSugar;
+        if (itemAddedSugar !== null) {
+          consumedAddedSugar += itemAddedSugar;
+        }
+      }
 
       consumedCalories += cals;
       consumedProtein += prot;
@@ -189,6 +258,9 @@ export async function GET(req: NextRequest) {
         protein: prot,
         carbs,
         fat,
+        totalSugar: itemTotalSugar,
+        addedSugar: itemAddedSugar,
+        hasSugarData: itemHasSugar,
         loggedAt: log.loggedAt.toISOString(),
         dateKey: log.dateKey,
         isAutoLogged: Boolean(log.orderItemId),
@@ -210,6 +282,27 @@ export async function GET(req: NextRequest) {
     consumedProtein = Math.round(consumedProtein * 10) / 10;
     consumedCarbs = Math.round(consumedCarbs * 10) / 10;
     consumedFat = Math.round(consumedFat * 10) / 10;
+
+    const sugarTarget =
+      goalRecord?.sugarTarget !== null && goalRecord?.sugarTarget !== undefined
+        ? goalRecord.sugarTarget
+        : 35;
+    const addedSugarTarget =
+      goalRecord?.addedSugarTarget !== null && goalRecord?.addedSugarTarget !== undefined
+        ? goalRecord.addedSugarTarget
+        : 25;
+    const roundedTotalSugar = Math.round(consumedTotalSugar * 10) / 10;
+    const roundedAddedSugar = Math.round(consumedAddedSugar * 10) / 10;
+    const naturalSugar = Math.max(
+      0,
+      Math.round((roundedTotalSugar - roundedAddedSugar) * 10) / 10
+    );
+    const sugarProgressPercent =
+      sugarTarget > 0 ? Math.min(200, Math.round((roundedTotalSugar / sugarTarget) * 100)) : 0;
+    const addedSugarProgressPercent =
+      addedSugarTarget > 0
+        ? Math.min(200, Math.round((roundedAddedSugar / addedSugarTarget) * 100))
+        : 0;
 
     // Active calories (burned calories) from DailyHealthMetric
     const activeCalories = todayMetric?.activeCalories
@@ -300,6 +393,8 @@ export async function GET(req: NextRequest) {
         fatGoal: targetFat,
         waterMl: targetWater,
         waterGoalMl: targetWater,
+        sugarTarget,
+        addedSugarTarget,
       },
       goals: goalRecord,
       nutritionGoal: goalRecord,
@@ -308,6 +403,18 @@ export async function GET(req: NextRequest) {
         protein: consumedProtein,
         carbs: consumedCarbs,
         fat: consumedFat,
+        totalSugar: roundedTotalSugar,
+        addedSugar: roundedAddedSugar,
+      },
+      sugar: {
+        totalSugar: roundedTotalSugar,
+        addedSugar: roundedAddedSugar,
+        naturalSugar,
+        sugarTarget,
+        addedSugarTarget,
+        sugarProgressPercent,
+        addedSugarProgressPercent,
+        hasAnySugarData,
       },
       activeCalories,
       burnedCalories: activeCalories,
