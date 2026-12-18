@@ -18,6 +18,34 @@ export const AUTH_SECRET =
     : "nutriflexs_super_secret_auth_key_2026_jwt");
 
 /**
+ * Stamps tokenVersion cleanly into newly minted mobile JWT claims.
+ */
+export function stampMobileTokenVersion(
+  user?: { tokenVersion?: number | null } | null
+): number {
+  return typeof user?.tokenVersion === "number" ? user.tokenVersion : 0;
+}
+
+/**
+ * Runtime-safe revocation check helper ready for post-migration User.tokenVersion & User.isActive.
+ * Never crashes against unmigrated DBs and preserves existing pre-migration active sessions.
+ */
+export function isMobileTokenRevoked(
+  decoded: Record<string, unknown> | null | undefined,
+  dbUser: { tokenVersion?: number | null; isActive?: boolean | null } | null | undefined
+): boolean {
+  if (!dbUser) return true;
+  if (dbUser.isActive === false) return true;
+  if (typeof dbUser.tokenVersion === "number") {
+    const tokenVer = typeof decoded?.tokenVersion === "number" ? decoded.tokenVersion : 0;
+    if (tokenVer !== dbUser.tokenVersion) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * Extracts Authorization Bearer <token> consistently from request headers.
  * Supports both NextRequest and standard Request.
  */
@@ -75,7 +103,7 @@ export async function getMobileAuthUser(
           const userId =
             (decoded.id as string) || (decoded.sub as string) || "";
 
-          // Always verify against Neon Postgres
+          // Always verify against Neon Postgres (selecting only currently migrated columns)
           let dbUser = null;
           if (userId) {
             dbUser = await withDbRetry(() =>
@@ -94,7 +122,7 @@ export async function getMobileAuthUser(
             );
           }
 
-          if (dbUser) {
+          if (dbUser && !isMobileTokenRevoked(decoded, dbUser as any)) {
             return {
               id: dbUser.id,
               name: dbUser.name || "Nutri Member",
@@ -104,7 +132,7 @@ export async function getMobileAuthUser(
             };
           }
 
-          // Token decoded but user not found in DB → reject
+          // Token decoded but user not found or revoked → reject
           return null;
         }
       } catch {
@@ -128,7 +156,7 @@ export async function getMobileAuthUser(
               select: { id: true, name: true, email: true, role: true },
             })
           );
-          if (dbUser) {
+          if (dbUser && !isMobileTokenRevoked(nextAuthToken, dbUser as any)) {
             return {
               id: dbUser.id,
               name: dbUser.name || "Nutri Member",

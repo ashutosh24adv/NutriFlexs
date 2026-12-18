@@ -1,0 +1,36 @@
+appId: com.nutriflexs.mobile
+---
+- launchApp:
+    clearState: false
+
+# Switch to Track health tab
+- tapOn: "Track health"
+- assertVisible: "Today's Nutrition"
+
+# Check macro summary cards & calorie ring
+- assertVisible: "Calories Left"
+- assertVisible: "Protein"
+
+# Tap Add Food button in quick log row or meal card
+- tapOn: "Add Food"
+- assertVisible: "Search Food Database"
+
+# Search for common fitness meal
+- tapOn: "Search food or juice..."
+- inputText: "Grilled Chicken Salad"
+
+# Select search result
+- tapOn:
+    text: "Grilled Chicken Salad"
+    index: 0
+
+# Adjust serving and select meal category
+- assertVisible: "Serving Size"
+- tapOn: "Post-Workout"
+
+# Submit log entry
+- tapOn: "Log Meal"
+
+# Assert returned to Today view with updated totals
+- assertVisible: "Today's Nutrition"
+- assertVisible: "Grilled Chicken Salad"

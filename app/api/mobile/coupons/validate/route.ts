@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma, withDbRetry } from "@/lib/prisma";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
+import { getMobileAuthUser } from "@/lib/mobile-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +13,27 @@ export const dynamic = "force-dynamic";
  * Returns { valid: true, code, discountAmount, message, finalTotal } or clean error response.
  */
 export async function POST(req: NextRequest) {
+  const clientIp = getClientIp(req);
+
+  // Rate limiting: Max 20 coupon validations per IP per 5 minutes to prevent brute-force guessing
+  const rateLimit = await checkDistributedRateLimit({
+    key: `mobile_coupon_validate:${clientIp}`,
+    maxRequests: 20,
+    windowMs: 5 * 60 * 1000,
+  });
+
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { valid: false, error: "Too many coupon validation requests. Please wait a moment." },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": Math.ceil(rateLimit.resetMs / 1000).toString(),
+        },
+      }
+    );
+  }
+
   try {
     const body = await req.json().catch(() => ({}));
     const rawCode = body.code;
@@ -29,8 +52,15 @@ export async function POST(req: NextRequest) {
     }
 
     const code = rawCode.toUpperCase().trim();
+    if (code.length > 30) {
+      return NextResponse.json(
+        { valid: false, error: "Invalid coupon code format" },
+        { status: 400 }
+      );
+    }
+
     const cartTotal =
-      typeof cartTotalRaw === "number" && !isNaN(cartTotalRaw)
+      typeof cartTotalRaw === "number" && Number.isFinite(cartTotalRaw)
         ? Math.max(0, cartTotalRaw)
         : 0;
 
@@ -108,6 +138,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Enforce user ownership if coupon is user-specific (e.g. FuelPoints reward coupon)
+    if (dbCoupon.userId) {
+      const authUser = await getMobileAuthUser(req);
+      if (!authUser || dbCoupon.userId !== authUser.id) {
+        return NextResponse.json(
+          { valid: false, error: "This reward coupon belongs to another account." },
+          { status: 403 }
+        );
+      }
+    }
+
     // Check validity window
     if (dbCoupon.validUntil && new Date(dbCoupon.validUntil).getTime() < Date.now()) {
       return NextResponse.json(
@@ -117,7 +158,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Check usage limit
-    if (dbCoupon.usageLimit && dbCoupon.usageCount >= dbCoupon.usageLimit) {
+    if (dbCoupon.usageLimit !== null && dbCoupon.usageCount >= dbCoupon.usageLimit) {
       return NextResponse.json(
         { valid: false, error: "Coupon usage limit reached" },
         { status: 400 }
@@ -167,7 +208,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error("[Mobile Coupon Validate Error]:", error);
     return NextResponse.json(
-      { valid: false, error: error.message || "Failed to validate coupon" },
+      { valid: false, error: "Failed to validate coupon" },
       { status: 500 }
     );
   }

@@ -74,7 +74,6 @@ export default function DietitianProfilePage({ params }: { params: { id: string 
   const [bookedConsultation, setBookedConsultation] = useState<any | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<"RAZORPAY" | "WALLET">("RAZORPAY");
   const [walletBalance, setWalletBalance] = useState<number | null>(null);
-
   useEffect(() => {
     if (!session?.user) return;
     fetch("/api/consultations")

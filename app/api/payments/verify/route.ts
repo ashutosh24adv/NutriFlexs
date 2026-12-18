@@ -29,16 +29,14 @@ export async function POST(request: Request) {
     const razorpayOrderId = body.razorpayOrderId || body.razorpay_order_id;
     const razorpayPaymentId = body.razorpayPaymentId || body.razorpay_payment_id;
     const razorpaySignature = body.razorpaySignature || body.razorpay_signature;
-    const walletUsed =
-      typeof body.walletUsed === "number"
-        ? body.walletUsed
-        : typeof body.walletAmountUsed === "number"
-        ? body.walletAmountUsed
-        : undefined;
 
-    if (!orderId) {
+    if (!orderId || !razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
       return NextResponse.json(
-        { success: false, error: "Order ID is required for verification" },
+        {
+          success: false,
+          error:
+            "orderId, razorpayOrderId, razorpayPaymentId, and razorpaySignature are required",
+        },
         { status: 400 }
       );
     }
@@ -46,7 +44,13 @@ export async function POST(request: Request) {
     // Authorization & Ownership Verification
     const order = await prisma.order.findUnique({
       where: { id: orderId },
-      select: { id: true, userId: true },
+      select: {
+        id: true,
+        userId: true,
+        payment: {
+          select: { razorpayOrderId: true },
+        },
+      },
     });
 
     if (!order) {
@@ -68,16 +72,21 @@ export async function POST(request: Request) {
       );
     }
 
-    const finalRzpOrderId = razorpayOrderId || (process.env.NODE_ENV !== "production" ? "order_demo_1001" : "");
-    const finalRzpPaymentId = razorpayPaymentId || (process.env.NODE_ENV !== "production" ? "pay_demo_1001" : "");
-    const finalRzpSignature = razorpaySignature || (process.env.NODE_ENV !== "production" ? "demo_sig_valid" : "");
+    if (
+      !order.payment?.razorpayOrderId ||
+      razorpayOrderId !== order.payment.razorpayOrderId
+    ) {
+      return NextResponse.json(
+        { success: false, error: "Razorpay order ID mismatch for this order" },
+        { status: 400 }
+      );
+    }
 
     const result = await verifyAndCompletePayment({
       orderId,
-      razorpayOrderId: finalRzpOrderId,
-      razorpayPaymentId: finalRzpPaymentId,
-      razorpaySignature: finalRzpSignature,
-      walletUsed,
+      razorpayOrderId,
+      razorpayPaymentId,
+      razorpaySignature,
     });
 
     return NextResponse.json({ success: true, ...stripSensitiveFields(result) });

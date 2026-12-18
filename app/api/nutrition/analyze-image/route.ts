@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { validateImageBuffer } from "@/lib/image-security";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 import { safeErrorResponse } from "@/lib/api-security";
 import { prisma } from "@/lib/prisma";
 import {
-  getUserEntitlements,
+  assertCanScanMeal,
   recordAiScanUsage,
   EntitlementError,
 } from "@/services/subscription-entitlement.service";
@@ -297,7 +297,7 @@ export async function POST(req: NextRequest) {
   const clientIp = getClientIp(req);
 
   // 1. Abuse prevention: 20 scans per 15 minutes per IP
-  const rateLimit = checkRateLimit({
+  const rateLimit = await checkDistributedRateLimit({
     key: `ai_meal_scan:${clientIp}`,
     maxRequests: 20,
     windowMs: 15 * 60 * 1000,
@@ -325,6 +325,8 @@ export async function POST(req: NextRequest) {
     let isGuest = true;
     let userEntitlements: any = null;
 
+    const isProd = process.env.NODE_ENV === "production";
+
     if (session?.user?.email) {
       user = await prisma.user.findUnique({
         where: { email: session.user.email.toLowerCase().trim() },
@@ -332,7 +334,29 @@ export async function POST(req: NextRequest) {
 
       if (user) {
         isGuest = false;
-        userEntitlements = await getUserEntitlements(user.id);
+        userEntitlements = await assertCanScanMeal(user.id);
+      }
+    }
+
+    if (isGuest) {
+      const guestLimit = await checkDistributedRateLimit({
+        key: `ai_meal_scan_guest:${clientIp}`,
+        maxRequests: 5,
+        windowMs: 15 * 60 * 1000,
+      });
+      if (!guestLimit.allowed) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Guest scan quota exceeded. Sign in or wait before scanning another meal.",
+          },
+          {
+            status: 429,
+            headers: {
+              "Retry-After": Math.ceil(guestLimit.resetMs / 1000).toString(),
+            },
+          }
+        );
       }
     }
 
@@ -344,7 +368,7 @@ export async function POST(req: NextRequest) {
     if (contentType.includes("multipart/form-data")) {
       const formData = await req.formData();
       const file = formData.get("image");
-      if (formData.get("simulateSample") === "true") {
+      if (!isProd && formData.get("simulateSample") === "true") {
         simulateSample = true;
       }
 
@@ -355,11 +379,18 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      if (file.size > 8 * 1024 * 1024) {
+        return NextResponse.json(
+          { success: false, code: "INVALID_PAYLOAD", error: "File size exceeds 8MB limit" },
+          { status: 413 }
+        );
+      }
+
       const arrayBuffer = await file.arrayBuffer();
       imageBuffer = Buffer.from(arrayBuffer);
     } else if (contentType.includes("application/json")) {
       const body = await req.json();
-      if (body.simulateSample) {
+      if (!isProd && body.simulateSample) {
         simulateSample = true;
       }
       if (!body.imageBase64 || typeof body.imageBase64 !== "string") {
@@ -369,7 +400,14 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const cleanBase64 = body.imageBase64.replace(/^data:image\/[a-z]+;base64,/, "");
+      if (body.imageBase64.length > 12 * 1024 * 1024) {
+        return NextResponse.json(
+          { success: false, code: "INVALID_PAYLOAD", error: "Image payload exceeds 8MB limit" },
+          { status: 413 }
+        );
+      }
+
+      const cleanBase64 = body.imageBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/i, "");
       imageBuffer = Buffer.from(cleanBase64, "base64");
     } else {
       return NextResponse.json(
@@ -401,7 +439,7 @@ export async function POST(req: NextRequest) {
 
     // 4. Server-side GEMINI_API_KEY Check (Never hardcode, never silently mock!)
     const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
-    const isMockHeader = req.headers.get("x-mock-meal-analysis") === "true";
+    const isMockHeader = !isProd && req.headers.get("x-mock-meal-analysis") === "true";
 
     // If key is missing and no explicit test simulation header is provided, return required 503 error
     if (!geminiApiKey && !simulateSample && !isMockHeader) {
@@ -764,6 +802,9 @@ Return ONLY a valid JSON object without markdown fences, conforming to this exac
           allowance: usageResult.allowance,
         };
       } catch (quotaErr) {
+        if (quotaErr instanceof EntitlementError) {
+          throw quotaErr;
+        }
         console.warn("[AI Scan] Could not record subscription scan usage:", quotaErr);
       }
     }

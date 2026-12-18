@@ -21,6 +21,20 @@ const querySchema = z.object({
   limit: z.coerce.number().int().min(1).max(50).optional(),
 });
 
+const recommendationSchema = z.object({
+  heightCm: z.coerce
+    .number()
+    .finite("Height must be a valid number.")
+    .min(60, "Height must be between 60 and 260 cm.")
+    .max(260, "Height must be between 60 and 260 cm."),
+  weightKg: z.coerce
+    .number()
+    .finite("Weight must be a valid number.")
+    .min(20, "Weight must be between 20 and 350 kg.")
+    .max(350, "Weight must be between 20 and 350 kg."),
+  isVeg: z.boolean().optional(),
+});
+
 export async function GET(request: NextRequest) {
   try {
     const session = await getServerSession(authOptions);
@@ -96,37 +110,34 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const heightCm = Number(body.heightCm);
-    const weightKg = Number(body.weightKg);
-    const isVeg = body.isVeg === true ? true : body.isVeg === false ? false : undefined;
-
-    if (
-      !heightCm ||
-      !weightKg ||
-      isNaN(heightCm) ||
-      isNaN(weightKg) ||
-      heightCm <= 0 ||
-      weightKg <= 0
-    ) {
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch {
       return NextResponse.json(
-        { success: false, error: "Please enter a valid height and weight." },
+        { success: false, error: "Invalid JSON payload." },
         { status: 400 }
       );
     }
 
+    const parsed = recommendationSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: parsed.error.issues[0]?.message || "Please enter a valid height and weight.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const { heightCm, weightKg, isVeg } = parsed.data;
     const data = await getRecommendations(heightCm, weightKg, isVeg);
     return NextResponse.json({
       success: true,
       ...data,
     });
-  } catch (error: any) {
-    return NextResponse.json(
-      {
-        success: false,
-        error: error.message || "Failed to calculate recommendations.",
-      },
-      { status: 400 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to calculate recommendations.", 500);
   }
 }

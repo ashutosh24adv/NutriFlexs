@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { prisma } from "@/lib/prisma";
 import {
   getActiveDietPlanForCustomer,
   getAllDietPlansForCustomer,
   saveDietPlan,
 } from "@/services/dietitian.service";
-import { MealType } from "@prisma/client";
+import { ConsultationStatus, MealType } from "@prisma/client";
 import { z } from "zod";
 
 const mealSchema = z.object({
@@ -47,9 +48,57 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const userId = (session.user as any).id;
+  const sessionEmail = session.user.email?.toLowerCase().trim();
+  const sessionUserId = (session.user as any).id as string | undefined;
+  const dbUser = (sessionEmail || sessionUserId)
+    ? await prisma.user.findUnique({
+        where: sessionEmail ? { email: sessionEmail } : { id: sessionUserId },
+        select: { id: true, role: true },
+      })
+    : null;
+
+  if (!dbUser) {
+    return NextResponse.json(
+      { success: false, error: "User profile not found." },
+      { status: 401 }
+    );
+  }
+
   const { searchParams } = new URL(req.url);
-  const targetCustomerId = searchParams.get("customerId") || userId;
+  const requestedCustomerId = searchParams.get("customerId")?.trim();
+  const targetCustomerId = requestedCustomerId || dbUser.id;
+
+  // Enforce role & ownership authorization
+  if (dbUser.role !== "ADMIN" && targetCustomerId !== dbUser.id) {
+    if (dbUser.role === "DIETITIAN") {
+      const profile = await prisma.dietitianProfile.findUnique({
+        where: { userId: dbUser.id },
+        select: { id: true },
+      });
+      const hasConsultation = profile
+        ? await prisma.consultation.findFirst({
+            where: {
+              dietitianId: profile.id,
+              customerId: targetCustomerId,
+              status: { notIn: [ConsultationStatus.CANCELLED, ConsultationStatus.REJECTED] },
+            },
+            select: { id: true },
+          })
+        : null;
+
+      if (!hasConsultation) {
+        return NextResponse.json(
+          { success: false, error: "Forbidden: You can only view diet plans for your consultation clients." },
+          { status: 403 }
+        );
+      }
+    } else {
+      return NextResponse.json(
+        { success: false, error: "Forbidden: You can only view your own diet plans." },
+        { status: 403 }
+      );
+    }
+  }
 
   try {
     const activePlan = await getActiveDietPlanForCustomer(targetCustomerId);
@@ -78,15 +127,28 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const userRole = (session.user as any).role;
-  if (userRole !== "DIETITIAN" && userRole !== "ADMIN" && userRole !== "SUPER_ADMIN") {
+  const sessionEmail = session.user.email?.toLowerCase().trim();
+  const sessionUserId = (session.user as any).id as string | undefined;
+  const dbUser = (sessionEmail || sessionUserId)
+    ? await prisma.user.findUnique({
+        where: sessionEmail ? { email: sessionEmail } : { id: sessionUserId },
+        select: { id: true, role: true },
+      })
+    : null;
+
+  if (!dbUser) {
+    return NextResponse.json(
+      { success: false, error: "User profile not found." },
+      { status: 401 }
+    );
+  }
+
+  if (dbUser.role !== "DIETITIAN" && dbUser.role !== "ADMIN") {
     return NextResponse.json(
       { success: false, error: "Forbidden: Only registered Dietitians or Admins can author personalized diet plans." },
       { status: 403 }
     );
   }
-
-  const dietitianUserId = (session.user as any).id;
 
   try {
     const json = await req.json();
@@ -103,7 +165,8 @@ export async function POST(req: NextRequest) {
     }
 
     const plan = await saveDietPlan({
-      dietitianUserId,
+      dietitianUserId: dbUser.id,
+      userRole: dbUser.role,
       ...parsed.data,
     });
 
@@ -113,9 +176,12 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: any) {
     console.error("[API /api/diet-plans POST] Error:", error);
+    const msg = error?.message || "Failed to create diet plan.";
+    const status =
+      msg.startsWith("Forbidden") || msg.startsWith("Unauthorized") ? 403 : 400;
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to create diet plan." },
-      { status: 400 }
+      { success: false, error: msg },
+      { status }
     );
   }
 }

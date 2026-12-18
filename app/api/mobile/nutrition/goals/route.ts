@@ -2,8 +2,36 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma, withDbRetry } from "@/lib/prisma";
 import { getMobileAuthUser } from "@/lib/mobile-auth";
 import { calculateBaselineGoals } from "@/lib/nutrition-baseline";
+import { safeErrorResponse } from "@/lib/api-security";
 
 export const dynamic = "force-dynamic";
+
+function parseBoundedNumber(
+  raw: unknown,
+  min: number,
+  max: number,
+  fieldName: string,
+  integer = false
+): { value?: number; error?: string } {
+  if (raw === undefined || raw === null || raw === "") return {};
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < min || num > max) {
+    return { error: `${fieldName} must be a finite number between ${min} and ${max}` };
+  }
+  return { value: integer ? Math.round(num) : Math.round(num * 10) / 10 };
+}
+
+function sanitizeStringArray(raw: unknown): { value?: string[]; error?: string } {
+  if (raw === undefined) return {};
+  const arr = Array.isArray(raw) ? raw : [raw];
+  if (arr.length > 20) {
+    return { error: "Array exceeds maximum length of 20 items" };
+  }
+  const cleaned = arr
+    .map((item) => String(item ?? "").trim().slice(0, 120))
+    .filter(Boolean);
+  return { value: cleaned };
+}
 
 /**
  * GET /api/mobile/nutrition/goals
@@ -134,12 +162,8 @@ export async function GET(req: NextRequest) {
       targets,
       user,
     });
-  } catch (error: any) {
-    console.error("[Mobile Goals GET Error]:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to fetch nutrition goals" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to fetch nutrition goals", 500);
   }
 }
 
@@ -154,146 +178,117 @@ async function handleUpsertGoals(req: NextRequest) {
     }
     const userId = authUser.id;
 
-    const body = await req.json();
+    let body: any;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ success: false, error: "Invalid JSON payload" }, { status: 400 });
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ success: false, error: "Request body must be a JSON object" }, { status: 400 });
+    }
+
     const targetObj = body.targets || body.goals || body.nutritionGoal || body;
 
-    // Prepare calorie targets
-    const rawCal =
-      targetObj.dailyCalorieGoal ??
-      targetObj.calorieTarget ??
-      targetObj.calories ??
-      body.dailyCalorieGoal ??
-      body.calorieTarget ??
-      body.calories;
-    const dailyCalorieGoal =
-      rawCal !== undefined && !isNaN(parseInt(String(rawCal), 10)) && parseInt(String(rawCal), 10) > 0
-        ? parseInt(String(rawCal), 10)
-        : undefined;
+    const calRes = parseBoundedNumber(
+      targetObj.dailyCalorieGoal ?? targetObj.calorieTarget ?? targetObj.calories ?? body.dailyCalorieGoal ?? body.calorieTarget ?? body.calories,
+      500, 10000, "dailyCalorieGoal", true
+    );
+    if (calRes.error) return NextResponse.json({ success: false, error: calRes.error }, { status: 400 });
+    const dailyCalorieGoal = calRes.value;
 
-    // Prepare protein targets
-    const rawProtein =
-      targetObj.proteinGoal ??
-      targetObj.proteinTarget ??
-      targetObj.proteinGrams ??
-      targetObj.protein ??
-      body.proteinGoal ??
-      body.proteinTarget ??
-      body.proteinGrams ??
-      body.protein;
-    const proteinGoal =
-      rawProtein !== undefined && !isNaN(parseFloat(String(rawProtein))) && parseFloat(String(rawProtein)) > 0
-        ? parseFloat(String(rawProtein))
-        : undefined;
+    const protRes = parseBoundedNumber(
+      targetObj.proteinGoal ?? targetObj.proteinTarget ?? targetObj.proteinGrams ?? targetObj.protein ?? body.proteinGoal ?? body.proteinTarget ?? body.proteinGrams ?? body.protein,
+      10, 1000, "proteinGoal"
+    );
+    if (protRes.error) return NextResponse.json({ success: false, error: protRes.error }, { status: 400 });
+    const proteinGoal = protRes.value;
 
-    // Prepare carbohydrate targets
-    const rawCarbs =
-      targetObj.carbohydrateGoal ??
-      targetObj.carbsTarget ??
-      targetObj.carbsGrams ??
-      targetObj.carbs ??
-      body.carbohydrateGoal ??
-      body.carbsTarget ??
-      body.carbs;
-    const carbohydrateGoal =
-      rawCarbs !== undefined && !isNaN(parseFloat(String(rawCarbs))) && parseFloat(String(rawCarbs)) > 0
-        ? parseFloat(String(rawCarbs))
-        : undefined;
+    const carbsRes = parseBoundedNumber(
+      targetObj.carbohydrateGoal ?? targetObj.carbsTarget ?? targetObj.carbsGrams ?? targetObj.carbs ?? body.carbohydrateGoal ?? body.carbsTarget ?? body.carbs,
+      0, 1500, "carbohydrateGoal"
+    );
+    if (carbsRes.error) return NextResponse.json({ success: false, error: carbsRes.error }, { status: 400 });
+    const carbohydrateGoal = carbsRes.value;
 
-    // Prepare fat targets
-    const rawFat =
-      targetObj.fatGoal ??
-      targetObj.fatsTarget ??
-      targetObj.fatGrams ??
-      targetObj.fat ??
-      body.fatGoal ??
-      body.fatsTarget ??
-      body.fat;
-    const fatGoal =
-      rawFat !== undefined && !isNaN(parseFloat(String(rawFat))) && parseFloat(String(rawFat)) > 0
-        ? parseFloat(String(rawFat))
-        : undefined;
+    const fatRes = parseBoundedNumber(
+      targetObj.fatGoal ?? targetObj.fatsTarget ?? targetObj.fatGrams ?? targetObj.fat ?? body.fatGoal ?? body.fatsTarget ?? body.fat,
+      0, 1000, "fatGoal"
+    );
+    if (fatRes.error) return NextResponse.json({ success: false, error: fatRes.error }, { status: 400 });
+    const fatGoal = fatRes.value;
 
-    // Water target in ml
-    const rawWater =
-      targetObj.waterGoalMl ??
-      targetObj.waterMl ??
-      targetObj.water ??
-      body.waterGoalMl ??
-      body.waterMl ??
-      body.water;
-    const waterGoalMl =
-      rawWater !== undefined && !isNaN(parseInt(String(rawWater), 10)) && parseInt(String(rawWater), 10) > 0
-        ? parseInt(String(rawWater), 10)
-        : undefined;
+    const waterRes = parseBoundedNumber(
+      targetObj.waterGoalMl ?? targetObj.waterMl ?? targetObj.water ?? body.waterGoalMl ?? body.waterMl ?? body.water,
+      250, 15000, "waterGoalMl", true
+    );
+    if (waterRes.error) return NextResponse.json({ success: false, error: waterRes.error }, { status: 400 });
+    const waterGoalMl = waterRes.value;
 
     const onboardingCompleted =
       body.onboardingCompleted !== undefined
         ? Boolean(body.onboardingCompleted)
         : undefined;
 
-    const sex = body.sex !== undefined ? String(body.sex).trim() : undefined;
+    const sex = body.sex !== undefined && body.sex !== null ? String(body.sex).trim().slice(0, 32) : undefined;
 
     let dateOfBirth: Date | undefined | null = undefined;
     if (body.dateOfBirth !== undefined || body.dob !== undefined || body.birthDate !== undefined) {
       const rawDob = body.dateOfBirth ?? body.dob ?? body.birthDate;
       if (rawDob) {
         const parsed = new Date(rawDob);
-        if (!isNaN(parsed.getTime())) {
-          dateOfBirth = parsed;
+        const year = parsed.getUTCFullYear();
+        if (isNaN(parsed.getTime()) || year < 1900 || year > new Date().getUTCFullYear()) {
+          return NextResponse.json({ success: false, error: "Invalid dateOfBirth" }, { status: 400 });
         }
+        dateOfBirth = parsed;
       } else {
         dateOfBirth = null;
       }
     }
 
-    const heightCm =
-      body.heightCm !== undefined && body.heightCm !== null
-        ? parseFloat(String(body.heightCm))
-        : undefined;
+    const heightRes = parseBoundedNumber(body.heightCm, 60, 260, "heightCm");
+    if (heightRes.error) return NextResponse.json({ success: false, error: heightRes.error }, { status: 400 });
+    const heightCm = heightRes.value;
 
-    const weightKg =
-      body.weightKg !== undefined && body.weightKg !== null
-        ? parseFloat(String(body.weightKg))
-        : undefined;
+    const weightRes = parseBoundedNumber(body.weightKg, 20, 350, "weightKg");
+    if (weightRes.error) return NextResponse.json({ success: false, error: weightRes.error }, { status: 400 });
+    const weightKg = weightRes.value;
 
     const workoutFrequency =
-      body.workoutFrequency !== undefined ? String(body.workoutFrequency).trim() : undefined;
+      body.workoutFrequency !== undefined && body.workoutFrequency !== null
+        ? String(body.workoutFrequency).trim().slice(0, 64)
+        : undefined;
 
     const primaryGoal =
-      body.primaryGoal !== undefined ? String(body.primaryGoal).trim() : undefined;
-
-    const desiredTargetWeightKg =
-      body.desiredTargetWeightKg !== undefined && body.desiredTargetWeightKg !== null
-        ? parseFloat(String(body.desiredTargetWeightKg))
+      body.primaryGoal !== undefined && body.primaryGoal !== null
+        ? String(body.primaryGoal).trim().slice(0, 64)
         : undefined;
 
-    const goalDays =
-      body.goalDays !== undefined && body.goalDays !== null
-        ? parseInt(String(body.goalDays), 10)
-        : undefined;
+    const targetWeightRes = parseBoundedNumber(body.desiredTargetWeightKg, 20, 350, "desiredTargetWeightKg");
+    if (targetWeightRes.error) return NextResponse.json({ success: false, error: targetWeightRes.error }, { status: 400 });
+    const desiredTargetWeightKg = targetWeightRes.value;
+
+    const goalDaysRes = parseBoundedNumber(body.goalDays, 1, 3650, "goalDays", true);
+    if (goalDaysRes.error) return NextResponse.json({ success: false, error: goalDaysRes.error }, { status: 400 });
+    const goalDays = goalDaysRes.value;
 
     const goalPace =
-      body.goalPace !== undefined ? String(body.goalPace).trim() : undefined;
+      body.goalPace !== undefined && body.goalPace !== null ? String(body.goalPace).trim().slice(0, 64) : undefined;
 
     const dietPreference =
-      body.dietPreference !== undefined ? String(body.dietPreference).trim() : undefined;
+      body.dietPreference !== undefined && body.dietPreference !== null ? String(body.dietPreference).trim().slice(0, 64) : undefined;
 
-    const barriers =
-      body.barriers !== undefined
-        ? Array.isArray(body.barriers)
-          ? body.barriers
-          : [String(body.barriers)]
-        : undefined;
+    const barriersRes = sanitizeStringArray(body.barriers);
+    if (barriersRes.error) return NextResponse.json({ success: false, error: barriersRes.error }, { status: 400 });
+    const barriers = barriersRes.value;
 
-    const accomplishments =
-      body.accomplishments !== undefined
-        ? Array.isArray(body.accomplishments)
-          ? body.accomplishments
-          : [String(body.accomplishments)]
-        : undefined;
+    const accomplishmentsRes = sanitizeStringArray(body.accomplishments);
+    if (accomplishmentsRes.error) return NextResponse.json({ success: false, error: accomplishmentsRes.error }, { status: 400 });
+    const accomplishments = accomplishmentsRes.value;
 
     const dietitianConsulted =
-      body.dietitianConsulted !== undefined ? String(body.dietitianConsulted).trim() : undefined;
+      body.dietitianConsulted !== undefined && body.dietitianConsulted !== null ? String(body.dietitianConsulted).trim().slice(0, 64) : undefined;
 
     const calorieRollover =
       body.calorieRollover !== undefined
@@ -539,12 +534,8 @@ async function handleUpsertGoals(req: NextRequest) {
       targets,
       user: updatedUser,
     });
-  } catch (error: any) {
-    console.error("[Mobile Goals PUT/POST Error]:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to update nutrition goals" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to update nutrition goals", 500);
   }
 }
 

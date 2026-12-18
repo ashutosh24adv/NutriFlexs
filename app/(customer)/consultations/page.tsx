@@ -118,6 +118,33 @@ export default function CustomerConsultationsPage() {
     }
   };
 
+  const getPaymentBadgeClass = (paymentStatus?: string) => {
+    switch (paymentStatus) {
+      case "PAID":
+        return "bg-emerald-50 text-emerald-800 border-emerald-300";
+      case "FAILED":
+        return "bg-rose-50 text-rose-800 border-rose-300";
+      case "REFUNDED":
+        return "bg-slate-100 text-slate-700 border-slate-300";
+      default:
+        return "bg-amber-50 text-amber-800 border-amber-300";
+    }
+  };
+
+  const getConsultationBadgeClass = (status?: string) => {
+    switch (status) {
+      case "CONFIRMED":
+        return "bg-emerald-50 text-emerald-800 border-emerald-300";
+      case "COMPLETED":
+        return "bg-slate-100 text-slate-700 border-slate-300";
+      case "CANCELLED":
+      case "REJECTED":
+        return "bg-rose-50 text-rose-800 border-rose-300";
+      default:
+        return "bg-amber-50 text-amber-800 border-amber-300";
+    }
+  };
+
   const upcomingConsultations = consultations.filter(
     (c) => c.status === "CONFIRMED" || c.status === "PENDING"
   );
@@ -277,15 +304,22 @@ export default function CustomerConsultationsPage() {
                             </div>
                           </div>
 
-                          <span
-                            className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
-                              c.status === "CONFIRMED"
-                                ? "bg-emerald-50 text-emerald-800 border-emerald-300"
-                                : "bg-amber-50 text-amber-800 border-amber-300"
-                            }`}
-                          >
-                            {c.status}
-                          </span>
+                          <div className="flex flex-col items-end gap-1">
+                            <span
+                              className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${getConsultationBadgeClass(
+                                c.status
+                              )}`}
+                            >
+                              {c.status}
+                            </span>
+                            <span
+                              className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${getPaymentBadgeClass(
+                                c.paymentStatus
+                              )}`}
+                            >
+                              PAYMENT: {c.paymentStatus || "PENDING"}
+                            </span>
+                          </div>
                         </div>
 
                         {/* Date & Time Slot Details */}
@@ -303,7 +337,7 @@ export default function CustomerConsultationsPage() {
                             <Clock className="w-3.5 h-3.5 text-[#2F7D16]" />
                             <span>{c.timeSlot}</span>
                           </div>
-                          <div className="flex items-center gap-2 text-nutri-secondary text-[11px] pt-1">
+                          <div className="flex items-center gap-2 text-nutri-secondary text-[11px] pt-1 flex-wrap">
                             {c.consultationType === "ONLINE" ? (
                               <div className="flex items-center gap-1 text-[#2F7D16] font-semibold">
                                 <Video className="w-3.5 h-3.5" />
@@ -316,9 +350,37 @@ export default function CustomerConsultationsPage() {
                               </div>
                             )}
                             <span>•</span>
-                            <span>Fee: {formatPrice(c.fee)} (Paid)</span>
+                            <span>
+                              Fee: {formatPrice(c.fee)} (
+                              {c.paymentStatus === "PAID"
+                                ? "Paid"
+                                : c.paymentStatus === "FAILED"
+                                ? "Failed"
+                                : c.paymentStatus === "REFUNDED"
+                                ? "Refunded"
+                                : "Pending"}
+                              )
+                            </span>
                           </div>
                         </div>
+
+                        {c.status === "PENDING" && c.paymentStatus !== "PAID" && (
+                          <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-medium flex items-center justify-between gap-2">
+                            <span>
+                              {c.paymentStatus === "FAILED"
+                                ? "Payment failed. Cancel and rebook to reserve a slot."
+                                : "Awaiting payment confirmation. Cancel if you want to rebook."}
+                            </span>
+                            {c.dietitian?.id && (
+                              <Link
+                                href={`/dietitians/${c.dietitian.id}?book=true`}
+                                className="font-bold text-[#2F7D16] hover:underline shrink-0"
+                              >
+                                Rebook →
+                              </Link>
+                            )}
+                          </div>
+                        )}
 
                         {/* Primary Goal / Concern */}
                         <div className="text-xs">
@@ -329,15 +391,21 @@ export default function CustomerConsultationsPage() {
 
                       {/* Action CTAs */}
                       <div className="pt-3 border-t border-[#E5E7E2]/70 flex items-center justify-between gap-2">
-                        <Link
-                          href={`/consultations/${c.id}/chat`}
-                          className="flex-1 bg-[#2F7D16] hover:bg-[#24630F] text-white font-bold text-xs py-2 rounded-full inline-flex items-center justify-center gap-1.5 shadow-2xs transition-colors"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5" />
-                          <span>Chat with Coach</span>
-                        </Link>
+                        {c.status === "CONFIRMED" && c.paymentStatus === "PAID" ? (
+                          <Link
+                            href={`/consultations/${c.id}/chat`}
+                            className="flex-1 bg-[#2F7D16] hover:bg-[#24630F] text-white font-bold text-xs py-2 rounded-full inline-flex items-center justify-center gap-1.5 shadow-2xs transition-colors"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>Chat with Coach</span>
+                          </Link>
+                        ) : (
+                          <span className="flex-1 text-center text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-full py-2">
+                            {c.paymentStatus === "FAILED" ? "Payment Failed" : "Payment Pending"}
+                          </span>
+                        )}
 
-                        {c.meetingLink && (
+                        {c.meetingLink && c.status === "CONFIRMED" && c.paymentStatus === "PAID" && (
                           <a
                             href={c.meetingLink}
                             target="_blank"
@@ -376,21 +444,32 @@ export default function CustomerConsultationsPage() {
                       className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                     >
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <strong className="text-nutri-charcoal">{c.dietitian?.fullName}</strong>
                           <span
-                            className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
-                              c.status === "COMPLETED"
-                                ? "bg-slate-100 text-slate-700"
-                                : "bg-rose-50 text-rose-800"
-                            }`}
+                            className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${getConsultationBadgeClass(
+                              c.status
+                            )}`}
                           >
                             {c.status}
                           </span>
+                          <span
+                            className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${getPaymentBadgeClass(
+                              c.paymentStatus
+                            )}`}
+                          >
+                            PAYMENT: {c.paymentStatus || "PENDING"}
+                          </span>
                         </div>
                         <p className="text-[11px] text-nutri-secondary mt-0.5">
-                          {new Date(c.scheduledDate).toLocaleDateString()} • {c.timeSlot} • {c.primaryConcern}
+                          {new Date(c.scheduledDate).toLocaleDateString()} • {c.timeSlot} •{" "}
+                          {formatPrice(c.fee)} • {c.primaryConcern}
                         </p>
+                        {c.cancelledReason && (
+                          <p className="text-[10px] text-rose-700 mt-0.5">
+                            Reason: {c.cancelledReason}
+                          </p>
+                        )}
                       </div>
 
                       <Link

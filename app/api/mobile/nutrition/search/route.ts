@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { safeErrorResponse } from "@/lib/api-security";
 import { searchLocalFoods, INDIAN_FOOD_CATALOG } from "@/lib/nutrition/indianFoodCatalog";
 
 export const dynamic = "force-dynamic";
@@ -28,11 +29,7 @@ export async function GET(req: NextRequest) {
       totalCatalogSize: INDIAN_FOOD_CATALOG.length,
       foods: results,
     });
-  } catch (err: any) {
-    console.error("[Nutrition Search API Error]:", err);
-    return NextResponse.json(
-      { success: false, error: err?.message || "Failed to search food catalog" },
-      { status: 500 }
-    );
+  } catch (err: unknown) {
+    return safeErrorResponse(err, "Failed to search food catalog", 500);
   }
 }

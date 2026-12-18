@@ -1,6 +1,10 @@
+import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { API_BASE_URL, normalizeApiUrl } from '../../src/config/api';
+import { API_BASE_URL, LOCAL_LAN_URL, LOCAL_USB_URL, normalizeApiUrl } from '../../src/config/api';
+
+const isWebPlatform = Platform?.OS === 'web';
+const isDevEnv = typeof __DEV__ !== 'undefined' && __DEV__;
 
 /**
  * In-memory fallback token cache when secure storage is unavailable
@@ -8,7 +12,7 @@ import { API_BASE_URL, normalizeApiUrl } from '../../src/config/api';
 let inMemoryToken: string | null = null;
 
 /**
- * Save JWT token safely to Expo SecureStore with fallback to web localStorage and memory
+ * Save JWT token safely to Expo SecureStore with web-only localStorage fallback and memory cache
  */
 export async function saveSecureToken(token: string): Promise<void> {
   if (!token) return;
@@ -27,33 +31,19 @@ export async function saveSecureToken(token: string): Promise<void> {
     // Non-native / missing secure-store fallback
   }
 
-  // 2. Web localStorage fallback
+  // 2. Web localStorage fallback (strictly web-only)
   try {
-    if (typeof window !== 'undefined' && window?.localStorage) {
+    if (isWebPlatform && typeof window !== 'undefined' && window?.localStorage) {
       window.localStorage.setItem('jwt_token', token);
       window.localStorage.setItem('auth_token', token);
     }
   } catch {
     // Ignore storage errors
   }
-
-  // 3. AsyncStorage backup (ensures token survives app kills when SecureStore has keystore delays)
-  try {
-    if (AsyncStorage && typeof AsyncStorage.setItem === 'function') {
-      await Promise.allSettled([
-        AsyncStorage.setItem('jwt_token', token),
-        AsyncStorage.setItem('auth_token', token),
-        AsyncStorage.setItem('token', token),
-        AsyncStorage.setItem('nutriflex_token', token),
-      ]);
-    }
-  } catch {
-    // Non-fatal fallback
-  }
 }
 
 /**
- * Retrieve JWT token safely from Expo SecureStore or fallbacks
+ * Retrieve JWT token safely from Expo SecureStore or web-only fallbacks
  */
 export async function getSecureToken(): Promise<string | null> {
   // 1. Try Native Expo SecureStore
@@ -70,41 +60,11 @@ export async function getSecureToken(): Promise<string | null> {
     // Fallback
   }
 
-  // 2. Try AsyncStorage backup
+  // 2. Try Web localStorage (strictly web-only)
   try {
-    if (AsyncStorage && typeof AsyncStorage.getItem === 'function') {
-      const jwt = await AsyncStorage.getItem('jwt_token');
-      if (jwt) return jwt;
-      const auth = await AsyncStorage.getItem('auth_token');
-      if (auth) return auth;
-      const tok = await AsyncStorage.getItem('token');
-      if (tok) return tok;
-      const nutri = await AsyncStorage.getItem('nutriflex_token');
-      if (nutri) return nutri;
-    }
-  } catch {}
-
-  // 3. Try Web localStorage
-  try {
-    if (typeof window !== 'undefined' && window?.localStorage) {
+    if (isWebPlatform && typeof window !== 'undefined' && window?.localStorage) {
       const stored = window.localStorage.getItem('jwt_token') || window.localStorage.getItem('auth_token');
       if (stored) return stored;
-    }
-  } catch {
-    // Fallback
-  }
-
-  // 3. Try AsyncStorage backup
-  try {
-    const AsyncStorage = typeof require !== 'undefined' ? require('@react-native-async-storage/async-storage') : null;
-    const storage = AsyncStorage?.default || AsyncStorage;
-    if (storage && typeof storage.getItem === 'function') {
-      for (const k of ['jwt_token', 'auth_token', 'token', 'nutriflex_token']) {
-        const val = await storage.getItem(k);
-        if (val && typeof val === 'string' && val.trim().length > 0) {
-          return val.trim();
-        }
-      }
     }
   } catch {
     // Fallback
@@ -121,8 +81,6 @@ export async function clearSecureToken(): Promise<void> {
 
   // 1. Expo SecureStore (Native)
   try {
-    // @ts-ignore
-    const SecureStore = typeof require !== 'undefined' ? require('expo-secure-store') : null;
     if (SecureStore && typeof SecureStore.deleteItemAsync === 'function') {
       await Promise.allSettled([
         SecureStore.deleteItemAsync('jwt_token'),
@@ -137,9 +95,9 @@ export async function clearSecureToken(): Promise<void> {
     // Graceful fallback
   }
 
-  // 2. Web localStorage fallback
+  // 2. Web localStorage fallback (strictly web-only)
   try {
-    if (typeof window !== 'undefined' && window?.localStorage) {
+    if (isWebPlatform && typeof window !== 'undefined' && window?.localStorage) {
       window.localStorage.removeItem('jwt_token');
       window.localStorage.removeItem('auth_token');
       window.localStorage.removeItem('token');
@@ -149,6 +107,18 @@ export async function clearSecureToken(): Promise<void> {
   } catch {
     // Fallback
   }
+
+  // 3. Clean up any legacy plaintext tokens from AsyncStorage
+  try {
+    if (AsyncStorage && typeof AsyncStorage.removeItem === 'function') {
+      await Promise.allSettled([
+        AsyncStorage.removeItem('jwt_token'),
+        AsyncStorage.removeItem('auth_token'),
+        AsyncStorage.removeItem('token'),
+        AsyncStorage.removeItem('nutriflex_token'),
+      ]);
+    }
+  } catch {}
 }
 
 /**
@@ -363,11 +333,11 @@ export async function mobileApiRequest<T = any>(
   }
 
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
-  const urlsToTry = [
-    `${normalizeApiUrl(API_BASE_URL)}${cleanPath}`,
-    `http://localhost:3000${cleanPath}`,
-    `http://10.91.111.142:3000${cleanPath}`,
-  ];
+  const urlsToTry = [`${normalizeApiUrl(API_BASE_URL)}${cleanPath}`];
+  if (isDevEnv) {
+    if (LOCAL_USB_URL) urlsToTry.push(`${LOCAL_USB_URL}${cleanPath}`);
+    if (LOCAL_LAN_URL) urlsToTry.push(`${LOCAL_LAN_URL}${cleanPath}`);
+  }
 
   for (const url of urlsToTry) {
     try {

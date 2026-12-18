@@ -4,13 +4,26 @@ import { prisma } from "./prisma";
 
 /**
  * Secret used to derive deterministic HMAC hashes for staff access codes.
- * Kept strictly server-side.
+ * Kept strictly server-side; throws in production if no secret env var is configured.
  */
-const STAFF_CODE_SECRET =
-  process.env.STAFF_CODE_SECRET ||
-  process.env.NEXTAUTH_SECRET ||
-  process.env.AUTH_SECRET ||
-  "nutriflexs_staff_access_code_hmac_secret_2026";
+export function getStaffCodeSecret(): string {
+  const secret =
+    process.env.STAFF_CODE_SECRET ||
+    process.env.NEXTAUTH_SECRET ||
+    process.env.AUTH_SECRET;
+
+  if (secret) {
+    return secret;
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "STAFF_CODE_SECRET, NEXTAUTH_SECRET, or AUTH_SECRET must be set in production."
+    );
+  }
+
+  return "nutriflexs_staff_access_code_hmac_secret_2026";
+}
 
 /**
  * Development-only seed codes.
@@ -40,7 +53,7 @@ export function hashAccessCode(code: string): string {
   if (!normalized) {
     throw new Error("Access code cannot be empty");
   }
-  return createHmac("sha256", STAFF_CODE_SECRET).update(normalized).digest("hex");
+  return createHmac("sha256", getStaffCodeSecret()).update(normalized).digest("hex");
 }
 
 /**
@@ -192,15 +205,17 @@ export async function validateAndConsumeStaffCode({
     } else {
       // Global/unlocked kitchen code: requires a valid selected outlet
       if (requestedOutletId) {
-        const outletExists = await client.outlet.findUnique({
-          where: { id: requestedOutletId },
+        const outletExists = await client.outlet.findFirst({
+          where: { id: requestedOutletId, isActive: true },
         });
         if (!outletExists) {
           return { valid: false, error: "Invalid kitchen outlet selection." };
         }
         targetOutletId = requestedOutletId;
       } else {
-        const defaultOutlet = await client.outlet.findFirst();
+        const defaultOutlet = await client.outlet.findFirst({
+          where: { isActive: true },
+        });
         targetOutletId = defaultOutlet ? defaultOutlet.id : null;
       }
     }

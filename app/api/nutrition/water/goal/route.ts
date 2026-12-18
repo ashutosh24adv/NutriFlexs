@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { safeErrorResponse } from "@/lib/api-security";
 import { updateWaterGoalSchema } from "@/lib/validations/nutrition.schema";
 import { updateWaterGoal } from "@/services/nutrition.service";
 
@@ -41,11 +42,7 @@ async function handleUpdate(req: NextRequest) {
       success: true,
       waterGoalMl: result.waterGoalMl,
     });
-  } catch (error: any) {
-    console.error("Error updating water goal:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to update water goal" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to update water goal", 500);
   }
 }

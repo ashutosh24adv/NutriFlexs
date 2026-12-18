@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { getCustomerHomeStats } from "@/services/home.service";
+import { safeErrorResponse } from "@/lib/api-security";
+import {
+  isValidTimeZone,
+  isValidDateKey,
+} from "@/services/nutrition-goal.service";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -18,8 +23,22 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    const timeZone = searchParams.get("timeZone") || "Asia/Kolkata";
+    const timeZoneParam = searchParams.get("timeZone");
+    const timeZone = timeZoneParam || "Asia/Kolkata";
+    if (timeZoneParam && !isValidTimeZone(timeZoneParam)) {
+      return NextResponse.json(
+        { success: false, error: "Invalid timeZone parameter." },
+        { status: 400, headers: { "Cache-Control": "private, no-store, max-age=0" } }
+      );
+    }
+
     const dateStr = searchParams.get("date") || undefined;
+    if (dateStr && !isValidDateKey(dateStr)) {
+      return NextResponse.json(
+        { success: false, error: "Invalid date parameter. Expected YYYY-MM-DD." },
+        { status: 400, headers: { "Cache-Control": "private, no-store, max-age=0" } }
+      );
+    }
 
     const payload = await getCustomerHomeStats({
       userId: sessionUser.id,
@@ -43,12 +62,8 @@ export async function GET(req: NextRequest) {
       },
       { headers: { "Cache-Control": "private, no-store, max-age=0" } }
     );
-  } catch (error) {
-    console.error("[API /api/user/stats] Error fetching user stats:", error);
-    return NextResponse.json(
-      { success: false, error: "Unable to load your dashboard stats right now." },
-      { status: 503, headers: { "Cache-Control": "private, no-store, max-age=0" } }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Unable to load your dashboard stats right now.", 503);
   }
 }
 

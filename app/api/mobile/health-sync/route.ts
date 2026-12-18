@@ -4,6 +4,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma, withDbRetry } from "@/lib/prisma";
 import { getMobileAuthUser } from "@/lib/mobile-auth";
+import { safeErrorResponse } from "@/lib/api-security";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -20,56 +21,65 @@ function getLocalDateString(date = new Date(), timeZone = "Asia/Kolkata"): strin
 
 /**
  * Zod schema for health telemetry payload.
- * Explicitly allows 0 for all numeric telemetry values (steps, activeCalories, heartRate, distanceMeters, etc.).
+ * Explicitly allows 0 for all numeric telemetry values with bounded physiological limits.
  */
 const healthSyncSchema = z.object({
-  date: z.string().optional(),
-  dateKey: z.string().optional(),
-  syncedAt: z.string().optional(),
+  date: z.string().trim().max(64).optional(),
+  dateKey: z.string().trim().max(64).optional(),
+  syncedAt: z.string().trim().max(64).optional(),
   steps: z.coerce
     .number({ invalid_type_error: "steps must be a number" })
+    .finite()
     .min(0, "steps cannot be negative")
     .max(200000, "steps exceeds daily maximum")
     .default(0),
   activeCalories: z.coerce
     .number({ invalid_type_error: "activeCalories must be a number" })
+    .finite()
     .min(0, "activeCalories cannot be negative")
     .max(20000, "activeCalories exceeds daily maximum")
     .default(0),
   heartRate: z.coerce
     .number({ invalid_type_error: "heartRate must be a number" })
+    .finite()
     .min(0, "heartRate cannot be negative")
     .max(250, "heartRate exceeds physiological maximum")
     .default(0),
   distanceMeters: z.coerce
     .number({ invalid_type_error: "distanceMeters must be a number" })
+    .finite()
     .min(0, "distanceMeters cannot be negative")
     .max(500000, "distanceMeters exceeds daily maximum")
     .default(0),
   restingCalories: z.coerce
     .number({ invalid_type_error: "restingCalories must be a number" })
+    .finite()
     .min(0, "restingCalories cannot be negative")
     .max(10000, "restingCalories exceeds daily maximum")
     .optional()
     .default(0),
   totalCalories: z.coerce
     .number({ invalid_type_error: "totalCalories must be a number" })
+    .finite()
     .min(0, "totalCalories cannot be negative")
     .max(30000, "totalCalories exceeds daily maximum")
     .optional(),
   avgHeartRate: z.coerce
     .number({ invalid_type_error: "avgHeartRate must be a number" })
+    .finite()
     .min(0, "avgHeartRate cannot be negative")
     .max(250, "avgHeartRate exceeds physiological maximum")
     .optional(),
   workoutsCount: z.coerce
     .number({ invalid_type_error: "workoutsCount must be a number" })
+    .finite()
     .min(0, "workoutsCount cannot be negative")
     .max(100, "workoutsCount exceeds daily maximum")
     .optional()
     .default(0),
   hydrationMl: z.coerce
     .number({ invalid_type_error: "hydrationMl must be a number" })
+    .finite()
     .min(0, "hydrationMl cannot be negative")
     .max(20000, "hydrationMl exceeds daily maximum")
     .optional()
@@ -230,15 +240,8 @@ export async function GET(req: NextRequest) {
             syncedAt: null,
           },
     });
-  } catch (error: any) {
-    console.error("[HealthSync GET Error]:", error);
-    return NextResponse.json(
-      {
-        success: false,
-        error: error.message || "Failed to retrieve health telemetry",
-      },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to retrieve health telemetry", 500);
   }
 }
 
@@ -283,7 +286,27 @@ export async function POST(req: NextRequest) {
     }
 
     // 2. Parse and validate request body (supports single summary or batch summaries[])
-    const rawBody = await req.json().catch(() => ({}));
+    let rawBody: any;
+    try {
+      rawBody = await req.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: "Invalid JSON payload" },
+        { status: 400 }
+      );
+    }
+    if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
+      return NextResponse.json(
+        { success: false, error: "Health sync payload must be a JSON object" },
+        { status: 400 }
+      );
+    }
+    if (JSON.stringify(rawBody).length > 32768) {
+      return NextResponse.json(
+        { success: false, error: "Health sync payload exceeds maximum size" },
+        { status: 413 }
+      );
+    }
 
     if (Array.isArray(rawBody?.summaries)) {
       const normalizedSummaries = rawBody.summaries.map(normalizeHealthPayload);
@@ -396,6 +419,8 @@ export async function POST(req: NextRequest) {
       syncedAt: parseResult.data.syncedAt || new Date().toISOString(),
     });
 
+    const boundedRawPayload = JSON.stringify(parseResult.data);
+
     // 3. Upsert DailyHealthMetric in Neon Postgres for authenticated userId and date
     const metric = await withDbRetry(() =>
       prisma.dailyHealthMetric.upsert({
@@ -457,16 +482,11 @@ export async function POST(req: NextRequest) {
       },
       message: `Successfully synced ${steps.toLocaleString()} steps and ${activeCalories} kcal active burn for ${dateKey} to Neon Postgres`,
     });
-  } catch (error: any) {
-    console.error("[HealthSync POST Error]:", error);
-    return NextResponse.json(
-      {
-        success: false,
-        error:
-          error.message ||
-          "Failed to persist health telemetry to Neon Postgres",
-      },
-      { status: 500 }
+  } catch (error: unknown) {
+    return safeErrorResponse(
+      error,
+      "Failed to persist health telemetry to Neon Postgres",
+      500
     );
   }
 }

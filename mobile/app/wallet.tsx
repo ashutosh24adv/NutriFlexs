@@ -78,8 +78,8 @@ export default function WalletScreen() {
       return;
     }
 
-    if (!effectiveTopUpAmount || effectiveTopUpAmount < 10) {
-      Alert.alert('Invalid Amount', 'Please enter a minimum top-up amount of ₹10.');
+    if (!effectiveTopUpAmount || effectiveTopUpAmount < 100 || effectiveTopUpAmount > 10000) {
+      Alert.alert('Invalid Amount', 'Please enter a top-up amount between ₹100 and ₹10,000.');
       return;
     }
 
@@ -101,9 +101,16 @@ export default function WalletScreen() {
         return;
       }
 
+      const rzpKey = orderData.keyId || process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID;
+      if (!rzpKey) {
+        setIsProcessing(false);
+        Alert.alert('Configuration Error', 'Razorpay checkout key is not configured.');
+        return;
+      }
+
       setStatusMessage('Launching 100% Secure Payment...');
       const options = {
-        key: orderData.keyId || process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_nutriflexs_demo',
+        key: rzpKey,
         order_id: orderData.razorpayOrderId,
         amount: orderData.amount, // in paise
         currency: orderData.currency || 'INR',

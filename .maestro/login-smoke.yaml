@@ -1,0 +1,23 @@
+appId: com.nutriflexs.mobile
+---
+- launchApp:
+    clearState: true
+
+- assertVisible: "NutriFlexs"
+
+# Navigate to Profile / Auth
+- tapOn: "Profile"
+- assertVisible: "Sign In to NutriFlexs"
+
+# Enter credentials
+- tapOn: "Email"
+- inputText: "customer@example.com"
+- tapOn: "Password"
+- inputText: "SecurePass123!"
+
+# Submit sign in
+- tapOn: "Sign In"
+
+# Assert logged-in state
+- assertVisible: "My Account"
+- assertVisible: "Active Gym"

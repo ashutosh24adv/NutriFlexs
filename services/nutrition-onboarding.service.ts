@@ -328,19 +328,84 @@ export function deriveOnboardingStatus(user: {
  */
 export function validateOnboardingData(data: OnboardingData): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return { valid: false, errors: ["Onboarding payload must be a JSON object"] };
+  }
+
+  try {
+    if (JSON.stringify(data).length > 16384) {
+      errors.push("Onboarding payload exceeds maximum allowed size");
+    }
+  } catch {
+    errors.push("Invalid onboarding payload");
+  }
+
   if (data.weightKg !== undefined && data.weightKg !== null) {
-    if (typeof data.weightKg !== "number" || isNaN(data.weightKg) || data.weightKg < 25 || data.weightKg > 350) {
+    if (
+      typeof data.weightKg !== "number" ||
+      !Number.isFinite(data.weightKg) ||
+      data.weightKg < 25 ||
+      data.weightKg > 350
+    ) {
       errors.push("Weight must be between 25 kg and 350 kg");
     }
   }
   if (data.heightCm !== undefined && data.heightCm !== null) {
-    if (typeof data.heightCm !== "number" || isNaN(data.heightCm) || data.heightCm < 60 || data.heightCm > 260) {
+    if (
+      typeof data.heightCm !== "number" ||
+      !Number.isFinite(data.heightCm) ||
+      data.heightCm < 60 ||
+      data.heightCm > 260
+    ) {
       errors.push("Height must be between 60 cm and 260 cm");
     }
   }
   if (data.desiredTimelineWeeks !== undefined && data.desiredTimelineWeeks !== null) {
-    if (typeof data.desiredTimelineWeeks !== "number" || isNaN(data.desiredTimelineWeeks) || data.desiredTimelineWeeks < 1) {
-      errors.push("Desired timeline must be at least 1 week");
+    if (
+      typeof data.desiredTimelineWeeks !== "number" ||
+      !Number.isFinite(data.desiredTimelineWeeks) ||
+      data.desiredTimelineWeeks < 1 ||
+      data.desiredTimelineWeeks > 520
+    ) {
+      errors.push("Desired timeline must be between 1 and 520 weeks");
+    }
+  }
+  if (data.birthDate !== undefined && data.birthDate !== null && data.birthDate !== "") {
+    if (typeof data.birthDate !== "string" || data.birthDate.length > 32) {
+      errors.push("Invalid birthDate format");
+    } else {
+      const parsedDob = new Date(data.birthDate);
+      const year = parsedDob.getUTCFullYear();
+      if (isNaN(parsedDob.getTime()) || year < 1900 || year > new Date().getUTCFullYear()) {
+        errors.push("birthDate must be a valid date");
+      }
+    }
+  }
+  if (data.desiredGoalTarget?.targetWeightKg !== undefined && data.desiredGoalTarget.targetWeightKg !== null) {
+    const tw = data.desiredGoalTarget.targetWeightKg;
+    if (typeof tw !== "number" || !Number.isFinite(tw) || tw < 25 || tw > 350) {
+      errors.push("Target weight must be between 25 kg and 350 kg");
+    }
+  }
+  for (const calField of [data.customCalorieTarget, data.existingCalorieTarget]) {
+    if (calField !== undefined && calField !== null) {
+      if (typeof calField !== "number" || !Number.isFinite(calField) || calField < 500 || calField > 10000) {
+        errors.push("Calorie target must be between 500 and 10000 kcal");
+        break;
+      }
+    }
+  }
+  for (const macroField of [
+    data.customProteinTarget,
+    data.existingProteinTarget,
+    data.customCarbsTarget,
+    data.customFatTarget,
+  ]) {
+    if (macroField !== undefined && macroField !== null) {
+      if (typeof macroField !== "number" || !Number.isFinite(macroField) || macroField < 0 || macroField > 1000) {
+        errors.push("Macro targets must be between 0 and 1000 g");
+        break;
+      }
     }
   }
   return { valid: errors.length === 0, errors };
@@ -415,6 +480,13 @@ export async function saveOnboardingProgress(
   step: number,
   partialData: Partial<OnboardingData>
 ) {
+  const validation = validateOnboardingData(partialData as OnboardingData);
+  if (!validation.valid) {
+    throw new Error(validation.errors.join("; "));
+  }
+
+  const safeStep = Number.isFinite(step) ? Math.max(1, Math.min(Math.round(step), 40)) : 1;
+
   const existingUser = await withDbRetry(() =>
     prisma.user.findUnique({
       where: { id: userId },
@@ -427,19 +499,30 @@ export async function saveOnboardingProgress(
     ...partialData,
   };
 
+  if (JSON.stringify(mergedData).length > 32768) {
+    throw new Error("Onboarding data exceeds maximum allowed size");
+  }
+
   const userUpdateData: any = {
-    nutritionOnboardingStep: Math.max(1, Math.min(step, 40)),
+    nutritionOnboardingStep: safeStep,
     nutritionOnboardingData: mergedData,
   };
 
-  if (partialData.gender || partialData.sex) {
-    userUpdateData.gender = partialData.gender || partialData.sex;
+  const rawGender = partialData.gender || partialData.sex;
+  if (typeof rawGender === "string" && rawGender.trim()) {
+    userUpdateData.gender = rawGender.trim().slice(0, 32);
   }
-  if (partialData.weightKg && partialData.weightKg > 0) {
+  if (typeof partialData.weightKg === "number" && Number.isFinite(partialData.weightKg) && partialData.weightKg > 0) {
     userUpdateData.weightKg = partialData.weightKg;
   }
-  if (partialData.heightCm && partialData.heightCm > 0) {
+  if (typeof partialData.heightCm === "number" && Number.isFinite(partialData.heightCm) && partialData.heightCm > 0) {
     userUpdateData.heightCm = partialData.heightCm;
+  }
+  if (partialData.birthDate) {
+    const parsedBirthDate = new Date(partialData.birthDate);
+    if (!isNaN(parsedBirthDate.getTime())) {
+      userUpdateData.birthDate = parsedBirthDate;
+    }
   }
   if (partialData.dietPreference) {
     userUpdateData.isVegetarian =
@@ -478,6 +561,14 @@ export async function completeOnboarding(userId: string, finalData: OnboardingDa
     finalData.dietPreference === "vegan" ||
     finalData.dietPreference === "eggetarian";
 
+  const parsedBirthDate =
+    finalData.birthDate && typeof finalData.birthDate === "string"
+      ? new Date(finalData.birthDate)
+      : undefined;
+  if (parsedBirthDate && isNaN(parsedBirthDate.getTime())) {
+    throw new Error("birthDate must be a valid date");
+  }
+
   return await withDbRetry(() =>
     prisma.$transaction(async (tx) => {
       // 1. Update User profile with demographic & preference fields
@@ -490,8 +581,10 @@ export async function completeOnboarding(userId: string, finalData: OnboardingDa
           nutritionOnboardingData: finalData as any,
           weightKg: finalData.weightKg || undefined,
           heightCm: finalData.heightCm || undefined,
-          birthDate: finalData.birthDate ? new Date(finalData.birthDate) : undefined,
-          gender: finalData.gender || finalData.sex || undefined,
+          birthDate: parsedBirthDate,
+          gender: typeof (finalData.gender || finalData.sex) === "string"
+            ? String(finalData.gender || finalData.sex).trim().slice(0, 32)
+            : undefined,
           dietPreference: finalData.dietPreference || undefined,
           primaryGoal: finalData.primaryGoal || undefined,
           isVegetarian,

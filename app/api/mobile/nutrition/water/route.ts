@@ -1,8 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma, withDbRetry } from "@/lib/prisma";
 import { getMobileAuthUser } from "@/lib/mobile-auth";
+import { safeErrorResponse } from "@/lib/api-security";
+import { isValidDateKey } from "@/services/nutrition-goal.service";
 
 export const dynamic = "force-dynamic";
+
+const mobileWaterSchema = z.object({
+  amountMl: z.coerce.number().finite().min(0).max(15000).optional(),
+  amount: z.coerce.number().finite().min(0).max(15000).optional(),
+  waterMl: z.coerce.number().finite().min(0).max(15000).optional(),
+  totalMl: z.coerce.number().finite().min(0).max(15000).optional(),
+  dateKey: z.string().trim().max(20).optional(),
+  dateStr: z.string().trim().max(20).optional(),
+  date: z.string().trim().max(20).optional(),
+  action: z.string().trim().max(20).optional(),
+  mode: z.string().trim().max(20).optional(),
+  isDelta: z.boolean().optional(),
+  delta: z.boolean().optional(),
+});
 
 function getTodayDateKey(timeZone = "Asia/Kolkata"): string {
   const formatter = new Intl.DateTimeFormat("en-CA", {
@@ -27,17 +44,38 @@ export async function POST(req: NextRequest) {
     }
     const userId = authUser.id;
 
-    const body = await req.json();
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: "Invalid JSON payload" },
+        { status: 400 }
+      );
+    }
 
-    const rawAmount = typeof body.amountMl === "number"
-      ? body.amountMl
-      : typeof body.amount === "number"
-      ? body.amount
-      : typeof body.waterMl === "number"
-      ? body.waterMl
-      : 250;
+    const parsed = mobileWaterSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: parsed.error.issues[0]?.message || "Invalid water intake payload",
+        },
+        { status: 400 }
+      );
+    }
 
-    const dateKey = (body.dateKey || body.dateStr || body.date || getTodayDateKey()).trim();
+    const body = parsed.data;
+    const rawAmount = body.amountMl ?? body.amount ?? body.waterMl ?? 250;
+
+    const rawDateKey = (body.dateKey || body.dateStr || body.date || "").trim();
+    if (rawDateKey && !isValidDateKey(rawDateKey)) {
+      return NextResponse.json(
+        { success: false, error: "Invalid dateKey format. Expected YYYY-MM-DD." },
+        { status: 400 }
+      );
+    }
+    const dateKey = rawDateKey || getTodayDateKey();
 
     // Check existing water log for date
     const existing = await withDbRetry(() =>
@@ -61,12 +99,12 @@ export async function POST(req: NextRequest) {
       typeof body.totalMl === "number";
 
     if (typeof body.totalMl === "number") {
-      finalAmount = Math.max(0, body.totalMl);
+      finalAmount = Math.min(15000, Math.max(0, body.totalMl));
     } else if (isExplicitSet) {
-      finalAmount = Math.max(0, rawAmount);
+      finalAmount = Math.min(15000, Math.max(0, rawAmount));
     } else {
-      // Treat as increment (+250ml, +500ml, etc.)
-      finalAmount = (existing?.amountMl || 0) + Math.max(0, rawAmount);
+      // Treat as increment (+250ml, +500ml, etc.) capped at 15000ml daily
+      finalAmount = Math.min(15000, (existing?.amountMl || 0) + Math.max(0, rawAmount));
     }
 
     // Upsert WaterLog
@@ -130,11 +168,7 @@ export async function POST(req: NextRequest) {
       totalMl: waterLog.amountMl,
       amountMl: waterLog.amountMl,
     });
-  } catch (error: any) {
-    console.error("[Mobile Water POST Error]:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to update water intake" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to update water intake", 500);
   }
 }

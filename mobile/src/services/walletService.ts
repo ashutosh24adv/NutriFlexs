@@ -1,4 +1,4 @@
-import { API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL } from '../config/api';
+import { getCandidateApiUrls } from '../config/api';
 import { getAuthToken } from './apiClient';
 import RazorpayCheckout from 'react-native-razorpay';
 import { useAuthStore } from '../store/authStore';
@@ -19,8 +19,6 @@ export interface WalletVerifyResult {
   error?: string;
 }
 
-const CANDIDATE_URLS = [API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL];
-
 /**
  * Creates a Razorpay order on the backend for wallet top-up
  */
@@ -28,7 +26,7 @@ export async function createWalletOrder(amount: number): Promise<WalletOrderResu
   const token = await getAuthToken();
   let lastError: any = null;
 
-  for (const base of CANDIDATE_URLS) {
+  for (const base of getCandidateApiUrls()) {
     if (!base) continue;
     const cleanBase = base.replace(/\/$/, '');
     const url = `${cleanBase}/api/mobile/wallet/create-order`;
@@ -60,7 +58,7 @@ export async function createWalletOrder(amount: number): Promise<WalletOrderResu
         razorpayOrderId: data.razorpayOrderId || data.order_id,
         amount: data.amount || Math.round(amount * 100),
         currency: data.currency || 'INR',
-        keyId: data.keyId || process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_nutriflexs_demo',
+        keyId: data.keyId || process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID,
       };
     } catch (err: any) {
       lastError = err;
@@ -82,7 +80,7 @@ export async function verifyWalletPayment(payload: {
   const token = await getAuthToken();
   let lastError: any = null;
 
-  for (const base of CANDIDATE_URLS) {
+  for (const base of getCandidateApiUrls()) {
     if (!base) continue;
     const cleanBase = base.replace(/\/$/, '');
     const url = `${cleanBase}/api/mobile/wallet/verify`;
@@ -163,8 +161,13 @@ export async function executeRazorpayWalletRecharge(
   }
 
   onStatusUpdate?.('Launching 100% Secure Payment...');
+  const rzpKey = orderData.keyId || process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID;
+  if (!rzpKey) {
+    throw new Error('Razorpay checkout key is not configured.');
+  }
+
   const options = {
-    key: orderData.keyId || process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_nutriflexs_demo',
+    key: rzpKey,
     order_id: orderData.razorpayOrderId,
     amount: orderData.amount, // in paise
     currency: orderData.currency || 'INR',
@@ -239,7 +242,7 @@ export async function validateCoupon(code: string, subtotal: number): Promise<{
   const cleanCode = code.trim().toUpperCase();
   const token = await getAuthToken();
 
-  for (const base of CANDIDATE_URLS) {
+  for (const base of getCandidateApiUrls()) {
     if (!base) continue;
     const cleanBase = base.replace(/\/$/, '');
     const url = `${cleanBase}/api/mobile/coupons/validate`;
@@ -337,7 +340,7 @@ export async function checkoutWithWallet(payload: {
   const token = await getAuthToken();
   let lastError: any = null;
 
-  for (const base of CANDIDATE_URLS) {
+  for (const base of getCandidateApiUrls()) {
     if (!base) continue;
     const cleanBase = base.replace(/\/$/, '');
     const url = `${cleanBase}/api/mobile/orders/wallet-checkout`;

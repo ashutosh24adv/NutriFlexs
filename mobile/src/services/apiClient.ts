@@ -8,11 +8,12 @@
  * - Automatically routes to /welcome on 401 unauthenticated
  */
 
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL, normalizeApiUrl } from '../config/api';
 import { useAuthStore, authActions } from '../store/useAuthStore';
+
+const isWebPlatform = Platform?.OS === 'web';
 
 // In-memory fallback token cache when secure storage is unavailable
 let inMemoryToken: string | null = null;
@@ -83,21 +84,8 @@ export async function getAuthToken(): Promise<string | null> {
     // Ignore storage read errors
   }
 
-  // 3b. Check AsyncStorage backup
-  try {
-    if (AsyncStorage && typeof AsyncStorage.getItem === 'function') {
-      for (const key of [...TOKEN_KEYS, 'nutriflex_token']) {
-        const val = await AsyncStorage.getItem(key);
-        if (val && typeof val === 'string' && val.trim().length > 0) {
-          inMemoryToken = val.trim();
-          return inMemoryToken;
-        }
-      }
-    }
-  } catch {}
-
-  // 4. Check web localStorage if available
-  if (typeof localStorage !== 'undefined') {
+  // 4. Check web localStorage ONLY when running on web
+  if (isWebPlatform && typeof localStorage !== 'undefined') {
     for (const key of TOKEN_KEYS) {
       try {
         const val = localStorage.getItem(key);
@@ -113,7 +101,7 @@ export async function getAuthToken(): Promise<string | null> {
 }
 
 /**
- * Saves JWT token into expo-secure-store and in-memory backup
+ * Saves JWT token into expo-secure-store and in-memory backup (web localStorage only on web)
  */
 export async function setAuthToken(token: string): Promise<void> {
   const clean = token.startsWith('Bearer ') ? token.slice(7).trim() : token.trim();
@@ -129,7 +117,7 @@ export async function setAuthToken(token: string): Promise<void> {
   } catch {
     // Ignore storage write errors
   }
-  if (typeof localStorage !== 'undefined') {
+  if (isWebPlatform && typeof localStorage !== 'undefined') {
     try {
       localStorage.setItem('jwt_token', clean);
       localStorage.setItem('token', clean);
@@ -138,7 +126,7 @@ export async function setAuthToken(token: string): Promise<void> {
 }
 
 /**
- * Clears all authentication tokens from expo-secure-store, localStorage, and in-memory backup
+ * Clears all authentication tokens from expo-secure-store, web localStorage, and in-memory backup
  */
 export async function clearAuthToken(): Promise<void> {
   inMemoryToken = null;
@@ -152,7 +140,7 @@ export async function clearAuthToken(): Promise<void> {
   } catch {
     // Ignore storage deletion errors
   }
-  if (typeof localStorage !== 'undefined') {
+  if (isWebPlatform && typeof localStorage !== 'undefined') {
     try {
       TOKEN_KEYS.forEach((k) => localStorage.removeItem(k));
     } catch {}

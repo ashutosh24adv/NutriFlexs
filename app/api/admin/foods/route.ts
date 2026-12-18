@@ -1,9 +1,61 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
+import { z } from "zod";
 import { authOptions } from "@/lib/auth";
 import { prisma, withDbRetry } from "@/lib/prisma";
+import { safeErrorResponse } from "@/lib/api-security";
 
 export const dynamic = "force-dynamic";
+
+const servingUnitSchema = z.object({
+  unit: z.string().trim().min(1).max(40),
+  label: z.string().trim().min(1).max(60).optional(),
+  grams: z.coerce.number().finite().positive().max(5000),
+});
+
+const adminFoodCreateSchema = z.object({
+  name: z.string().trim().min(1, "Name is required.").max(120),
+  category: z.string().trim().min(1, "Category is required.").max(80),
+  subCategory: z.string().trim().max(80).nullable().optional(),
+  cuisine: z.string().trim().max(80).nullable().optional(),
+  brand: z.string().trim().max(80).nullable().optional(),
+  caloriesPer100g: z.coerce.number().finite().min(0).max(1000),
+  protein: z.coerce.number().finite().min(0).max(100).optional().default(0),
+  carbohydrates: z.coerce.number().finite().min(0).max(100).optional().default(0),
+  fat: z.coerce.number().finite().min(0).max(100).optional().default(0),
+  fiber: z.coerce.number().finite().min(0).max(100).optional().default(0),
+  sugar: z.coerce.number().finite().min(0).max(100).optional().default(0),
+  sodium: z.coerce.number().finite().min(0).max(100000).optional().default(0),
+  saturatedFat: z.coerce.number().finite().min(0).max(100).optional().default(0),
+  defaultServingSize: z.coerce.number().finite().positive().max(2000).optional().default(1),
+  defaultServingUnit: z.string().trim().min(1).max(40).optional().default("g"),
+  servingWeightGrams: z.coerce.number().finite().positive().max(5000).optional().default(100),
+  servingUnits: z.array(servingUnitSchema).max(20).nullable().optional(),
+  dataSource: z.string().trim().max(100).optional(),
+});
+
+const adminFoodPatchSchema = z.object({
+  id: z.string().trim().min(1, "Food item ID is required.").max(100),
+  isVerified: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+  name: z.string().trim().min(1).max(120).optional(),
+  category: z.string().trim().min(1).max(80).optional(),
+  subCategory: z.string().trim().max(80).nullable().optional(),
+  cuisine: z.string().trim().max(80).nullable().optional(),
+  brand: z.string().trim().max(80).nullable().optional(),
+  caloriesPer100g: z.coerce.number().finite().min(0).max(1000).optional(),
+  protein: z.coerce.number().finite().min(0).max(100).optional(),
+  carbohydrates: z.coerce.number().finite().min(0).max(100).optional(),
+  fat: z.coerce.number().finite().min(0).max(100).optional(),
+  fiber: z.coerce.number().finite().min(0).max(100).optional(),
+  sugar: z.coerce.number().finite().min(0).max(100).optional(),
+  sodium: z.coerce.number().finite().min(0).max(100000).optional(),
+  defaultServingSize: z.coerce.number().finite().positive().max(2000).optional(),
+  defaultServingUnit: z.string().trim().min(1).max(40).optional(),
+  servingWeightGrams: z.coerce.number().finite().positive().max(5000).optional(),
+  servingUnits: z.array(servingUnitSchema).max(20).nullable().optional(),
+  dataSource: z.string().trim().max(100).optional(),
+});
 
 /**
  * Super Admin Food Management API
@@ -27,12 +79,14 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    const query = searchParams.get("q") || "";
-    const category = searchParams.get("category") || "";
+    const query = (searchParams.get("q") || "").slice(0, 120);
+    const category = (searchParams.get("category") || "").slice(0, 80);
     const unverifiedOnly = searchParams.get("unverifiedOnly") === "true";
     const customOnly = searchParams.get("customOnly") === "true";
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get("limit") || "50", 10)));
+    const parsedPage = parseInt(searchParams.get("page") || "1", 10);
+    const parsedLimit = parseInt(searchParams.get("limit") || "50", 10);
+    const page = Number.isFinite(parsedPage) ? Math.max(1, parsedPage) : 1;
+    const limit = Number.isFinite(parsedLimit) ? Math.min(100, Math.max(1, parsedLimit)) : 50;
     const skip = (page - 1) * limit;
 
     const where: any = {};
@@ -85,12 +139,8 @@ export async function GET(req: NextRequest) {
         totalPages: Math.ceil(totalCount / limit),
       },
     });
-  } catch (error: any) {
-    console.error("Admin foods GET error:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to load foods" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to load foods", 500);
   }
 }
 
@@ -106,36 +156,48 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
-    const { id, isVerified, isActive, name, category, subCategory, cuisine, brand, caloriesPer100g, protein, carbohydrates, fat, fiber, sugar, sodium, defaultServingSize, defaultServingUnit, servingWeightGrams, servingUnits, dataSource } = body;
-
-    if (!id) {
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
       return NextResponse.json(
-        { success: false, error: "Food item ID is required." },
+        { success: false, error: "Invalid JSON payload." },
         { status: 400 }
       );
     }
 
+    const parsed = adminFoodPatchSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: parsed.error.issues[0]?.message || "Invalid food update payload.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const { id, ...fields } = parsed.data;
     const updateData: any = {};
-    if (typeof isVerified === "boolean") updateData.isVerified = isVerified;
-    if (typeof isActive === "boolean") updateData.isActive = isActive;
-    if (name) updateData.name = name.trim();
-    if (category) updateData.category = category;
-    if (subCategory !== undefined) updateData.subCategory = subCategory;
-    if (cuisine !== undefined) updateData.cuisine = cuisine;
-    if (brand !== undefined) updateData.brand = brand;
-    if (typeof caloriesPer100g === "number") updateData.caloriesPer100g = caloriesPer100g;
-    if (typeof protein === "number") updateData.protein = protein;
-    if (typeof carbohydrates === "number") updateData.carbohydrates = carbohydrates;
-    if (typeof fat === "number") updateData.fat = fat;
-    if (typeof fiber === "number") updateData.fiber = fiber;
-    if (typeof sugar === "number") updateData.sugar = sugar;
-    if (typeof sodium === "number") updateData.sodium = sodium;
-    if (typeof defaultServingSize === "number") updateData.defaultServingSize = defaultServingSize;
-    if (defaultServingUnit) updateData.defaultServingUnit = defaultServingUnit;
-    if (typeof servingWeightGrams === "number") updateData.servingWeightGrams = servingWeightGrams;
-    if (servingUnits !== undefined) updateData.servingUnits = servingUnits;
-    if (dataSource) updateData.dataSource = dataSource;
+    if (fields.isVerified !== undefined) updateData.isVerified = fields.isVerified;
+    if (fields.isActive !== undefined) updateData.isActive = fields.isActive;
+    if (fields.name !== undefined) updateData.name = fields.name;
+    if (fields.category !== undefined) updateData.category = fields.category;
+    if (fields.subCategory !== undefined) updateData.subCategory = fields.subCategory;
+    if (fields.cuisine !== undefined) updateData.cuisine = fields.cuisine;
+    if (fields.brand !== undefined) updateData.brand = fields.brand;
+    if (fields.caloriesPer100g !== undefined) updateData.caloriesPer100g = fields.caloriesPer100g;
+    if (fields.protein !== undefined) updateData.protein = fields.protein;
+    if (fields.carbohydrates !== undefined) updateData.carbohydrates = fields.carbohydrates;
+    if (fields.fat !== undefined) updateData.fat = fields.fat;
+    if (fields.fiber !== undefined) updateData.fiber = fields.fiber;
+    if (fields.sugar !== undefined) updateData.sugar = fields.sugar;
+    if (fields.sodium !== undefined) updateData.sodium = fields.sodium;
+    if (fields.defaultServingSize !== undefined) updateData.defaultServingSize = fields.defaultServingSize;
+    if (fields.defaultServingUnit !== undefined) updateData.defaultServingUnit = fields.defaultServingUnit;
+    if (fields.servingWeightGrams !== undefined) updateData.servingWeightGrams = fields.servingWeightGrams;
+    if (fields.servingUnits !== undefined) updateData.servingUnits = fields.servingUnits;
+    if (fields.dataSource !== undefined) updateData.dataSource = fields.dataSource;
 
     const updated = await withDbRetry(() =>
       prisma.foodItem.update({
@@ -149,12 +211,8 @@ export async function PATCH(req: NextRequest) {
       message: "Food item updated successfully.",
       food: updated,
     });
-  } catch (error: any) {
-    console.error("Admin foods PATCH error:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to update food item" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to update food item", 500);
   }
 }
 
@@ -170,37 +228,49 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
-    const { name, category, subCategory, cuisine, brand, caloriesPer100g, protein, carbohydrates, fat, fiber, sugar, sodium, saturatedFat, defaultServingSize, defaultServingUnit, servingWeightGrams, servingUnits, dataSource } = body;
-
-    if (!name || !category || caloriesPer100g === undefined) {
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
       return NextResponse.json(
-        { success: false, error: "Name, category, and calories per 100g are required." },
+        { success: false, error: "Invalid JSON payload." },
         { status: 400 }
       );
     }
 
+    const parsed = adminFoodCreateSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: parsed.error.issues[0]?.message || "Name, category, and valid nutrition values are required.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const d = parsed.data;
     const created = await withDbRetry(() =>
       prisma.foodItem.create({
         data: {
-          name: name.trim(),
-          category: category.trim(),
-          subCategory: subCategory?.trim() || null,
-          cuisine: cuisine?.trim() || null,
-          brand: brand?.trim() || null,
-          caloriesPer100g: parseFloat(caloriesPer100g) || 0,
-          protein: parseFloat(protein) || 0,
-          carbohydrates: parseFloat(carbohydrates) || 0,
-          fat: parseFloat(fat) || 0,
-          fiber: fiber !== undefined ? parseFloat(fiber) : 0,
-          sugar: sugar !== undefined ? parseFloat(sugar) : 0,
-          sodium: sodium !== undefined ? parseFloat(sodium) : 0,
-          saturatedFat: saturatedFat !== undefined ? parseFloat(saturatedFat) : 0,
-          defaultServingSize: parseFloat(defaultServingSize) || 1,
-          defaultServingUnit: defaultServingUnit?.trim() || "g",
-          servingWeightGrams: parseFloat(servingWeightGrams) || 100,
-          servingUnits: servingUnits || null,
-          dataSource: dataSource?.trim() || "Admin Verified Recipe",
+          name: d.name,
+          category: d.category,
+          subCategory: d.subCategory || null,
+          cuisine: d.cuisine || null,
+          brand: d.brand || null,
+          caloriesPer100g: d.caloriesPer100g,
+          protein: d.protein,
+          carbohydrates: d.carbohydrates,
+          fat: d.fat,
+          fiber: d.fiber,
+          sugar: d.sugar,
+          sodium: d.sodium,
+          saturatedFat: d.saturatedFat,
+          defaultServingSize: d.defaultServingSize,
+          defaultServingUnit: d.defaultServingUnit,
+          servingWeightGrams: d.servingWeightGrams,
+          servingUnits: (d.servingUnits as any) ?? null,
+          dataSource: d.dataSource || "Admin Verified Recipe",
           isVerified: true,
           isCustom: false,
           isActive: true,
@@ -213,11 +283,7 @@ export async function POST(req: NextRequest) {
       message: "Verified food item created successfully.",
       food: created,
     });
-  } catch (error: any) {
-    console.error("Admin foods POST error:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to create food item" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to create food item", 500);
   }
 }

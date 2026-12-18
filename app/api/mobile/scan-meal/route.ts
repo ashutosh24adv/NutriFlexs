@@ -1,16 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getMobileAuthUser } from "@/lib/mobile-auth";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { validateImageBuffer } from "@/lib/image-security";
+import { safeErrorResponse } from "@/lib/api-security";
+import {
+  assertCanScanMeal,
+  recordAiScanUsage,
+  EntitlementError,
+} from "@/services/subscription-entitlement.service";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const maxDuration = 60;
 
-// Request body validation schema
+// Request body validation schema (8MB binary ~= 11MB base64)
 const scanMealSchema = z.object({
-  imageBase64: z.string().min(1, "imageBase64 is required"),
-  mimeType: z.string().optional(),
-  portionMultiplier: z.coerce.number().positive().optional().default(1),
+  imageBase64: z
+    .string()
+    .min(1, "imageBase64 is required")
+    .max(12 * 1024 * 1024, "Image payload exceeds 8MB limit"),
+  mimeType: z.string().max(64).optional(),
+  portionMultiplier: z.coerce.number().finite().positive().max(10).optional().default(1),
 });
 
 export interface PortionPreset {
@@ -482,7 +493,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Validate request payload with Zod
+    // 2. Rate limiting per authenticated user + IP
+    const clientIp = getClientIp(request);
+    const rateLimit = checkRateLimit({
+      key: `mobile_scan_meal:${user.id}:${clientIp}`,
+      maxRequests: 20,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Scan rate limit exceeded. Please wait before scanning another meal.",
+        },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": Math.ceil(rateLimit.resetMs / 1000).toString(),
+          },
+        }
+      );
+    }
+
+    // 3. Enforce subscription entitlement & scan quota before AI invocation
+    const entitlements = await assertCanScanMeal(user.id);
+
+    // 4. Validate request payload with Zod
     let body: any;
     try {
       body = await request.json();
@@ -507,27 +543,37 @@ export async function POST(request: NextRequest) {
 
     const {
       imageBase64,
-      mimeType: providedMime,
       portionMultiplier: requestedMultiplier,
     } = validation.data;
 
     const multiplier = requestedMultiplier > 0 ? requestedMultiplier : 1.0;
 
-    // Clean base64 string and extract MIME type if provided in Data URI format
-    let mimeType = providedMime || "image/jpeg";
-    let cleanBase64 = imageBase64;
-
+    // Strip optional Data URI prefix and decode buffer; derive MIME strictly from magic bytes
     const dataUriMatch = imageBase64.match(
-      /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s
+      /^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/is
     );
-    if (dataUriMatch) {
-      mimeType = providedMime || dataUriMatch[1];
-      cleanBase64 = dataUriMatch[2];
-    } else {
-      cleanBase64 = imageBase64.replace(/^data:image\/[a-z]+;base64,/, "").trim();
+    const cleanBase64 = (dataUriMatch ? dataUriMatch[1] : imageBase64).trim();
+    const imageBuffer = Buffer.from(cleanBase64, "base64");
+
+    const imageValidation = validateImageBuffer(imageBuffer);
+    if (!imageValidation.valid || !imageValidation.mimeType) {
+      const isSizeLimit = imageValidation.error?.includes("exceeds");
+      return NextResponse.json(
+        {
+          success: false,
+          code: isSizeLimit ? "PAYLOAD_TOO_LARGE" : "UNSUPPORTED_IMAGE_FORMAT",
+          error:
+            imageValidation.error ||
+            "Unsupported image format. Only valid JPEG, PNG, or WebP images are permitted.",
+        },
+        { status: isSizeLimit ? 413 : 400 }
+      );
     }
 
-    // 3. Attempt Gemini Vision AI scan if API key is present
+    const mimeType = imageValidation.mimeType;
+    const normalizedBase64 = imageBuffer.toString("base64");
+
+    // 5. Attempt Gemini Vision AI scan if API key is present
     const apiKey = process.env.GEMINI_API_KEY;
     let rawResult: RawScanMealResult | null = null;
     let source: "gemini" | "estimator_fallback" = "estimator_fallback";
@@ -535,7 +581,7 @@ export async function POST(request: NextRequest) {
 
     if (apiKey) {
       const geminiResponse = await callGeminiVision(
-        cleanBase64,
+        normalizedBase64,
         mimeType,
         apiKey
       );
@@ -546,10 +592,21 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 4. Intelligent fallback estimator if Gemini API key missing or failed
+    // 6. Intelligent fallback estimator if Gemini API key missing or failed
     if (!rawResult) {
-      rawResult = getIntelligentFallback(cleanBase64.substring(0, 100));
+      rawResult = getIntelligentFallback(normalizedBase64.substring(0, 100));
       source = "estimator_fallback";
+    }
+
+    // 7. Record AI scan usage against user's active subscription quota
+    let scansRemaining = entitlements.aiScansRemaining;
+    if (entitlements.subscriptionId) {
+      const usageResult = await recordAiScanUsage(
+        user.id,
+        entitlements.subscriptionId,
+        { mealTitle: rawResult.mealTitle, source }
+      );
+      scansRemaining = usageResult.scansRemaining;
     }
 
     // 5. Build portion multiplier metadata and scale items
@@ -600,6 +657,7 @@ export async function POST(request: NextRequest) {
       source,
       modelUsed,
       userId: user.id,
+      scansRemaining,
       data: {
         mealTitle: rawResult.mealTitle,
         confidence: rawResult.confidence,
@@ -610,44 +668,18 @@ export async function POST(request: NextRequest) {
         portionMultiplierMetadata,
       },
     });
-  } catch (err: any) {
-    console.error("[scan-meal] Unexpected handler error:", err);
-    const fallback = FALLBACK_MEALS[0];
-    const defaultMetadata: PortionMultiplierMetadata = {
-      currentMultiplier: 1.0,
-      defaultMultiplier: 1.0,
-      supportedMultipliers: SUPPORTED_MULTIPLIERS,
-      presets: PORTION_PRESETS,
-    };
-
-    const items: MealItem[] = fallback.items.map((item) => ({
-      ...item,
-      portionMultiplier: 1.0,
-      baseGrams: item.grams,
-      baseCalories: item.calories,
-      baseProtein: item.protein,
-      baseCarbs: item.carbs,
-      baseFats: item.fats,
-      availableMultipliers: [0.5, 1.0, 1.5, 2.0],
-    }));
-
-    return NextResponse.json({
-      success: true,
-      mealTitle: fallback.mealTitle,
-      confidence: "MEDIUM",
-      items,
-      totals: fallback.totals,
-      baseTotals: fallback.totals,
-      portionMultiplier: 1.0,
-      portionMultiplierMetadata: defaultMetadata,
-      source: "estimator_fallback",
-      errorNote: "Graceful recovery executed",
-      data: {
-        ...fallback,
-        items,
-        portionMultiplier: 1.0,
-        portionMultiplierMetadata: defaultMetadata,
-      },
-    });
+  } catch (err: unknown) {
+    if (err instanceof EntitlementError) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: err.message,
+          code: err.code,
+          requiresUpgrade: true,
+        },
+        { status: err.statusCode }
+      );
+    }
+    return safeErrorResponse(err, "Failed to analyze meal image", 500);
   }
 }

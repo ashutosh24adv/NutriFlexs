@@ -207,6 +207,51 @@ export async function createSubscriptionCheckout(params: {
   idempotencyKey?: string;
 }) {
   const { userId, planId, billingPeriod = "MONTHLY", idempotencyKey } = params;
+  const normalizedIdempotencyKey =
+    typeof idempotencyKey === "string" && idempotencyKey.trim()
+      ? idempotencyKey.trim()
+      : null;
+
+  const formatExistingCheckout = (existingPayment: any) => {
+    let meta: any = {};
+    try {
+      if (existingPayment.metadata) meta = JSON.parse(existingPayment.metadata);
+    } catch {}
+    return {
+      success: true,
+      paymentRecordId: existingPayment.id,
+      razorpayOrderId: existingPayment.razorpayOrderId,
+      amount: existingPayment.amount,
+      currency: existingPayment.currency,
+      planName: existingPayment.plan?.name || "",
+      billingPeriod: existingPayment.billingPeriod,
+      durationDays:
+        typeof meta.durationDays === "number"
+          ? meta.durationDays
+          : existingPayment.billingPeriod === "QUARTERLY"
+          ? 90
+          : existingPayment.billingPeriod === "ANNUAL"
+          ? 365
+          : existingPayment.plan?.validityDays || 30,
+      isUpgrade: Boolean(meta.isUpgrade),
+      upgradeCredit: typeof meta.upgradeCredit === "number" ? meta.upgradeCredit : 0,
+      keyId: process.env.RAZORPAY_KEY_ID || "",
+      isDuplicate: true,
+    };
+  };
+
+  if (normalizedIdempotencyKey) {
+    const existingPayment = await prisma.subscriptionPayment.findUnique({
+      where: { idempotencyKey: normalizedIdempotencyKey },
+      include: { plan: true },
+    });
+    if (existingPayment) {
+      if (existingPayment.userId !== userId) {
+        throw new Error("Forbidden: Idempotency key belongs to another user");
+      }
+      return formatExistingCheckout(existingPayment);
+    }
+  }
 
   // 1. Fetch user & plan
   const user = await prisma.user.findUnique({ where: { id: userId } });
@@ -239,13 +284,39 @@ export async function createSubscriptionCheckout(params: {
       isUpgrade = false;
     } else {
       isUpgrade = true;
-      // If upgrading from Food or Nutrition to All Access, we can apply prorated unused value
+      // Prorate unused value using current subscription's actual period price and duration
       const now = new Date();
       if (currentSub.endDate > now) {
         const msRemaining = currentSub.endDate.getTime() - now.getTime();
         const daysRemaining = Math.max(0, Math.ceil(msRemaining / (1000 * 60 * 60 * 24)));
-        const dailyRate = currentSub.plan.price / (currentSub.plan.validityDays || 30);
-        upgradeCredit = Math.min(amount - 100, Math.round(daysRemaining * dailyRate * 0.5)); // 50% prorated credit towards upgrade
+
+        const fallbackPeriodDays =
+          currentSub.billingPeriod === "QUARTERLY"
+            ? 90
+            : currentSub.billingPeriod === "ANNUAL"
+            ? 365
+            : currentSub.plan.validityDays || 30;
+
+        const actualPeriodDays = Math.max(
+          1,
+          Math.round(
+            (currentSub.endDate.getTime() - currentSub.startDate.getTime()) /
+              (1000 * 60 * 60 * 24)
+          ) || fallbackPeriodDays
+        );
+
+        const currentSubPrice =
+          currentSub.billingPeriod === "QUARTERLY"
+            ? currentSub.plan.quarterlyPrice || Math.round(currentSub.plan.price * 3 * 0.9)
+            : currentSub.billingPeriod === "ANNUAL"
+            ? currentSub.plan.annualPrice || Math.round(currentSub.plan.price * 12 * 0.75)
+            : currentSub.plan.price;
+
+        const dailyRate = currentSubPrice / actualPeriodDays;
+        upgradeCredit = Math.max(
+          0,
+          Math.min(amount - 100, Math.round(daysRemaining * dailyRate * 0.5))
+        ); // 50% prorated credit towards upgrade
       }
     }
   }
@@ -254,31 +325,53 @@ export async function createSubscriptionCheckout(params: {
 
   // 4. Create Razorpay Order
   const paymentReceipt = `sub_${Date.now()}_${userId.slice(0, 6)}`;
-  const rzpOrder = await createRazorpayOrder(finalAmount, paymentReceipt);
-
-  // 5. Store pending SubscriptionPayment record
-  const paymentRecord = await prisma.subscriptionPayment.create({
-    data: {
-      userId,
-      planId,
-      subscriptionId: currentSub?.id || null,
-      amount: finalAmount,
-      currency: "INR",
-      status: PaymentStatus.PENDING,
-      razorpayOrderId: rzpOrder.id,
-      billingPeriod,
-      idempotencyKey: idempotencyKey || null,
-      metadata: JSON.stringify({
-        isUpgrade,
-        upgradeCredit,
-        originalPrice: amount,
-        billingPeriod,
-        durationDays,
-        currentPlan: currentSub?.plan.name || null,
-        targetPlan: plan.name,
-      }),
-    },
+  const rzpOrder = await createRazorpayOrder(finalAmount, paymentReceipt, {
+    purpose: "SUBSCRIPTION",
+    userId,
+    planId,
+    billingPeriod,
   });
+
+  // 5. Store pending SubscriptionPayment record (handle concurrent idempotencyKey collisions)
+  let paymentRecord;
+  try {
+    paymentRecord = await prisma.subscriptionPayment.create({
+      data: {
+        userId,
+        planId,
+        subscriptionId: currentSub?.id || null,
+        amount: finalAmount,
+        currency: "INR",
+        status: PaymentStatus.PENDING,
+        razorpayOrderId: rzpOrder.id,
+        billingPeriod,
+        idempotencyKey: normalizedIdempotencyKey,
+        metadata: JSON.stringify({
+          isUpgrade,
+          upgradeCredit,
+          originalPrice: amount,
+          billingPeriod,
+          durationDays,
+          currentPlan: currentSub?.plan.name || null,
+          targetPlan: plan.name,
+        }),
+      },
+    });
+  } catch (err: any) {
+    if (err?.code === "P2002" && normalizedIdempotencyKey) {
+      const racedPayment = await prisma.subscriptionPayment.findUnique({
+        where: { idempotencyKey: normalizedIdempotencyKey },
+        include: { plan: true },
+      });
+      if (racedPayment) {
+        if (racedPayment.userId !== userId) {
+          throw new Error("Forbidden: Idempotency key belongs to another user");
+        }
+        return formatExistingCheckout(racedPayment);
+      }
+    }
+    throw err;
+  }
 
   return {
     success: true,
@@ -320,7 +413,7 @@ export async function verifyAndActivateSubscription(params: {
     throw new Error("Forbidden: This payment does not belong to the authenticated user");
   }
 
-  // Idempotency: if already paid, return existing state safely
+  // Idempotency fast-path: if already paid, return existing state safely
   if (paymentRecord.status === PaymentStatus.PAID) {
     const existingSub = await getUserActiveSubscription(userId);
     return {
@@ -339,8 +432,8 @@ export async function verifyAndActivateSubscription(params: {
   );
 
   if (!isSignatureValid) {
-    await prisma.subscriptionPayment.update({
-      where: { id: paymentRecord.id },
+    await prisma.subscriptionPayment.updateMany({
+      where: { id: paymentRecord.id, status: PaymentStatus.PENDING },
       data: { status: PaymentStatus.FAILED },
     });
     throw new Error("Payment signature verification failed");
@@ -358,17 +451,24 @@ export async function verifyAndActivateSubscription(params: {
   const startDate = new Date();
   const endDate = new Date(startDate.getTime() + durationDays * 24 * 60 * 60 * 1000);
 
-  // 4. Atomic transaction to update payment, transition previous subscription, and activate new one
-  const result = await prisma.$transaction(async (tx) => {
-    // A. Update payment record to PAID
-    await tx.subscriptionPayment.update({
-      where: { id: paymentRecord.id },
+  // 4. Atomic transaction: claim payment status transition ONCE before creating Subscription
+  const txResult = await prisma.$transaction(async (tx) => {
+    // A. Atomically transition payment record from non-PAID -> PAID
+    const claimed = await tx.subscriptionPayment.updateMany({
+      where: {
+        id: paymentRecord.id,
+        status: { not: PaymentStatus.PAID },
+      },
       data: {
         status: PaymentStatus.PAID,
         razorpayPaymentId,
         razorpaySignature,
       },
     });
+
+    if (claimed.count === 0) {
+      return { isDuplicate: true as const, subscription: null };
+    }
 
     // B. Handle existing active subscription
     const existingActiveSub = await tx.subscription.findFirst({
@@ -449,8 +549,18 @@ export async function verifyAndActivateSubscription(params: {
       data: { subscriptionId: newSubscription.id },
     });
 
-    return newSubscription;
+    return { isDuplicate: false as const, subscription: newSubscription };
   });
+
+  if (txResult.isDuplicate) {
+    const existingSub = await getUserActiveSubscription(userId);
+    return {
+      success: true,
+      message: "Subscription payment was already confirmed",
+      subscription: existingSub,
+      isDuplicate: true,
+    };
+  }
 
   try {
     await activateTrainerReferralOnSubscription(userId);
@@ -461,7 +571,7 @@ export async function verifyAndActivateSubscription(params: {
   return {
     success: true,
     message: "Subscription successfully activated",
-    subscription: result,
+    subscription: txResult.subscription,
   };
 }
 

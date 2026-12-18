@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { encode } from "next-auth/jwt";
 import { prisma, withDbRetry } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
-import { AUTH_SECRET } from "@/lib/mobile-auth";
+import { AUTH_SECRET, stampMobileTokenVersion } from "@/lib/mobile-auth";
 import { calculateBaselineGoals } from "@/lib/nutrition-baseline";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest) {
   try {
     const clientIp = getClientIp(req);
-    const rateLimit = checkRateLimit({
+    const rateLimit = await checkDistributedRateLimit({
       key: `mobile-register:${clientIp}`,
       maxRequests: 20,
       windowMs: 15 * 60 * 1000,
@@ -283,7 +283,7 @@ export async function POST(req: NextRequest) {
       )
     );
 
-    // Sign JWT token
+    // Sign JWT token with tokenVersion stamped
     const token = await encode({
       token: {
         id: user.id,
@@ -291,6 +291,7 @@ export async function POST(req: NextRequest) {
         name: user.name,
         email: user.email,
         role: user.role,
+        tokenVersion: stampMobileTokenVersion(user as { tokenVersion?: number | null }),
       },
       secret: AUTH_SECRET,
       maxAge: 30 * 24 * 60 * 60, // 30 days

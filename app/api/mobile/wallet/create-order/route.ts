@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getMobileAuthUser } from "@/lib/mobile-auth";
-import { Razorpay } from "@/lib/razorpay";
+import { getRazorpayClient } from "@/lib/razorpay";
+import { safeErrorResponse } from "@/lib/api-security";
 
 export const dynamic = "force-dynamic";
 
@@ -34,8 +35,12 @@ export async function POST(req: NextRequest) {
       amountInINR = parseFloat(body.amount);
     }
 
-    // Validate amount: strictly ₹100 to ₹10,000
-    if (!amountInINR || isNaN(amountInINR) || amountInINR < 100 || amountInINR > 10000) {
+    // Validate amount: strictly finite ₹100 to ₹10,000
+    if (
+      !Number.isFinite(amountInINR) ||
+      amountInINR < 100 ||
+      amountInINR > 10000
+    ) {
       return NextResponse.json(
         {
           success: false,
@@ -45,14 +50,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const keyId = process.env.RAZORPAY_KEY_ID || "rzp_test_nutriflexs_demo";
-    const keySecret = process.env.RAZORPAY_KEY_SECRET || "demo_secret";
-    const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
+    let client;
+    try {
+      client = getRazorpayClient();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: "Payment service is not configured on this server" },
+        { status: 503 }
+      );
+    }
 
     const amountInPaise = Math.round(amountInINR * 100);
     const receipt = `topup_${authUser.id.slice(0, 8)}_${Date.now()}`;
 
-    const razorpayOrder = await razorpay.orders.create({
+    const razorpayOrder = await client.orders.create({
       amount: amountInPaise,
       currency: "INR",
       receipt,
@@ -62,21 +73,19 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    const keyId = razorpayOrder.keyId || client.keyId || process.env.RAZORPAY_KEY_ID || "";
+
     return NextResponse.json({
       success: true,
       orderId: razorpayOrder.id,
       razorpayOrderId: razorpayOrder.id,
       amount: razorpayOrder.amount, // in paise
-      amountInINR,
+      amountInINR: amountInPaise / 100,
       currency: "INR",
       keyId,
       key: keyId,
     });
-  } catch (error: any) {
-    console.error("[Wallet Create-Order Error]:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to create wallet top-up order" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to create wallet top-up order", 500);
   }
 }

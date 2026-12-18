@@ -12,10 +12,25 @@ export async function GET(request: Request) {
 
   try {
     const session = await getServerSession(authOptions);
-    const userRole = (session?.user as any)?.role;
 
     if (view === "kitchen" || view === "admin") {
-      if (!session || (userRole !== "KITCHEN" && userRole !== "ADMIN" && userRole !== "SUPER_ADMIN")) {
+      if (!session?.user) {
+        return NextResponse.json(
+          { success: false, error: "Unauthorized. Kitchen staff or Admin role required." },
+          { status: 403 }
+        );
+      }
+
+      const sessionEmail = session.user.email?.toLowerCase().trim();
+      const sessionUserId = (session.user as any)?.id as string | undefined;
+      const dbUser = (sessionEmail || sessionUserId)
+        ? await prisma.user.findUnique({
+            where: sessionEmail ? { email: sessionEmail } : { id: sessionUserId },
+            select: { id: true, role: true, selectedOutletId: true },
+          })
+        : null;
+
+      if (!dbUser || (dbUser.role !== "KITCHEN" && dbUser.role !== "ADMIN")) {
         return NextResponse.json(
           { success: false, error: "Unauthorized. Kitchen staff or Admin role required." },
           { status: 403 }
@@ -24,17 +39,9 @@ export async function GET(request: Request) {
 
       let targetOutletId = outletId;
 
-      // Kitchen staff can ONLY access orders for their assigned outlet
-      if (userRole === "KITCHEN") {
-        let staffOutletId = (session.user as any)?.selectedOutletId;
-
-        if (!staffOutletId) {
-          const dbUser = await prisma.user.findUnique({
-            where: { email: session.user?.email?.toLowerCase().trim() },
-            select: { selectedOutletId: true },
-          });
-          staffOutletId = dbUser?.selectedOutletId;
-        }
+      // Kitchen staff can ONLY access orders for their DB-assigned outlet
+      if (dbUser.role === "KITCHEN") {
+        const staffOutletId = dbUser.selectedOutletId;
 
         if (!staffOutletId) {
           return NextResponse.json(

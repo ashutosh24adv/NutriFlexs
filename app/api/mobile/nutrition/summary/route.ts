@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma, withDbRetry } from "@/lib/prisma";
 import { getMobileAuthUser } from "@/lib/mobile-auth";
+import { safeErrorResponse } from "@/lib/api-security";
 import { calculateBaselineGoals } from "@/lib/nutrition-baseline";
 import { MealType } from "@prisma/client";
 
@@ -349,11 +350,7 @@ export async function GET(req: NextRequest) {
       meals,
       trends,
     });
-  } catch (error: any) {
-    console.error("[Mobile Nutrition Summary Error]:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to fetch nutrition summary" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to fetch nutrition summary", 500);
   }
 }

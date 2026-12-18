@@ -63,7 +63,6 @@ export default function OrderTrackingPage() {
     }, 5000);
     return () => clearInterval(interval);
   }, [orderId, isTerminalStatus, fetchOrderDetails]);
-
   const handleCompletePayment = async () => {
     if (!order?.payment?.razorpayOrderId) return;
     setPaying(true);

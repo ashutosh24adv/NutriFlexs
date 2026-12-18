@@ -7,15 +7,19 @@
  * With fallbacks to local LAN Wi-Fi and USB reverse proxy for local testing.
  */
 
+declare const __DEV__: boolean | undefined;
+
+export const IS_DEV_ENV = typeof __DEV__ !== 'undefined' && __DEV__;
+
 export const PROD_API_URL = 'https://nutri-flexs.vercel.app';
-export const LOCAL_LAN_URL = 'http://10.91.111.142:3000';
-export const LOCAL_USB_URL = 'http://localhost:3000';
+export const LOCAL_LAN_URL = IS_DEV_ENV ? 'http://10.91.111.142:3000' : '';
+export const LOCAL_USB_URL = IS_DEV_ENV ? 'http://localhost:3000' : '';
 
 /**
  * Normalizes and sanitizes any API URL string:
  * - Trims whitespace
  * - Corrects "nutriflexs.vercel.app" (missing hyphen) -> "nutri-flexs.vercel.app"
- * - Ensures valid protocol (defaults to https:// unless local IP/localhost is specified)
+ * - Ensures valid protocol (defaults to https://; cleartext http:// is allowed ONLY in __DEV__)
  * - Removes any trailing slashes
  */
 export function normalizeApiUrl(rawUrl?: string | null): string {
@@ -31,15 +35,35 @@ export function normalizeApiUrl(rawUrl?: string | null): string {
 
   // Prepend protocol if omitted
   if (!/^https?:\/\//i.test(url)) {
-    if (url.startsWith('localhost') || url.startsWith('10.') || url.startsWith('192.168.') || url.startsWith('127.0.0.1')) {
+    if (
+      IS_DEV_ENV &&
+      (url.startsWith('localhost') || url.startsWith('10.') || url.startsWith('192.168.') || url.startsWith('127.0.0.1'))
+    ) {
       url = `http://${url}`;
     } else {
       url = `https://${url}`;
     }
+  } else if (!IS_DEV_ENV && /^http:\/\//i.test(url)) {
+    // Production builds must never send Bearer tokens over cleartext HTTP
+    return PROD_API_URL;
   }
 
   // Strip trailing slashes cleanly
   return url.replace(/\/+$/, '');
+}
+
+/**
+ * Returns candidate base URLs (or full endpoint URLs if path is provided).
+ * Cleartext localhost/LAN HTTP fallbacks are strictly gated to __DEV__.
+ */
+export function getCandidateApiUrls(path = ''): string[] {
+  const cleanPath = path ? (path.startsWith('/') ? path : `/${path}`) : '';
+  const bases = [API_BASE_URL];
+  if (IS_DEV_ENV) {
+    if (LOCAL_USB_URL) bases.push(LOCAL_USB_URL);
+    if (LOCAL_LAN_URL) bases.push(LOCAL_LAN_URL);
+  }
+  return Array.from(new Set(bases)).map((b) => `${b.replace(/\/+$/, '')}${cleanPath}`);
 }
 
 /**

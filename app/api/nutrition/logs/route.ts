@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { safeErrorResponse } from "@/lib/api-security";
 import { addFoodLogSchema } from "@/lib/validations/nutrition.schema";
 import { addFoodLog } from "@/services/nutrition.service";
 
@@ -33,12 +34,8 @@ export async function POST(req: NextRequest) {
       log: result.log,
       possibleDuplicate: result.possibleDuplicate,
     });
-  } catch (error: any) {
-    console.error("Error adding food log entry:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to add food log entry" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to add food log entry", 500);
   }
 }
 

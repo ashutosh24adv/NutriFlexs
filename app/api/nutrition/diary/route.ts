@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { safeErrorResponse } from "@/lib/api-security";
 import { getDailyNutritionDiary, getLocalDateKey } from "@/services/nutrition.service";
 
 export const dynamic = "force-dynamic";
@@ -37,12 +38,8 @@ export async function GET(req: NextRequest) {
         },
       }
     );
-  } catch (error: any) {
-    console.error("Error fetching daily nutrition diary:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to fetch nutrition diary" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to fetch nutrition diary", 500);
   }
 }
 

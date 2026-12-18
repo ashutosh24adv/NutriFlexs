@@ -29,7 +29,7 @@
         "backgroundColor": "#FBF9F5"
       },
       "package": "com.nutriflexs.app",
-      "usesCleartextTraffic": true,
+      "usesCleartextTraffic": false,
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.POST_NOTIFICATIONS",

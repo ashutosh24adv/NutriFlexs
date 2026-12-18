@@ -4,12 +4,38 @@ import { verifyRazorpaySignature } from "@/lib/razorpay";
 import { processTrainerReferralOnPaymentSuccess } from "./referral.service";
 import { awardPurchaseFuelPoints } from "./rewards.service";
 
+class AlreadyPaidError extends Error {
+  constructor() {
+    super("Payment already verified and completed");
+    this.name = "AlreadyPaidError";
+  }
+}
+
+function resolveServerWalletUsed(
+  paymentMethod: string | null | undefined,
+  paymentRecordMethod: string | null | undefined
+): number {
+  if (paymentMethod?.startsWith("PARTIAL_WALLET:")) {
+    const parsed = parseFloat(paymentMethod.replace("PARTIAL_WALLET:", ""));
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.round(parsed * 100) / 100;
+    }
+  }
+  if (paymentRecordMethod?.startsWith("RAZORPAY_WALLET:")) {
+    const parsed = parseFloat(paymentRecordMethod.replace("RAZORPAY_WALLET:", ""));
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.round(parsed * 100) / 100;
+    }
+  }
+  return 0;
+}
+
 export async function verifyAndCompletePayment(params: {
   orderId: string;
   razorpayOrderId: string;
   razorpayPaymentId: string;
   razorpaySignature: string;
-  walletUsed?: number;
+  walletUsed?: number; // Deprecated & ignored: always derived from server-stored order metadata
 }) {
   const { orderId, razorpayOrderId, razorpayPaymentId, razorpaySignature } = params;
 
@@ -39,6 +65,11 @@ export async function verifyAndCompletePayment(params: {
     throw new Error("Order not found");
   }
 
+  const walletUsed = resolveServerWalletUsed(
+    existingOrder.paymentMethod,
+    existingOrder.payment?.method
+  );
+
   // 2. Anti-replay & Idempotency: If already marked PAID, return existing state safely
   if (existingOrder.paymentStatus === PaymentStatus.PAID) {
     const freshUser = await prisma.user.findUnique({
@@ -49,10 +80,20 @@ export async function verifyAndCompletePayment(params: {
       order: existingOrder,
       payment: existingOrder.payment,
       walletBalance: freshUser?.passBalance ?? 0,
+      passBalance: freshUser?.passBalance ?? 0,
+      walletUsed,
     };
   }
 
-  // 3. Cryptographic signature verification
+  // 3. Cross-order replay protection: razorpayOrderId MUST match the order's stored payment.razorpayOrderId
+  if (
+    !existingOrder.payment?.razorpayOrderId ||
+    razorpayOrderId !== existingOrder.payment.razorpayOrderId
+  ) {
+    throw new Error("Razorpay order ID mismatch for this order");
+  }
+
+  // 4. Cryptographic signature verification
   const isValid = verifyRazorpaySignature(
     razorpayOrderId,
     razorpayPaymentId,
@@ -61,51 +102,27 @@ export async function verifyAndCompletePayment(params: {
 
   if (!isValid) {
     await prisma.payment.updateMany({
-      where: { orderId },
+      where: { orderId, status: { not: PaymentStatus.PAID } },
       data: { status: PaymentStatus.FAILED },
     });
     throw new Error("Invalid payment signature verification");
   }
 
-  // 4. Determine walletUsed amount (if partial wallet was applied)
-  let walletUsed = 0;
-  if (typeof params.walletUsed === "number" && params.walletUsed > 0) {
-    walletUsed = params.walletUsed;
-  } else if (existingOrder.paymentMethod?.startsWith("PARTIAL_WALLET:")) {
-    const parsed = parseFloat(existingOrder.paymentMethod.replace("PARTIAL_WALLET:", ""));
-    if (!isNaN(parsed) && parsed > 0) {
-      walletUsed = parsed;
-    }
-  } else if (existingOrder.payment?.method?.startsWith("RAZORPAY_WALLET:")) {
-    const parsed = parseFloat(existingOrder.payment.method.replace("RAZORPAY_WALLET:", ""));
-    if (!isNaN(parsed) && parsed > 0) {
-      walletUsed = parsed;
-    }
-  }
+  // 5. Atomic transaction to transition payment & order ONCE, then deduct walletUsed conditionally
+  let txResult: {
+    alreadyPaid: boolean;
+    updatedPayment: any;
+    updatedOrder: any;
+    updatedUser: { id: string; passBalance: number } | null;
+  };
 
-  // 5. Atomic transaction to deduct walletUsed (if any), mark payment & order as paid
-  const { updatedPayment, updatedOrder, updatedUser } = await prisma.$transaction(
-    async (tx) => {
-      let updatedUser = null;
-      if (walletUsed > 0) {
-        updatedUser = await tx.user.update({
-          where: { id: existingOrder.userId },
-          data: {
-            passBalance: {
-              decrement: walletUsed,
-            },
-          },
-          select: { id: true, passBalance: true },
-        });
-      } else {
-        updatedUser = await tx.user.findUnique({
-          where: { id: existingOrder.userId },
-          select: { id: true, passBalance: true },
-        });
-      }
-
-      const updatedPayment = await tx.payment.update({
-        where: { orderId },
+  try {
+    txResult = await prisma.$transaction(async (tx) => {
+      const paymentClaim = await tx.payment.updateMany({
+        where: {
+          orderId,
+          status: { not: PaymentStatus.PAID },
+        },
         data: {
           razorpayPaymentId,
           razorpaySignature,
@@ -113,12 +130,60 @@ export async function verifyAndCompletePayment(params: {
         },
       });
 
-      const updatedOrder = await tx.order.update({
-        where: { id: orderId },
+      if (paymentClaim.count === 0) {
+        return {
+          alreadyPaid: true,
+          updatedPayment: null,
+          updatedOrder: null,
+          updatedUser: null,
+        };
+      }
+
+      const orderClaim = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          paymentStatus: { not: PaymentStatus.PAID },
+        },
         data: {
           paymentStatus: PaymentStatus.PAID,
           status: OrderStatus.CONFIRMED,
         },
+      });
+
+      if (orderClaim.count === 0) {
+        throw new AlreadyPaidError();
+      }
+
+      let updatedUser: { id: string; passBalance: number } | null = null;
+      if (walletUsed > 0) {
+        const walletDebit = await tx.user.updateMany({
+          where: {
+            id: existingOrder.userId,
+            passBalance: { gte: walletUsed },
+          },
+          data: {
+            passBalance: {
+              decrement: walletUsed,
+            },
+          },
+        });
+
+        if (walletDebit.count === 0) {
+          throw new Error("Insufficient wallet balance to complete partial wallet payment");
+        }
+      }
+
+      updatedUser = await tx.user.findUnique({
+        where: { id: existingOrder.userId },
+        select: { id: true, passBalance: true },
+      });
+
+      const updatedPayment = await tx.payment.findUnique({
+        where: { orderId },
+      });
+
+      const updatedOrder = await tx.order.findUnique({
+        where: { id: orderId },
         include: {
           user: {
             select: {
@@ -133,12 +198,63 @@ export async function verifyAndCompletePayment(params: {
         },
       });
 
-      return { updatedPayment, updatedOrder, updatedUser };
+      return {
+        alreadyPaid: false,
+        updatedPayment,
+        updatedOrder,
+        updatedUser,
+      };
+    });
+  } catch (err) {
+    if (err instanceof AlreadyPaidError) {
+      txResult = {
+        alreadyPaid: true,
+        updatedPayment: null,
+        updatedOrder: null,
+        updatedUser: null,
+      };
+    } else {
+      throw err;
     }
-  );
+  }
+
+  if (txResult.alreadyPaid) {
+    const [freshOrder, freshPayment, freshUser] = await Promise.all([
+      prisma.order.findUnique({
+        where: { id: orderId },
+        include: {
+          user: {
+            select: {
+              id: true,
+              name: true,
+              email: true,
+              phone: true,
+              passBalance: true,
+            },
+          },
+          trainer: true,
+        },
+      }),
+      prisma.payment.findUnique({ where: { orderId } }),
+      prisma.user.findUnique({
+        where: { id: existingOrder.userId },
+        select: { passBalance: true },
+      }),
+    ]);
+
+    return {
+      order: freshOrder ?? existingOrder,
+      payment: freshPayment ?? existingOrder.payment,
+      walletBalance: freshUser?.passBalance ?? 0,
+      passBalance: freshUser?.passBalance ?? 0,
+      walletUsed,
+    };
+  }
+
+  const { updatedPayment, updatedOrder, updatedUser } = txResult;
 
   // 6. Process referral reward idempotently (only once upon first payment transition)
-  if (updatedOrder.trainerId) {
+  if (updatedOrder?.trainerId) {
     try {
       await processTrainerReferralOnPaymentSuccess(
         updatedOrder.trainerId,

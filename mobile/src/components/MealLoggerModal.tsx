@@ -19,7 +19,7 @@ import { spacing } from '../theme/spacing';
 import { radii } from '../theme/radii';
 import { getLocalDateString } from '../utils/date';
 import { getAuthToken } from '../services/apiClient';
-import { API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL } from '../config/api';
+import { getCandidateApiUrls } from '../config/api';
 import {
   FoodCatalogItem,
   PortionUnit,
@@ -430,12 +430,7 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
       .then(async (token) => {
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
         if (token) headers['Authorization'] = `Bearer ${token}`;
-        const urls = [
-          `${API_BASE_URL}/api/mobile/nutrition/food-log`,
-          `${LOCAL_USB_URL}/api/mobile/nutrition/food-log`,
-          `${LOCAL_LAN_URL}/api/mobile/nutrition/food-log`,
-          'http://localhost:3000/api/mobile/nutrition/food-log',
-        ];
+        const urls = getCandidateApiUrls('/api/mobile/nutrition/food-log');
         for (const u of urls) {
           try {
             const res = await fetch(u, {
@@ -506,12 +501,7 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
         .then(async (token) => {
           const headers: Record<string, string> = { 'Content-Type': 'application/json' };
           if (token) headers['Authorization'] = `Bearer ${token}`;
-          const urls = [
-            `${API_BASE_URL}/api/mobile/nutrition/water`,
-            `${LOCAL_USB_URL}/api/mobile/nutrition/water`,
-            `${LOCAL_LAN_URL}/api/mobile/nutrition/water`,
-            'http://localhost:3000/api/mobile/nutrition/water',
-          ];
+          const urls = getCandidateApiUrls('/api/mobile/nutrition/water');
           for (const u of urls) {
             try {
               const res = await fetch(u, {

@@ -2,9 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { encode } from "next-auth/jwt";
 import { prisma, withDbRetry } from "@/lib/prisma";
 import { verifyPassword } from "@/lib/password";
-import { AUTH_SECRET } from "@/lib/mobile-auth";
+import { AUTH_SECRET, stampMobileTokenVersion } from "@/lib/mobile-auth";
 import { calculateBaselineGoals } from "@/lib/nutrition-baseline";
-import { checkRateLimit, getClientIp, resetRateLimit } from "@/lib/rate-limit";
+import {
+  checkDistributedRateLimit,
+  getClientIp,
+  resetDistributedRateLimit,
+} from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +26,7 @@ export async function POST(req: NextRequest) {
 
     const clientIp = getClientIp(req);
     const rateLimitKey = `mobile-login:${clientIp}:${rawIdentifier.toLowerCase()}`;
-    const rateLimit = checkRateLimit({
+    const rateLimit = await checkDistributedRateLimit({
       key: rateLimitKey,
       maxRequests: 5,
       windowMs: 15 * 60 * 1000,
@@ -85,7 +89,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    resetRateLimit(rateLimitKey);
+    if ((user as any).isActive === false) {
+      return NextResponse.json(
+        { success: false, error: "This account has been deactivated. Please contact support." },
+        { status: 403 }
+      );
+    }
+
+    await resetDistributedRateLimit(rateLimitKey);
 
     if (!AUTH_SECRET) {
       return NextResponse.json(
@@ -94,7 +105,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Generate JWT token
+    // Generate JWT token with tokenVersion stamped for future revocation support
     const token = await encode({
       token: {
         id: user.id,
@@ -102,6 +113,7 @@ export async function POST(req: NextRequest) {
         name: user.name,
         email: user.email,
         role: user.role,
+        tokenVersion: stampMobileTokenVersion(user as { tokenVersion?: number | null }),
       },
       secret: AUTH_SECRET,
       maxAge: 30 * 24 * 60 * 60, // 30 days

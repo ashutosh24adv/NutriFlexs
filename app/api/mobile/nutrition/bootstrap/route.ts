@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { safeErrorResponse } from "@/lib/api-security";
 import { INDIAN_FOOD_CATALOG } from "@/lib/nutrition/indianFoodCatalog";
 
 export const dynamic = "force-dynamic";
@@ -15,11 +16,7 @@ export async function GET(req: NextRequest) {
       totalCount: INDIAN_FOOD_CATALOG.length,
       foods: INDIAN_FOOD_CATALOG,
     });
-  } catch (err: any) {
-    console.error("[Nutrition Bootstrap API Error]:", err);
-    return NextResponse.json(
-      { success: false, error: err?.message || "Failed to retrieve food bootstrap catalog" },
-      { status: 500 }
-    );
+  } catch (err: unknown) {
+    return safeErrorResponse(err, "Failed to retrieve food bootstrap catalog", 500);
   }
 }

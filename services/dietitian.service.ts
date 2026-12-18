@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import {
   prisma,
   withDbRetry,
@@ -5,6 +6,7 @@ import {
 } from "@/lib/prisma";
 import { getCached, setCached, invalidateCacheByTag } from "@/lib/cache";
 import { unstable_cache } from "next/cache";
+import { Razorpay, verifyRazorpaySignature } from "@/lib/razorpay";
 import {
   ConsultationStatus,
   ConsultationType,
@@ -171,6 +173,9 @@ export async function getAvailableSlots(dietitianId: string, targetDate: Date) {
   const endOfDay = new Date(targetDate);
   endOfDay.setHours(23, 59, 59, 999);
 
+  // Stale PENDING threshold: ignore unpaid PENDING slots older than 15 minutes
+  const staleThreshold = new Date(Date.now() - 15 * 60 * 1000);
+
   const bookedConsultations = await withDbRetry(() =>
     prisma.consultation.findMany({
       where: {
@@ -179,9 +184,15 @@ export async function getAvailableSlots(dietitianId: string, targetDate: Date) {
           gte: startOfDay,
           lte: endOfDay,
         },
-        status: {
-          in: [ConsultationStatus.PENDING, ConsultationStatus.CONFIRMED],
-        },
+        OR: [
+          // Always block CONFIRMED slots
+          { status: ConsultationStatus.CONFIRMED },
+          // Block PENDING only if created within last 15 minutes (not stale)
+          {
+            status: ConsultationStatus.PENDING,
+            createdAt: { gte: staleThreshold },
+          },
+        ],
       },
       select: {
         timeSlot: true,
@@ -226,6 +237,34 @@ export async function getAvailableSlots(dietitianId: string, targetDate: Date) {
   return slots;
 }
 
+export type ConsultationPaymentMethod = "RAZORPAY" | "WALLET";
+
+function buildMeetingDetails(consultationType: ConsultationType) {
+  return {
+    meetingLink:
+      consultationType === ConsultationType.ONLINE
+        ? `https://meet.nutriflexs.com/c-${crypto.randomUUID().slice(0, 8)}`
+        : null,
+    location:
+      consultationType === ConsultationType.IN_PERSON
+        ? "Indiranagar Cult Kiosk Wellness Suite, Bengaluru"
+        : null,
+  };
+}
+
+function isLiveRazorpayConfigured(): { configured: boolean; keyId: string; keySecret: string } {
+  const keyId = process.env.RAZORPAY_KEY_ID || "";
+  const keySecret = process.env.RAZORPAY_KEY_SECRET || "";
+  const configured = Boolean(
+    keyId &&
+      keySecret &&
+      keyId !== "rzp_test_nutriflexs_demo" &&
+      keySecret !== "demo_secret" &&
+      !keyId.includes("demo")
+  );
+  return { configured, keyId, keySecret };
+}
+
 export async function bookConsultation(data: {
   customerId: string;
   dietitianId: string;
@@ -234,15 +273,19 @@ export async function bookConsultation(data: {
   consultationType: ConsultationType;
   primaryConcern: string;
   healthNotes?: string;
+  paymentMethod?: ConsultationPaymentMethod;
 }) {
   const startOfDay = new Date(data.scheduledDate);
   startOfDay.setHours(0, 0, 0, 0);
   const endOfDay = new Date(data.scheduledDate);
   endOfDay.setHours(23, 59, 59, 999);
 
-  return await withDbRetry(async () => {
+  const requestedMethod: ConsultationPaymentMethod = data.paymentMethod || "RAZORPAY";
+  const staleThreshold = new Date(Date.now() - 15 * 60 * 1000);
+
+  const txOutcome = await withDbRetry(async () => {
     return await prisma.$transaction(async (tx) => {
-      // 1. Double booking prevention lock
+      // 1. Double booking prevention lock (ignores stale unpaid PENDING slots >15 min old)
       const existing = await tx.consultation.findFirst({
         where: {
           dietitianId: data.dietitianId,
@@ -251,9 +294,13 @@ export async function bookConsultation(data: {
             lte: endOfDay,
           },
           timeSlot: data.timeSlot,
-          status: {
-            in: [ConsultationStatus.PENDING, ConsultationStatus.CONFIRMED],
-          },
+          OR: [
+            { status: ConsultationStatus.CONFIRMED },
+            {
+              status: ConsultationStatus.PENDING,
+              createdAt: { gte: staleThreshold },
+            },
+          ],
         },
       });
 
@@ -265,13 +312,125 @@ export async function bookConsultation(data: {
 
       const dietitian = await tx.dietitianProfile.findUnique({
         where: { id: data.dietitianId },
-        select: { consultationFee: true, fullName: true, isVerified: true },
+        select: {
+          consultationFee: true,
+          fullName: true,
+          isVerified: true,
+          verificationStatus: true,
+        },
       });
 
-      if (!dietitian || !dietitian.isVerified) {
+      if (
+        !dietitian ||
+        !dietitian.isVerified ||
+        dietitian.verificationStatus !== DietitianVerificationStatus.APPROVED
+      ) {
         throw new Error("The selected dietitian profile is currently unavailable for booking.");
       }
 
+      const fee = Math.max(0, Math.round(dietitian.consultationFee || 0));
+
+      if (fee === 0) {
+        const meetingDetails = buildMeetingDetails(data.consultationType);
+        const consultation = await tx.consultation.create({
+          data: {
+            customerId: data.customerId,
+            dietitianId: data.dietitianId,
+            scheduledDate: data.scheduledDate,
+            timeSlot: data.timeSlot,
+            consultationType: data.consultationType,
+            status: ConsultationStatus.CONFIRMED,
+            paymentStatus: PaymentStatus.PAID,
+            fee: 0,
+            primaryConcern: data.primaryConcern,
+            healthNotes: data.healthNotes,
+            meetingLink: meetingDetails.meetingLink,
+            location: meetingDetails.location,
+          },
+          include: {
+            dietitian: true,
+            customer: {
+              select: { id: true, name: true, email: true },
+            },
+          },
+        });
+
+        await tx.consultationMessage.create({
+          data: {
+            consultationId: consultation.id,
+            senderId: data.customerId,
+            content: `Hello ${dietitian.fullName}, I have booked a ${data.consultationType.toLowerCase()} consultation for ${data.timeSlot}. Primary goal/concern: ${data.primaryConcern}`,
+          },
+        });
+
+        return {
+          consultation,
+          dietitianName: dietitian.fullName,
+          requiresRazorpay: false,
+          paymentMethod: "FREE" as const,
+          fee,
+        };
+      }
+
+      if (requestedMethod === "WALLET") {
+        const walletDebit = await tx.user.updateMany({
+          where: {
+            id: data.customerId,
+            passBalance: { gte: fee },
+          },
+          data: {
+            passBalance: { decrement: fee },
+          },
+        });
+
+        if (walletDebit.count === 0) {
+          throw new Error(
+            `Insufficient wallet balance. Consultation fee is ₹${fee}. Please top up your wallet or pay via Razorpay.`
+          );
+        }
+
+        const meetingDetails = buildMeetingDetails(data.consultationType);
+        const consultation = await tx.consultation.create({
+          data: {
+            customerId: data.customerId,
+            dietitianId: data.dietitianId,
+            scheduledDate: data.scheduledDate,
+            timeSlot: data.timeSlot,
+            consultationType: data.consultationType,
+            status: ConsultationStatus.CONFIRMED,
+            paymentStatus: PaymentStatus.PAID,
+            fee,
+            primaryConcern: data.primaryConcern,
+            healthNotes: data.healthNotes,
+            meetingLink: meetingDetails.meetingLink,
+            location: meetingDetails.location,
+          },
+          include: {
+            dietitian: true,
+            customer: {
+              select: { id: true, name: true, email: true },
+            },
+          },
+        });
+
+        await tx.consultationMessage.create({
+          data: {
+            consultationId: consultation.id,
+            senderId: data.customerId,
+            content: `Hello ${dietitian.fullName}, I have booked a ${data.consultationType.toLowerCase()} consultation for ${data.timeSlot}. Primary goal/concern: ${data.primaryConcern}`,
+          },
+        });
+
+        return {
+          consultation,
+          dietitianName: dietitian.fullName,
+          requiresRazorpay: false,
+          paymentMethod: "WALLET" as const,
+          fee,
+        };
+      }
+
+      // Paid consultation via Razorpay: NEVER create CONFIRMED + PAID before verification!
       const consultation = await tx.consultation.create({
         data: {
           customerId: data.customerId,
@@ -279,19 +438,13 @@ export async function bookConsultation(data: {
           scheduledDate: data.scheduledDate,
           timeSlot: data.timeSlot,
           consultationType: data.consultationType,
-          status: ConsultationStatus.CONFIRMED,
-          paymentStatus: PaymentStatus.PAID,
-          fee: dietitian.consultationFee,
+          status: ConsultationStatus.PENDING,
+          paymentStatus: PaymentStatus.PENDING,
+          fee,
           primaryConcern: data.primaryConcern,
           healthNotes: data.healthNotes,
-          meetingLink:
-            data.consultationType === ConsultationType.ONLINE
-              ? `https://meet.nutriflexs.com/c-${Math.random().toString(36).substring(2, 9)}`
-              : null,
-          location:
-            data.consultationType === ConsultationType.IN_PERSON
-              ? "Indiranagar Cult Kiosk Wellness Suite, Bengaluru"
-              : null,
+          meetingLink: null,
+          location: null,
         },
         include: {
           dietitian: true,
@@ -301,18 +454,347 @@ export async function bookConsultation(data: {
         },
       });
 
-      // Send initial welcome message in private chat
-      await tx.consultationMessage.create({
+      return {
+        consultation,
+        dietitianName: dietitian.fullName,
+        requiresRazorpay: true,
+        paymentMethod: "RAZORPAY" as const,
+        fee,
+      };
+    });
+  });
+
+  if (!txOutcome.requiresRazorpay) {
+    return {
+      consultation: txOutcome.consultation,
+      paymentMethod: txOutcome.paymentMethod,
+      razorpay: null,
+    };
+  }
+
+  // Create real Razorpay order outside the DB transaction so network latency never holds locks.
+  // If order creation fails, release the PENDING slot immediately.
+  try {
+    const keyId = process.env.RAZORPAY_KEY_ID || "";
+    const keySecret = process.env.RAZORPAY_KEY_SECRET || "";
+    const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
+    const amountPaise = Math.round(txOutcome.fee * 100);
+    const rzpOrder = await razorpay.orders.create({
+      amount: amountPaise,
+      currency: "INR",
+      receipt: `consult_${txOutcome.consultation.id.slice(0, 24)}`,
+      notes: {
+        purpose: "CONSULTATION",
+        consultationId: txOutcome.consultation.id,
+        userId: data.customerId,
+      },
+    });
+
+    return {
+      consultation: txOutcome.consultation,
+      paymentMethod: "RAZORPAY" as const,
+      razorpay: {
+        orderId: rzpOrder.id,
+        amount: rzpOrder.amount,
+        currency: rzpOrder.currency || "INR",
+        keyId: process.env.RAZORPAY_KEY_ID || rzpOrder.keyId || "",
+      },
+    };
+  } catch (err: any) {
+    await prisma.consultation
+      .updateMany({
+        where: {
+          id: txOutcome.consultation.id,
+          status: ConsultationStatus.PENDING,
+          paymentStatus: PaymentStatus.PENDING,
+        },
         data: {
-          consultationId: consultation.id,
-          senderId: data.customerId,
-          content: `Hello ${dietitian.fullName}, I have booked a ${data.consultationType.toLowerCase()} consultation for ${data.timeSlot}. Primary goal/concern: ${data.primaryConcern}`,
+          status: ConsultationStatus.CANCELLED,
+          paymentStatus: PaymentStatus.FAILED,
+          cancelledAt: new Date(),
+          cancelledReason: "Failed to initialize Razorpay payment order",
+        },
+      })
+      .catch(() => {});
+    throw new Error(err?.message || "Failed to initialize payment gateway for consultation.");
+  }
+}
+
+export async function verifyConsultationPayment(params: {
+  consultationId: string;
+  customerId: string;
+  razorpayOrderId: string;
+  razorpayPaymentId: string;
+  razorpaySignature: string;
+}) {
+  const {
+    consultationId,
+    customerId,
+    razorpayOrderId,
+    razorpayPaymentId,
+    razorpaySignature,
+  } = params;
+
+  if (!consultationId || !razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+    throw new Error("Missing required Razorpay verification parameters.");
+  }
+
+  const consultation = await withDbRetry(() =>
+    prisma.consultation.findUnique({
+      where: { id: consultationId },
+      include: {
+        dietitian: true,
+        customer: {
+          select: { id: true, name: true, email: true },
+        },
+      },
+    })
+  );
+
+  if (!consultation) {
+    throw new Error("Consultation not found.");
+  }
+
+  if (consultation.customerId !== customerId) {
+    throw new Error("Forbidden: You do not own this consultation.");
+  }
+
+  // Idempotent return if already confirmed & paid
+  if (
+    consultation.status === ConsultationStatus.CONFIRMED &&
+    consultation.paymentStatus === PaymentStatus.PAID
+  ) {
+    return { consultation, alreadyVerified: true };
+  }
+
+  if (consultation.status !== ConsultationStatus.PENDING) {
+    throw new Error(`Consultation is ${consultation.status} and cannot be verified.`);
+  }
+
+  // 1. Cryptographic HMAC-SHA256 signature verification
+  const isValidSignature = verifyRazorpaySignature(
+    razorpayOrderId,
+    razorpayPaymentId,
+    razorpaySignature
+  );
+
+  if (!isValidSignature) {
+    await prisma.consultation.updateMany({
+      where: {
+        id: consultationId,
+        customerId,
+        status: ConsultationStatus.PENDING,
+        paymentStatus: { not: PaymentStatus.PAID },
+      },
+      data: {
+        status: ConsultationStatus.CANCELLED,
+        paymentStatus: PaymentStatus.FAILED,
+        cancelledAt: new Date(),
+        cancelledReason: "Invalid payment signature verification",
+      },
+    });
+    throw new Error("Invalid payment signature verification.");
+  }
+
+  // 2. Fetch authoritative Razorpay order to confirm notes.consultationId and amount === fee * 100
+  const { configured, keyId, keySecret } = isLiveRazorpayConfigured();
+  if (!configured) {
+    throw new Error("Payment verification gateway is not configured on this server.");
+  }
+
+  const authHeader = Buffer.from(`${keyId}:${keySecret}`).toString("base64");
+  const rzpRes = await fetch(
+    `https://api.razorpay.com/v1/orders/${encodeURIComponent(razorpayOrderId)}`,
+    {
+      headers: { Authorization: `Basic ${authHeader}` },
+      signal: AbortSignal.timeout(10000),
+    }
+  );
+
+  if (!rzpRes.ok) {
+    throw new Error("Unable to fetch Razorpay order details for verification.");
+  }
+
+  const rzpOrder = await rzpRes.json();
+
+  if (rzpOrder?.notes?.consultationId !== consultation.id) {
+    throw new Error("Forbidden: Razorpay order does not belong to this consultation.");
+  }
+
+  if (rzpOrder?.notes?.userId && rzpOrder.notes.userId !== customerId) {
+    throw new Error("Forbidden: Razorpay order belongs to another user.");
+  }
+
+  if (rzpOrder?.notes?.purpose && rzpOrder.notes.purpose !== "CONSULTATION") {
+    throw new Error("Invalid Razorpay order purpose for consultation.");
+  }
+
+  const expectedAmountPaise = Math.round(consultation.fee * 100);
+  if (Number(rzpOrder?.amount) !== expectedAmountPaise) {
+    throw new Error("Payment amount mismatch for this consultation.");
+  }
+
+  if (rzpOrder?.currency && rzpOrder.currency !== "INR") {
+    throw new Error("Unsupported payment currency for consultation.");
+  }
+
+  if (
+    rzpOrder?.status !== "paid" &&
+    Number(rzpOrder?.amount_paid || 0) < expectedAmountPaise
+  ) {
+    throw new Error("Payment has not been captured by Razorpay yet.");
+  }
+
+  // 3. Atomic transition PENDING -> CONFIRMED + PAID
+  const meetingDetails = buildMeetingDetails(consultation.consultationType);
+
+  const txResult = await withDbRetry(() =>
+    prisma.$transaction(async (tx) => {
+      const claim = await tx.consultation.updateMany({
+        where: {
+          id: consultationId,
+          customerId,
+          status: ConsultationStatus.PENDING,
+          paymentStatus: PaymentStatus.PENDING,
+        },
+        data: {
+          status: ConsultationStatus.CONFIRMED,
+          paymentStatus: PaymentStatus.PAID,
+          meetingLink: consultation.meetingLink || meetingDetails.meetingLink,
+          location: consultation.location || meetingDetails.location,
         },
       });
 
-      return consultation;
-    });
-  });
+      if (claim.count === 0) {
+        const fresh = await tx.consultation.findUnique({
+          where: { id: consultationId },
+          include: {
+            dietitian: true,
+            customer: {
+              select: { id: true, name: true, email: true },
+            },
+          },
+        });
+        return { consultation: fresh, alreadyVerified: true, claimed: false };
+      }
+
+      const existingMsg = await tx.consultationMessage.findFirst({
+        where: { consultationId },
+        select: { id: true },
+      });
+
+      if (!existingMsg) {
+        await tx.consultationMessage.create({
+          data: {
+            consultationId,
+            senderId: customerId,
+            content: `Hello ${consultation.dietitian.fullName}, I have booked a ${consultation.consultationType.toLowerCase()} consultation for ${consultation.timeSlot}. Primary goal/concern: ${consultation.primaryConcern}`,
+          },
+        });
+      }
+
+      const updated = await tx.consultation.findUnique({
+        where: { id: consultationId },
+        include: {
+          dietitian: true,
+          customer: {
+            select: { id: true, name: true, email: true },
+          },
+        },
+      });
+
+      return { consultation: updated, alreadyVerified: false, claimed: true };
+    })
+  );
+
+  if (
+    !txResult.claimed &&
+    !(
+      txResult.consultation?.status === ConsultationStatus.CONFIRMED &&
+      txResult.consultation?.paymentStatus === PaymentStatus.PAID
+    )
+  ) {
+    throw new Error("Consultation state changed before payment could be confirmed.");
+  }
+
+  return {
+    consultation: txResult.consultation,
+    alreadyVerified: txResult.alreadyVerified,
+  };
+}
+
+export async function markConsultationPaymentFailedOrCancelled(params: {
+  consultationId: string;
+  customerId: string;
+  outcome: "FAILED" | "CANCELLED";
+  reason?: string;
+}) {
+  const { consultationId, customerId, outcome, reason } = params;
+
+  const consultation = await withDbRetry(() =>
+    prisma.consultation.findUnique({
+      where: { id: consultationId },
+      include: {
+        dietitian: true,
+        customer: {
+          select: { id: true, name: true, email: true },
+        },
+      },
+    })
+  );
+
+  if (!consultation) {
+    throw new Error("Consultation not found.");
+  }
+
+  if (consultation.customerId !== customerId) {
+    throw new Error("Forbidden: You do not own this consultation.");
+  }
+
+  // Never downgrade an already PAID / CONFIRMED / COMPLETED consultation
+  if (
+    consultation.paymentStatus === PaymentStatus.PAID ||
+    consultation.status === ConsultationStatus.CONFIRMED ||
+    consultation.status === ConsultationStatus.COMPLETED
+  ) {
+    return { consultation, updated: false };
+  }
+
+  const defaultReason =
+    outcome === "FAILED"
+      ? "Payment failed during checkout"
+      : "Payment cancelled by customer";
+
+  await withDbRetry(() =>
+    prisma.consultation.updateMany({
+      where: {
+        id: consultationId,
+        customerId,
+        status: ConsultationStatus.PENDING,
+        paymentStatus: { not: PaymentStatus.PAID },
+      },
+      data: {
+        status: ConsultationStatus.CANCELLED,
+        paymentStatus: PaymentStatus.FAILED,
+        cancelledAt: new Date(),
+        cancelledReason: reason || defaultReason,
+      },
+    })
+  );
+
+  const updated = await withDbRetry(() =>
+    prisma.consultation.findUnique({
+      where: { id: consultationId },
+      include: {
+        dietitian: true,
+        customer: {
+          select: { id: true, name: true, email: true },
+        },
+      },
+    })
+  );
+
+  return { consultation: updated, updated: true };
 }
 
 export async function getCustomerConsultations(customerId: string) {
@@ -423,6 +905,23 @@ export async function getConsultationById(consultationId: string, userId: string
   return consultation;
 }
 
+const ALLOWED_CONSULTATION_TRANSITIONS: Record<ConsultationStatus, ConsultationStatus[]> = {
+  [ConsultationStatus.PENDING]: [
+    ConsultationStatus.CONFIRMED,
+    ConsultationStatus.COMPLETED,
+    ConsultationStatus.CANCELLED,
+    ConsultationStatus.REJECTED,
+  ],
+  [ConsultationStatus.CONFIRMED]: [
+    ConsultationStatus.COMPLETED,
+    ConsultationStatus.CANCELLED,
+    ConsultationStatus.REJECTED,
+  ],
+  [ConsultationStatus.COMPLETED]: [],
+  [ConsultationStatus.CANCELLED]: [],
+  [ConsultationStatus.REJECTED]: [],
+};
+
 export async function updateConsultationStatus(
   consultationId: string,
   userId: string,
@@ -433,10 +932,49 @@ export async function updateConsultationStatus(
   const consultation = await getConsultationById(consultationId, userId, role);
   if (!consultation) throw new Error("Consultation not found.");
 
+  const isAdmin = role === "ADMIN" || role === "SUPER_ADMIN";
+  const isAssignedDietitian = consultation.dietitian.userId === userId;
+
+  if (!isAdmin && !isAssignedDietitian) {
+    // Customer (or non-assigned dietitian acting as customer) can only cancel
+    if (status !== ConsultationStatus.CANCELLED) {
+      throw new Error("Forbidden: Customers can only cancel consultations.");
+    }
+  } else {
+    if (status === ConsultationStatus.PENDING) {
+      throw new Error("Forbidden: Cannot revert consultation to PENDING.");
+    }
+  }
+
+  if (consultation.status === status) {
+    return consultation;
+  }
+
+  const allowedNext = ALLOWED_CONSULTATION_TRANSITIONS[consultation.status] || [];
+  if (!allowedNext.includes(status)) {
+    throw new Error(
+      `Invalid status transition from ${consultation.status} to ${status}.`
+    );
+  }
+
+  if (
+    (status === ConsultationStatus.CONFIRMED || status === ConsultationStatus.COMPLETED) &&
+    consultation.fee > 0 &&
+    consultation.paymentStatus !== PaymentStatus.PAID
+  ) {
+    throw new Error(
+      "Forbidden: Paid consultation cannot be confirmed or completed before payment is verified."
+    );
+  }
+
   const updateData: Prisma.ConsultationUpdateInput = { status };
-  if (status === ConsultationStatus.CANCELLED) {
+  if (status === ConsultationStatus.CANCELLED || status === ConsultationStatus.REJECTED) {
     updateData.cancelledAt = new Date();
-    updateData.cancelledReason = reason || "Cancelled by user";
+    updateData.cancelledReason =
+      reason || (status === ConsultationStatus.REJECTED ? "Rejected by dietitian" : "Cancelled by user");
+    if (consultation.paymentStatus === PaymentStatus.PENDING) {
+      updateData.paymentStatus = PaymentStatus.FAILED;
+    }
   } else if (status === ConsultationStatus.COMPLETED) {
     updateData.completedAt = new Date();
   }
@@ -504,6 +1042,7 @@ export async function sendConsultationMessage(data: {
 
 export async function saveDietPlan(data: {
   dietitianUserId: string;
+  userRole?: string;
   consultationId?: string;
   customerId: string;
   title: string;
@@ -529,13 +1068,62 @@ export async function saveDietPlan(data: {
     dietitianTip?: string;
   }>;
 }) {
+  const isAdmin = data.userRole === "ADMIN" || data.userRole === "SUPER_ADMIN";
+
   const profile = await withDbRetry(() =>
     prisma.dietitianProfile.findUnique({
       where: { userId: data.dietitianUserId },
     })
   );
 
-  if (!profile) {
+  let targetDietitianId = profile?.id;
+
+  if (!isAdmin) {
+    if (!profile) {
+      throw new Error("Forbidden: Dietitian profile required to author diet plans.");
+    }
+    if (!profile.isVerified || profile.verificationStatus !== DietitianVerificationStatus.APPROVED) {
+      throw new Error(
+        "Forbidden: Your dietitian profile must be verified and approved before authoring diet plans."
+      );
+    }
+
+    const consultationWhere: Prisma.ConsultationWhereInput = data.consultationId
+      ? {
+          id: data.consultationId,
+          dietitianId: profile.id,
+          customerId: data.customerId,
+          status: { notIn: [ConsultationStatus.CANCELLED, ConsultationStatus.REJECTED] },
+        }
+      : {
+          dietitianId: profile.id,
+          customerId: data.customerId,
+          status: { notIn: [ConsultationStatus.CANCELLED, ConsultationStatus.REJECTED] },
+        };
+
+    const validConsultation = await withDbRetry(() =>
+      prisma.consultation.findFirst({
+        where: consultationWhere,
+        select: { id: true },
+      })
+    );
+
+    if (!validConsultation) {
+      throw new Error(
+        "Forbidden: You can only author diet plans for customers with an active or completed consultation with you."
+      );
+    }
+  } else if (!targetDietitianId && data.consultationId) {
+    const consultation = await withDbRetry(() =>
+      prisma.consultation.findUnique({
+        where: { id: data.consultationId },
+        select: { dietitianId: true },
+      })
+    );
+    targetDietitianId = consultation?.dietitianId;
+  }
+
+  if (!targetDietitianId) {
     throw new Error("Dietitian profile required to author diet plans.");
   }
 
@@ -551,7 +1139,7 @@ export async function saveDietPlan(data: {
         data: {
           consultationId: data.consultationId,
           customerId: data.customerId,
-          dietitianId: profile.id,
+          dietitianId: targetDietitianId!,
           title: data.title,
           status: DietPlanStatus.ACTIVE,
           dailyCalorieTarget: data.dailyCalorieTarget,

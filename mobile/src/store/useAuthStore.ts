@@ -1,8 +1,11 @@
 import { useState, useEffect } from 'react';
+import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { cartActions } from './cartStore';
 import { API_BASE_URL } from '../config/api';
+
+const isWebPlatform = Platform?.OS === 'web';
 
 export interface NutritionGoalProfile {
   id?: string;
@@ -154,42 +157,22 @@ async function readTokenFromSecureStore(): Promise<string | null> {
       }
     }
   } catch (err) {
-    console.log('[readTokenFromSecureStore] SecureStore error, falling back to AsyncStorage:', err);
+    console.log('[readTokenFromSecureStore] SecureStore read error:', err);
   }
 
-  // 2. Try AsyncStorage backup keys (resilient across app swipe-kill)
-  try {
-    if (AsyncStorage && typeof AsyncStorage.getItem === 'function') {
-      for (const key of [...SECURE_STORE_TOKEN_KEYS, 'nutriflex_token', 'user_token']) {
-        const val = await AsyncStorage.getItem(key);
+  // 2. Web localStorage fallback (strictly web-only)
+  if (isWebPlatform && typeof localStorage !== 'undefined') {
+    for (const key of SECURE_STORE_TOKEN_KEYS) {
+      try {
+        const val = localStorage.getItem(key);
         if (val && typeof val === 'string' && val.trim().length > 0) {
           return val.trim();
         }
-      }
-      // Also check token embedded inside cached session
-      const rawSession = await AsyncStorage.getItem(ASYNC_STORAGE_SESSION_KEY);
-      if (rawSession) {
-        try {
-          const parsed = JSON.parse(rawSession);
-          if (parsed && parsed.token && typeof parsed.token === 'string' && parsed.token.trim().length > 0) {
-            return parsed.token.trim();
-          }
-        } catch {}
-      }
-    }
-  } catch {}
-
-  // 3. Web localStorage fallback
-  if (typeof localStorage !== 'undefined') {
-    for (const key of SECURE_STORE_TOKEN_KEYS) {
-      const val = localStorage.getItem(key);
-      if (val && typeof val === 'string' && val.trim().length > 0) {
-        return val.trim();
-      }
+      } catch {}
     }
   }
 
-  // 4. In-memory cache fallback
+  // 3. In-memory cache fallback
   for (const key of SECURE_STORE_TOKEN_KEYS) {
     const memVal = memoryCache.get(key);
     if (memVal && typeof memVal === 'string' && memVal.trim().length > 0) {
@@ -205,7 +188,7 @@ async function writeTokenToSecureStore(token: string): Promise<void> {
     memoryCache.set(key, token);
   }
 
-  if (typeof localStorage !== 'undefined') {
+  if (isWebPlatform && typeof localStorage !== 'undefined') {
     try {
       for (const key of SECURE_STORE_TOKEN_KEYS) {
         localStorage.setItem(key, token);
@@ -213,23 +196,12 @@ async function writeTokenToSecureStore(token: string): Promise<void> {
     } catch {}
   }
 
-  // Native Expo SecureStore
+  // Native Expo SecureStore (hardware-backed encrypted storage; never duplicate JWTs to AsyncStorage)
   try {
     if (SecureStore && typeof SecureStore.setItemAsync === 'function') {
       await Promise.allSettled(
         SECURE_STORE_TOKEN_KEYS.map((k) => SecureStore.setItemAsync(k, token))
       );
-    }
-  } catch {}
-
-  // AsyncStorage backup (persists across app task manager kills on Android)
-  try {
-    if (AsyncStorage && typeof AsyncStorage.setItem === 'function') {
-      await Promise.allSettled([
-        ...SECURE_STORE_TOKEN_KEYS.map((k) => AsyncStorage.setItem(k, token)),
-        AsyncStorage.setItem('nutriflex_token', token),
-        AsyncStorage.setItem('user_token', token),
-      ]);
     }
   } catch {}
 }
@@ -239,7 +211,7 @@ export async function clearSecureStoreToken(): Promise<void> {
     memoryCache.delete(key);
   }
 
-  if (typeof localStorage !== 'undefined') {
+  if (isWebPlatform && typeof localStorage !== 'undefined') {
     try {
       for (const key of SECURE_STORE_TOKEN_KEYS) {
         localStorage.removeItem(key);
@@ -260,6 +232,7 @@ export async function clearSecureStoreToken(): Promise<void> {
     }
   } catch {}
 
+  // Remove any legacy plaintext tokens from AsyncStorage
   try {
     if (AsyncStorage && typeof AsyncStorage.removeItem === 'function') {
       await Promise.allSettled([
@@ -372,12 +345,11 @@ export async function persistSession(params: {
     promises.push(writeTokenToSecureStore(token));
   }
 
-  // 2. Save { user, nutritionGoal, lastMode, token } in @react-native-async-storage/async-storage
+  // 2. Save non-secret { user, nutritionGoal, lastMode } in @react-native-async-storage/async-storage
   const sessionData: SessionCache = {
     user,
     nutritionGoal,
     lastMode,
-    token: token || undefined,
   };
   promises.push(writeItemToAsyncStorage(ASYNC_STORAGE_SESSION_KEY, sessionData));
   promises.push(writeItemToAsyncStorage('auth_session', sessionData));
@@ -513,7 +485,6 @@ export const authActions = {
         user = session.user || null;
         nutritionGoal = session.nutritionGoal || null;
         if (session.lastMode) lastMode = session.lastMode;
-        if (!token && session.token) token = session.token;
       }
 
       // 2. Resilient fallbacks for individual keys

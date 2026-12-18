@@ -1,0 +1,39 @@
+appId: com.nutriflexs.mobile
+---
+- launchApp:
+    clearState: false
+
+# Verify Order food tab is selected
+- assertVisible: "Order food"
+- tapOn: "Order food"
+
+# Browse items on menu
+- assertVisible: "Ready in ~5 min"
+- scroll
+
+# Add first available food item to cart
+- tapOn:
+    text: "ADD"
+    index: 0
+
+# Quantity stepper should appear
+- assertVisible: "1"
+
+# Tap floating cart bar or Cart button
+- tapOn: "View Cart"
+
+# Cart screen verification
+- assertVisible: "Your Order Summary"
+- assertVisible: "Pickup Slot"
+
+# Select 15 minute slot
+- tapOn: "In 15 mins"
+
+# Assert bill details from server calculation
+- assertVisible: "Item Total"
+- assertVisible: "GST (5%)"
+- assertVisible: "Total Payable"
+
+# Test diary auto-log toggle
+- tapOn: "Log to my diary"
+- assertVisible: "Will add to today's macros"

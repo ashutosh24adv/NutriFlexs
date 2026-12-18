@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { resetPasswordSchema } from "@/lib/validations/auth.schema";
 import { verifyAndResetPassword } from "@/lib/password-reset";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   const clientIp = getClientIp(request);
 
   // 1. Sliding window rate limiting: max 10 reset attempts per 15 minutes per IP
-  const rateLimit = checkRateLimit({
+  const rateLimit = await checkDistributedRateLimit({
     key: `reset-password:${clientIp}`,
     maxRequests: 10,
     windowMs: 15 * 60 * 1000,

@@ -1,4 +1,19 @@
-import { Prisma } from "@prisma/client";
+import { DietGoal, Prisma } from "@prisma/client";
+
+const ALLOWED_DIET_GOALS = new Set<DietGoal>([
+  "WEIGHT_LOSS",
+  "WEIGHT_GAIN",
+  "WEIGHT_MAINTENANCE",
+]);
+
+export function parseDietGoal(raw?: string | null): DietGoal | null {
+  if (!raw || typeof raw !== "string") return null;
+  const normalized = raw.trim().toUpperCase().replace(/[-\s]+/g, "_");
+  if (ALLOWED_DIET_GOALS.has(normalized as DietGoal)) {
+    return normalized as DietGoal;
+  }
+  return null;
+}
 
 /**
  * Centralized Dietary Filter Service for NutriFlexs
@@ -45,18 +60,20 @@ export function buildProductDietaryWhere(options?: DietaryFilterOptions): Prisma
     where.isFeatured = true;
   }
 
-  // Diet Goal Classification Filtering
+  // Diet Goal Classification Filtering (strict enum allowlist)
   if (options?.dietGoal && options.dietGoal !== "all" && options.dietGoal !== "ALL") {
-    const normalizedGoal = options.dietGoal.toUpperCase().replace(/[-\s]+/g, "_");
-    where.dietGoals = {
-      some: {
-        goal: normalizedGoal as any,
-      },
-    };
+    const validGoal = parseDietGoal(options.dietGoal);
+    if (validGoal) {
+      where.dietGoals = {
+        some: {
+          goal: validGoal,
+        },
+      };
+    }
   }
 
   if (options?.search) {
-    const query = options.search.trim().toLowerCase();
+    const query = options.search.trim().toLowerCase().slice(0, 120);
     where.OR = [
       { name: { contains: query, mode: "insensitive" } },
       { description: { contains: query, mode: "insensitive" } },

@@ -239,6 +239,12 @@ export async function upsertKitchenInventoryItem(params: {
 
   const trimmedName = ingredientName.trim();
   const parsedExpiry = expiryDate ? new Date(expiryDate) : null;
+  if (parsedExpiry && isNaN(parsedExpiry.getTime())) {
+    throw new Error("Invalid expiryDate value.");
+  }
+  if (parsedExpiry && isNaN(parsedExpiry.getTime())) {
+    throw new Error("Invalid expiryDate value.");
+  }
 
   return await prisma.$transaction(async (tx) => {
     // 1. Find or create ingredient
@@ -381,6 +387,9 @@ export async function receiveKitchenStock(params: {
   }
 
   const parsedExpiry = expiryDate ? new Date(expiryDate) : null;
+  if (parsedExpiry && isNaN(parsedExpiry.getTime())) {
+    throw new Error("Invalid expiryDate value.");
+  }
   const totalCost = Math.round(quantityReceived * costPerUnit * 100) / 100;
   const receiptNumber = `REC-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`;
 
@@ -639,13 +648,19 @@ export async function getKitchenMovements(params: {
   }
 
   if (startDate || endDate) {
-    where.createdAt = {};
-    if (startDate) where.createdAt.gte = new Date(startDate);
+    const createdAtFilter: { gte?: Date; lte?: Date } = {};
+    if (startDate) {
+      const start = new Date(startDate);
+      if (isNaN(start.getTime())) throw new Error("Invalid startDate value.");
+      createdAtFilter.gte = start;
+    }
     if (endDate) {
       const end = new Date(endDate);
+      if (isNaN(end.getTime())) throw new Error("Invalid endDate value.");
       end.setHours(23, 59, 59, 999);
-      where.createdAt.lte = end;
+      createdAtFilter.lte = end;
     }
+    where.createdAt = createdAtFilter;
   }
 
   const [total, movements] = await Promise.all([
@@ -698,13 +713,19 @@ export async function getKitchenWastages(params: {
   const where: any = { outletId };
 
   if (startDate || endDate) {
-    where.createdAt = {};
-    if (startDate) where.createdAt.gte = new Date(startDate);
+    const createdAtFilter: { gte?: Date; lte?: Date } = {};
+    if (startDate) {
+      const start = new Date(startDate);
+      if (isNaN(start.getTime())) throw new Error("Invalid startDate value.");
+      createdAtFilter.gte = start;
+    }
     if (endDate) {
       const end = new Date(endDate);
+      if (isNaN(end.getTime())) throw new Error("Invalid endDate value.");
       end.setHours(23, 59, 59, 999);
-      where.createdAt.lte = end;
+      createdAtFilter.lte = end;
     }
+    where.createdAt = createdAtFilter;
   }
 
   const [total, wastages] = await Promise.all([

@@ -1,5 +1,5 @@
 import { prisma, withDbRetry } from "@/lib/prisma";
-import { OrderStatus, KitchenMovementType } from "@prisma/client";
+import { OrderStatus, KitchenMovementType, PaymentStatus } from "@prisma/client";
 import { syncCompletedOrderToNutritionDiary } from "@/services/nutrition.service";
 import { reversePurchaseFuelPoints } from "@/services/rewards.service";
 
@@ -193,6 +193,7 @@ export async function updateKitchenOrderStatusWithInventory(params: {
           },
         },
         inventoryReservations: true,
+        payment: true,
       },
     });
 
@@ -208,6 +209,68 @@ export async function updateKitchenOrderStatusWithInventory(params: {
     // Check for duplicate transitions
     if (prevStatus === newStatus) {
       return { success: true, order, alreadyInStatus: true };
+    }
+
+    // Prevent transitions out of terminal order statuses
+    if (prevStatus === OrderStatus.COMPLETED) {
+      throw new Error("Cannot change status of an already COMPLETED order.");
+    }
+    if (prevStatus === OrderStatus.CANCELLED) {
+      throw new Error("Cannot change status of an already CANCELLED order.");
+    }
+
+    // Prevent marking unpaid RAZORPAY/ONLINE/WALLET orders COMPLETED before payment verification
+    const normalizedMethod = (order.paymentMethod || order.payment?.method || "RAZORPAY").toUpperCase();
+    const isCashOrder =
+      normalizedMethod === "CASH" ||
+      normalizedMethod === "COD" ||
+      normalizedMethod === "PAY_AT_COUNTER";
+    if (
+      newStatus === OrderStatus.COMPLETED &&
+      !isCashOrder &&
+      order.paymentStatus !== PaymentStatus.PAID
+    ) {
+      throw new Error("Cannot mark an unpaid order as COMPLETED before payment is verified.");
+    }
+
+    const shouldMarkRefunded =
+      newStatus === OrderStatus.CANCELLED && order.paymentStatus === PaymentStatus.PAID;
+
+    let walletRefundAmount = 0;
+    if (shouldMarkRefunded) {
+      if (order.paymentMethod === "WALLET" || order.payment?.method === "WALLET") {
+        const amt = order.payment?.amount ?? order.totalAmount;
+        if (typeof amt === "number" && Number.isFinite(amt) && amt > 0) {
+          walletRefundAmount = amt;
+        }
+      } else if (order.paymentMethod?.startsWith("PARTIAL_WALLET:")) {
+        const parsed = parseFloat(order.paymentMethod.replace("PARTIAL_WALLET:", ""));
+        if (Number.isFinite(parsed) && parsed > 0) {
+          walletRefundAmount = parsed;
+        }
+      } else if (order.payment?.method?.startsWith("RAZORPAY_WALLET:")) {
+        const parsed = parseFloat(order.payment.method.replace("RAZORPAY_WALLET:", ""));
+        if (Number.isFinite(parsed) && parsed > 0) {
+          walletRefundAmount = parsed;
+        }
+      }
+    }
+
+    // Atomically claim the status (and refund status) transition to prevent concurrent double-refunds/consumption
+    const transitionClaim = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        status: prevStatus,
+        paymentStatus: order.paymentStatus,
+      },
+      data: {
+        status: newStatus,
+        ...(shouldMarkRefunded ? { paymentStatus: PaymentStatus.REFUNDED } : {}),
+      },
+    });
+
+    if (transitionClaim.count === 0) {
+      throw new Error("Order status changed concurrently. Please refresh and retry.");
     }
 
     // 2. INVENTORY LIFECYCLE MANAGEMENT
@@ -370,10 +433,26 @@ export async function updateKitchenOrderStatusWithInventory(params: {
       }
     }
 
-    // 3. Update the Order record
-    const updatedOrder = await tx.order.update({
+    // 3. Refund Payment & Wallet passBalance atomically if cancelling a PAID order
+    if (shouldMarkRefunded) {
+      await tx.payment.updateMany({
+        where: { orderId: order.id, status: PaymentStatus.PAID },
+        data: { status: PaymentStatus.REFUNDED },
+      });
+
+      if (walletRefundAmount > 0) {
+        await tx.user.update({
+          where: { id: order.userId },
+          data: {
+            passBalance: { increment: walletRefundAmount },
+          },
+        });
+      }
+    }
+
+    // 4. Fetch updated Order record
+    const updatedOrder = await tx.order.findUniqueOrThrow({
       where: { id: order.id },
-      data: { status: newStatus },
       include: {
         items: { include: { product: true } },
         user: { select: { id: true, name: true, email: true, phone: true } },
@@ -386,6 +465,7 @@ export async function updateKitchenOrderStatusWithInventory(params: {
       order: updatedOrder,
       previousStatus: prevStatus,
       newStatus,
+      walletRefunded: walletRefundAmount,
     };
   }, { maxWait: 15000, timeout: 30000 });
 

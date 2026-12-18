@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { safeErrorResponse } from "@/lib/api-security";
 import { logWaterSchema } from "@/lib/validations/nutrition.schema";
 import { addWaterEntry, deleteWaterEntry } from "@/services/nutrition.service";
 import { prisma, withDbRetry } from "@/lib/prisma";
@@ -37,12 +38,8 @@ export async function GET(req: NextRequest) {
       totalMl,
       entries,
     });
-  } catch (error: any) {
-    console.error("Error fetching water entries:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to fetch water entries" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to fetch water entries", 500);
   }
 }
 
@@ -75,12 +72,8 @@ export async function POST(req: NextRequest) {
       waterGoalMl: result.waterGoalMl,
       entries: result.entries,
     });
-  } catch (error: any) {
-    console.error("Error logging water entry:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to log water intake" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to log water intake", 500);
   }
 }
 
@@ -122,11 +115,7 @@ export async function DELETE(req: NextRequest) {
       totalMl: result.totalMl,
       entries: result.entries,
     });
-  } catch (error: any) {
-    console.error("Error deleting water entry:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to delete water entry" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to delete water entry", 500);
   }
 }

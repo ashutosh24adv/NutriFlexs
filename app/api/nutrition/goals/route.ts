@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { safeErrorResponse } from "@/lib/api-security";
 import { updateNutritionGoalSchema } from "@/lib/validations/nutrition.schema";
 import { getNutritionGoals, upsertNutritionGoals } from "@/services/nutrition.service";
 
@@ -23,12 +24,8 @@ export async function GET() {
       success: true,
       goals,
     });
-  } catch (error: any) {
-    console.error("Error fetching nutrition goals:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to fetch nutrition goals" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to fetch nutrition goals", 500);
   }
 }
 
@@ -57,12 +54,8 @@ export async function PUT(req: NextRequest) {
       success: true,
       goals: updated,
     });
-  } catch (error: any) {
-    console.error("Error updating nutrition goals:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to update nutrition goals" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to update nutrition goals", 500);
   }
 }
 

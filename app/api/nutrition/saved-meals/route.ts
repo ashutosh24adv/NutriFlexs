@@ -1,7 +1,33 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
+import { z } from "zod";
 import { authOptions } from "@/lib/auth";
+import { safeErrorResponse } from "@/lib/api-security";
 import { getSavedMeals, createSavedMeal } from "@/services/nutrition.service";
+
+const savedMealItemSchema = z.object({
+  foodName: z.string().trim().min(1, "Item foodName is required").max(120),
+  foodItemId: z.string().trim().max(100).nullable().optional(),
+  foodVariantId: z.string().trim().max(100).nullable().optional(),
+  productId: z.string().trim().max(100).nullable().optional(),
+  quantity: z.coerce.number().finite().positive().max(100),
+  unit: z.string().trim().min(1).max(40).default("serving"),
+  calories: z.coerce.number().finite().min(0).max(10000),
+  protein: z.coerce.number().finite().min(0).max(1000),
+  carbohydrates: z.coerce.number().finite().min(0).max(1500),
+  fat: z.coerce.number().finite().min(0).max(1000),
+  caloriesPer100g: z.coerce.number().finite().min(0).max(1000).optional(),
+  servingWeightGrams: z.coerce.number().finite().positive().max(5000).optional(),
+});
+
+const savedMealSchema = z.object({
+  name: z.string().trim().min(1, "Meal name is required").max(120),
+  description: z.string().trim().max(300).optional(),
+  items: z
+    .array(savedMealItemSchema)
+    .min(1, "A saved meal must contain at least one food item")
+    .max(50),
+});
 
 export async function GET() {
   try {
@@ -17,12 +43,8 @@ export async function GET() {
       success: true,
       meals,
     });
-  } catch (error: any) {
-    console.error("Error fetching saved meals:", error);
-    return NextResponse.json(
-      { success: false, error: "Failed to load saved meals" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to load saved meals", 500);
   }
 }
 
@@ -37,32 +59,35 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
-    if (!body.name || !body.name.trim()) {
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
       return NextResponse.json(
-        { success: false, error: "Meal name is required" },
-        { status: 400 }
-      );
-    }
-    if (!Array.isArray(body.items) || body.items.length === 0) {
-      return NextResponse.json(
-        { success: false, error: "A saved meal must contain at least one food item" },
+        { success: false, error: "Invalid JSON payload" },
         { status: 400 }
       );
     }
 
-    const meal = await createSavedMeal(userId, body);
+    const parsed = savedMealSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: parsed.error.issues[0]?.message || "Invalid saved meal payload",
+        },
+        { status: 400 }
+      );
+    }
+
+    const meal = await createSavedMeal(userId, parsed.data);
 
     return NextResponse.json({
       success: true,
       meal,
     });
-  } catch (error: any) {
-    console.error("Error creating saved meal:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to create saved meal" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to create saved meal", 500);
   }
 }
 

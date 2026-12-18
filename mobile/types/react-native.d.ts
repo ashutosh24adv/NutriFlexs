@@ -1,5 +1,9 @@
 import * as React from 'react';
 
+declare global {
+  const __DEV__: boolean;
+}
+
 declare module 'react-native' {
   export interface ViewStyle {
     flex?: number;

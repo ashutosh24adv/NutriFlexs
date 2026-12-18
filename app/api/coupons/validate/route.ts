@@ -2,14 +2,14 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 import { safeErrorResponse } from "@/lib/api-security";
 
 export async function POST(request: Request) {
   const clientIp = getClientIp(request);
 
   // Rate limiting: Max 20 coupon validations per IP per 5 minutes to prevent dictionary attacks
-  const rateLimit = checkRateLimit({
+  const rateLimit = await checkDistributedRateLimit({
     key: `coupon_validate:${clientIp}`,
     maxRequests: 20,
     windowMs: 5 * 60 * 1000,

@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 import { forgotPasswordSchema } from "@/lib/validations/auth.schema";
 import { createPasswordResetToken } from "@/lib/password-reset";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   const clientIp = getClientIp(request);
 
   // 1. Sliding window rate limiting: max 5 requests per 15 minutes per IP
-  const rateLimit = checkRateLimit({
+  const rateLimit = await checkDistributedRateLimit({
     key: `forgot-password:${clientIp}`,
     maxRequests: 5,
     windowMs: 15 * 60 * 1000,
@@ -38,20 +38,13 @@ export async function POST(request: Request) {
     }
 
     const { email } = parsed.data;
-    const result = await createPasswordResetToken(email);
+    await createPasswordResetToken(email);
 
+    // Always return a generic response without leaking emailConfigured, emailNotice, or devToken
     return NextResponse.json({
       success: true,
       message:
-        "If an account is associated with this email address, password reset instructions have been generated.",
-      emailConfigured: result.emailConfigured,
-      ...(!result.emailConfigured
-        ? {
-            emailNotice:
-              "Email transport is not configured on this server. Contact system administrator for direct credential assistance.",
-          }
-        : {}),
-      ...(result.devToken ? { devToken: result.devToken } : {}),
+        "If an account is associated with this email address, password reset instructions have been sent.",
     });
   } catch (error: any) {
     console.error("Forgot password processing error:", error?.message || error);

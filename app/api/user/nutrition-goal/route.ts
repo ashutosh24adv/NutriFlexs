@@ -2,10 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { safeErrorResponse } from "@/lib/api-security";
 import {
   getUserNutritionGoal,
   updateUserWeight,
   updateUserCustomGoal,
+  isValidTimeZone,
+  isValidDateKey,
 } from "@/services/nutrition-goal.service";
 
 export const dynamic = "force-dynamic";
@@ -34,8 +37,21 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    const timeZone = searchParams.get("timeZone") || "Asia/Kolkata";
+    const timeZoneParam = searchParams.get("timeZone");
+    const timeZone = timeZoneParam || "Asia/Kolkata";
+    if (timeZoneParam && !isValidTimeZone(timeZoneParam)) {
+      return NextResponse.json(
+        { success: false, error: "Invalid timeZone parameter." },
+        { status: 400 }
+      );
+    }
     const dateStr = searchParams.get("date") || undefined;
+    if (dateStr && !isValidDateKey(dateStr)) {
+      return NextResponse.json(
+        { success: false, error: "Invalid date parameter. Expected YYYY-MM-DD." },
+        { status: 400 }
+      );
+    }
 
     const nutritionData = await getUserNutritionGoal(user.id, timeZone, dateStr);
 
@@ -43,12 +59,8 @@ export async function GET(req: NextRequest) {
       success: true,
       data: nutritionData,
     });
-  } catch (error: any) {
-    console.error("Error fetching nutrition goal:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to fetch nutrition goal" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to fetch nutrition goal", 500);
   }
 }
 
@@ -79,7 +91,7 @@ export async function POST(req: NextRequest) {
 
     if (action === "set_weight" || typeof weightKg === "number" || (typeof weightKg === "string" && !isNaN(Number(weightKg)))) {
       const numWeight = Number(weightKg);
-      if (isNaN(numWeight) || numWeight <= 0 || numWeight > 500) {
+      if (!Number.isFinite(numWeight) || numWeight <= 0 || numWeight > 500) {
         return NextResponse.json(
           { success: false, error: "Please enter a valid positive weight in kg." },
           { status: 400 }
@@ -94,7 +106,7 @@ export async function POST(req: NextRequest) {
       (typeof proteinGoal === "string" && !isNaN(Number(proteinGoal)))
     ) {
       const targetGoal = Number(customDailyProteinGoal ?? proteinGoal);
-      if (isNaN(targetGoal) || targetGoal <= 0 || targetGoal > 600) {
+      if (!Number.isFinite(targetGoal) || targetGoal <= 0 || targetGoal > 600) {
         return NextResponse.json(
           { success: false, error: "Please enter a valid positive daily protein target in grams." },
           { status: 400 }
@@ -108,21 +120,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const updatedData = await getUserNutritionGoal(
-      user.id,
-      timeZone || "Asia/Kolkata"
-    );
+    const safeTz =
+      typeof timeZone === "string" && isValidTimeZone(timeZone)
+        ? timeZone
+        : "Asia/Kolkata";
+    const updatedData = await getUserNutritionGoal(user.id, safeTz);
 
     return NextResponse.json({
       success: true,
       data: updatedData,
       message: "Nutrition goal updated successfully",
     });
-  } catch (error: any) {
-    console.error("Error updating nutrition goal:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to update nutrition goal" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to update nutrition goal", 500);
   }
 }

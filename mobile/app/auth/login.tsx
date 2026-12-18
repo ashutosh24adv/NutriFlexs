@@ -7,6 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import {
@@ -37,10 +38,58 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [forgotLoading, setForgotLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
+
+  const handleForgotPassword = async () => {
+    if (forgotLoading) return;
+    setErrorMessage(null);
+    setInfoMessage(null);
+
+    const trimmed = emailOrPhone.trim();
+    if (!trimmed || !trimmed.includes('@')) {
+      setErrorMessage('Please enter your registered email address above to reset your password.');
+      triggerHaptic('warning');
+      return;
+    }
+
+    setForgotLoading(true);
+    triggerHaptic('light');
+
+    try {
+      const res = await mobileApiRequest<{ success?: boolean; message?: string }>(
+        '/api/auth/forgot-password',
+        {
+          method: 'POST',
+          body: JSON.stringify({ email: trimmed.toLowerCase() }),
+        }
+      );
+
+      if (!res.ok) {
+        setErrorMessage(
+          res.error || 'Unable to process password reset request right now. Please try again later.'
+        );
+        triggerHaptic('warning');
+        return;
+      }
+
+      const genericMessage =
+        'If an account is associated with this email address, password reset instructions have been sent.';
+      setInfoMessage(genericMessage);
+      triggerHaptic('success');
+      Alert.alert('Password Reset', genericMessage);
+    } catch {
+      setErrorMessage('Could not connect to server. Please check your network.');
+      triggerHaptic('warning');
+    } finally {
+      setForgotLoading(false);
+    }
+  };
 
   const handleLogin = async () => {
     setErrorMessage(null);
+    setInfoMessage(null);
 
     if (!emailOrPhone.trim()) {
       setErrorMessage('Please enter your email or phone number');
@@ -202,6 +251,14 @@ export default function LoginScreen() {
           </View>
         )}
 
+        {/* Info / Password Reset Confirmation */}
+        {infoMessage && (
+          <View style={styles.infoBanner}>
+            <Check size={18} color="#1D4D3E" />
+            <Text style={styles.infoText}>{infoMessage}</Text>
+          </View>
+        )}
+
         {/* Login Credentials Card */}
         <View style={styles.card}>
           {/* Email or Phone */}
@@ -272,12 +329,12 @@ export default function LoginScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              onPress={() => {
-                triggerHaptic('light');
-                alert('A password reset link has been dispatched to your email.');
-              }}
+              onPress={handleForgotPassword}
+              disabled={forgotLoading}
             >
-              <Text style={styles.forgotText}>Forgot password?</Text>
+              <Text style={styles.forgotText}>
+                {forgotLoading ? 'Sending...' : 'Forgot password?'}
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -391,6 +448,23 @@ const styles = StyleSheet.create({
   errorText: {
     fontSize: 13,
     color: '#DC2626',
+    flex: 1,
+  },
+  infoBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 16,
+    gap: 8,
+  },
+  infoText: {
+    fontSize: 13,
+    color: '#1D4D3E',
     flex: 1,
   },
   card: {

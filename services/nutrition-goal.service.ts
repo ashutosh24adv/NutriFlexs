@@ -11,22 +11,49 @@ export interface NutritionGoalData {
   isCustomGoal: boolean;
 }
 
+const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Validates an IANA timeZone identifier safely without throwing RangeError.
+ */
+export function isValidTimeZone(timeZone: string): boolean {
+  if (!timeZone || typeof timeZone !== "string" || timeZone.length > 64) {
+    return false;
+  }
+  try {
+    new Intl.DateTimeFormat("en-CA", { timeZone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function isValidDateKey(dateStr?: string | null): boolean {
+  if (!dateStr || !DATE_KEY_REGEX.test(dateStr)) return false;
+  const parsed = new Date(`${dateStr}T00:00:00Z`);
+  return !isNaN(parsed.getTime()) && parsed.toISOString().startsWith(dateStr);
+}
+
 /**
  * Calculates start and end of day in UTC for a given timezone or date.
  * Defaults to Asia/Kolkata (IST, UTC+5:30) as standard for NutriFlexs gym kiosks.
  */
 export function getLocalDayBounds(timeZone = "Asia/Kolkata", specificDateStr?: string) {
+  const safeTimeZone = isValidTimeZone(timeZone) ? timeZone : "Asia/Kolkata";
   const now = new Date();
-  
+
   // Format current date in target timezone as YYYY-MM-DD
   const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
+    timeZone: safeTimeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
   });
-  
-  const targetDateStr = specificDateStr || formatter.format(now);
+
+  const targetDateStr =
+    specificDateStr && isValidDateKey(specificDateStr)
+      ? specificDateStr
+      : formatter.format(now);
   const [yearStr, monthStr, dayStr] = targetDateStr.split("-");
   const year = parseInt(yearStr, 10);
   const month = parseInt(monthStr, 10) - 1;
@@ -44,10 +71,10 @@ export function getLocalDayBounds(timeZone = "Asia/Kolkata", specificDateStr?: s
     return date.getTime() - localDate.getTime();
   };
 
-  const startOffset = getTzOffsetMs(startLocalAsUtc, timeZone);
+  const startOffset = getTzOffsetMs(startLocalAsUtc, safeTimeZone);
   const startOfDay = new Date(startLocalAsUtc.getTime() + startOffset);
 
-  const endOffset = getTzOffsetMs(endLocalAsUtc, timeZone);
+  const endOffset = getTzOffsetMs(endLocalAsUtc, safeTimeZone);
   const endOfDay = new Date(endLocalAsUtc.getTime() + endOffset);
 
   return { startOfDay, endOfDay, dateStr: targetDateStr };

@@ -32,7 +32,11 @@ const adminActionSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
-async function requireAdminSession() {
+type AdminSessionResult =
+  | { error: NextResponse; userId?: never }
+  | { error?: never; userId: string };
+
+async function requireAdminSession(): Promise<AdminSessionResult> {
   const session = await getServerSession(authOptions);
   const sessionUser = session?.user as { id?: string; role?: string } | undefined;
   if (!sessionUser?.id) {
@@ -82,7 +86,9 @@ async function handleAdminMutation(request: Request) {
     const { action, payload } = parsed.data;
 
     if (action === "update_rule") {
-      const updated = await adminUpdateRewardRule(payload);
+      const updated = await adminUpdateRewardRule(
+        payload as Parameters<typeof adminUpdateRewardRule>[0]
+      );
       return NextResponse.json({ success: true, data: updated });
     }
 

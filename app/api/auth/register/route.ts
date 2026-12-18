@@ -4,17 +4,24 @@ import { Prisma, Role } from "@prisma/client";
 import { hashPassword } from "@/lib/password";
 import { validateAndConsumeStaffCode } from "@/lib/staff-access-codes";
 import { registerSchema } from "@/lib/validations/auth.schema";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   const clientIp = getClientIp(request);
 
   // 1. Rate limiting: Max 20 registration attempts per IP per 15 minutes
-  const rateLimit = checkRateLimit({
-    key: `register:${clientIp}`,
-    maxRequests: 20,
-    windowMs: 15 * 60 * 1000,
-  });
+  const rateLimit =
+    typeof checkDistributedRateLimit === "function"
+      ? await checkDistributedRateLimit({
+          key: `register:${clientIp}`,
+          maxRequests: 20,
+          windowMs: 15 * 60 * 1000,
+        })
+      : checkRateLimit({
+          key: `register:${clientIp}`,
+          maxRequests: 20,
+          windowMs: 15 * 60 * 1000,
+        });
 
   if (!rateLimit.allowed) {
     return NextResponse.json(
@@ -122,11 +129,24 @@ export async function POST(request: Request) {
         const validation = await validateAndConsumeStaffCode({
           code: providedCode,
           requiredRole: Role.KITCHEN,
+          requestedOutletId: outletId.trim(),
           tx,
         });
 
         if (!validation.valid) {
           throw new Error(validation.error || "Invalid or unauthorized kitchen access code.");
+        }
+
+        const assignedOutletId = validation.outletId || foundOutlet.id;
+        const assignedOutlet =
+          assignedOutletId === foundOutlet.id
+            ? foundOutlet
+            : await tx.outlet.findFirst({
+                where: { id: assignedOutletId, isActive: true },
+              });
+
+        if (!assignedOutlet) {
+          throw new Error("Selected kitchen outlet is invalid or inactive.");
         }
 
         return await tx.user.create({
@@ -136,8 +156,8 @@ export async function POST(request: Request) {
             phone: phone ? phone.trim() : null,
             passwordHash: hashedPassword,
             role: Role.KITCHEN,
-            selectedOutletId: foundOutlet.id,
-            selectedGymId: foundOutlet.gymId,
+            selectedOutletId: assignedOutlet.id,
+            selectedGymId: assignedOutlet.gymId,
             streakDays: 1,
             proteinGoalGrams: 120,
           },

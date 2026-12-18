@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
+import { safeErrorResponse } from "@/lib/api-security";
 import { createCustomFoodSchema } from "@/lib/validations/nutrition.schema";
 import { createCustomFood } from "@/services/nutrition.service";
 
@@ -29,12 +30,8 @@ export async function POST(req: NextRequest) {
       success: true,
       food: newFood,
     });
-  } catch (error: any) {
-    console.error("Error creating custom food:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to create custom food" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to create custom food", 500);
   }
 }
 

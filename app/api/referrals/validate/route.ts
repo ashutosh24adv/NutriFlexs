@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 import { safeErrorResponse } from "@/lib/api-security";
 import { validateReferralSchema } from "@/lib/validations/cart.schema";
 import { validateTrainerReferralServerSide } from "@/services/cart.service";
@@ -9,7 +9,7 @@ import { validateTrainerReferralServerSide } from "@/services/cart.service";
 export async function POST(request: Request) {
   const clientIp = getClientIp(request);
 
-  const rateLimit = checkRateLimit({
+  const rateLimit = await checkDistributedRateLimit({
     key: `referral_validate:${clientIp}`,
     maxRequests: 20,
     windowMs: 5 * 60 * 1000,

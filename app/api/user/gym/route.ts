@@ -2,57 +2,62 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { safeErrorResponse } from "@/lib/api-security";
 import { z } from "zod";
 
 const updateGymSchema = z.object({
-  gymId: z.string().min(1, "Gym ID is required"),
-  outletId: z.string().min(1, "Outlet ID is required"),
+  gymId: z.string().trim().min(1, "Gym ID is required").max(100),
+  outletId: z.string().trim().min(1, "Outlet ID is required").max(100),
 });
 
 export async function GET() {
-  const session = await getServerSession(authOptions);
-  if (!session?.user?.email) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.email) {
+      return NextResponse.json({
+        success: true,
+        selectedGymId: null,
+        selectedOutletId: null,
+        gym: null,
+        outlet: null,
+      });
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { email: session.user.email.toLowerCase().trim() },
+      select: {
+        selectedGymId: true,
+        selectedOutletId: true,
+        selectedGym: {
+          select: {
+            id: true,
+            name: true,
+            address: true,
+            city: true,
+          },
+        },
+        selectedOutlet: {
+          select: {
+            id: true,
+            name: true,
+            address: true,
+            phone: true,
+            isAvailable: true,
+          },
+        },
+      },
+    });
+
     return NextResponse.json({
       success: true,
-      selectedGymId: null,
-      selectedOutletId: null,
-      gym: null,
-      outlet: null,
+      selectedGymId: user?.selectedGymId || null,
+      selectedOutletId: user?.selectedOutletId || null,
+      gym: user?.selectedGym || null,
+      outlet: user?.selectedOutlet || null,
     });
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to load gym preferences", 500);
   }
-
-  const user = await prisma.user.findUnique({
-    where: { email: session.user.email.toLowerCase().trim() },
-    select: {
-      selectedGymId: true,
-      selectedOutletId: true,
-      selectedGym: {
-        select: {
-          id: true,
-          name: true,
-          address: true,
-          city: true,
-        },
-      },
-      selectedOutlet: {
-        select: {
-          id: true,
-          name: true,
-          address: true,
-          phone: true,
-          isAvailable: true,
-        },
-      },
-    },
-  });
-
-  return NextResponse.json({
-    success: true,
-    selectedGymId: user?.selectedGymId || null,
-    selectedOutletId: user?.selectedOutletId || null,
-    gym: user?.selectedGym || null,
-    outlet: user?.selectedOutlet || null,
-  });
 }
 
 export async function POST(req: NextRequest) {
@@ -115,11 +120,7 @@ export async function POST(req: NextRequest) {
       gym: outlet.gym,
       outlet,
     });
-  } catch (error: any) {
-    console.error("Failed to update user gym preference:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to update gym selection" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to update gym selection", 500);
   }
 }

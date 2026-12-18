@@ -205,7 +205,8 @@ export async function assertCanScanMeal(userId: string) {
 }
 
 /**
- * Atomically increments the AI scan usage counter and records a usage record.
+ * Atomically increments the AI scan usage counter while enforcing the plan's scan quota cap,
+ * and records a usage record. Concurrent requests cannot bypass the allowance.
  */
 export async function recordAiScanUsage(
   userId: string,
@@ -213,16 +214,66 @@ export async function recordAiScanUsage(
   metadata?: Record<string, any>
 ) {
   return await prisma.$transaction(async (tx) => {
-    // 1. Increment subscription count
-    const updatedSub = await tx.subscription.update({
+    const now = new Date();
+
+    // 1. Load subscription + plan inside the transaction to verify eligibility and cap
+    const sub = await tx.subscription.findUnique({
       where: { id: subscriptionId },
-      data: {
-        aiScansUsed: { increment: 1 },
-      },
       include: { plan: true },
     });
 
-    // 2. Insert usage record
+    if (!sub || sub.userId !== userId || sub.status !== SubscriptionStatus.ACTIVE || sub.endDate < now) {
+      throw new EntitlementError(
+        "Active subscription required to record AI scan usage.",
+        403,
+        "PLAN_REQUIRED"
+      );
+    }
+
+    const planType = sub.plan.planType;
+    const canAccessAiScan =
+      planType === SubscriptionPlanType.NUTRITION_PASS ||
+      planType === SubscriptionPlanType.ALL_ACCESS_PASS ||
+      (planType === SubscriptionPlanType.LEGACY && sub.plan.hasAiScan);
+
+    if (!canAccessAiScan || sub.plan.aiScanAllowance <= 0) {
+      throw new EntitlementError(
+        "AI meal scanning is not enabled on your current subscription plan.",
+        403,
+        "FEATURE_DISABLED"
+      );
+    }
+
+    const allowance = sub.plan.aiScanAllowance;
+
+    // 2. Atomic conditional increment: enforces aiScansUsed < allowance under row lock
+    const updated = await tx.subscription.updateMany({
+      where: {
+        id: subscriptionId,
+        userId,
+        status: SubscriptionStatus.ACTIVE,
+        endDate: { gte: now },
+        aiScansUsed: { lt: allowance },
+      },
+      data: {
+        aiScansUsed: { increment: 1 },
+      },
+    });
+
+    if (updated.count === 0) {
+      throw new EntitlementError(
+        `You have reached your monthly allowance of ${allowance} AI scans.`,
+        403,
+        "QUOTA_EXHAUSTED"
+      );
+    }
+
+    const updatedSub = await tx.subscription.findUniqueOrThrow({
+      where: { id: subscriptionId },
+      include: { plan: true },
+    });
+
+    // 3. Insert usage record
     const usage = await tx.subscriptionUsageRecord.create({
       data: {
         subscriptionId,

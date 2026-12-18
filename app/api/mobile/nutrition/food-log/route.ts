@@ -1,10 +1,44 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { prisma, withDbRetry } from "@/lib/prisma";
 import { getMobileAuthUser } from "@/lib/mobile-auth";
 import { evaluateMealLoggingReward } from "@/services/rewards.service";
+import { safeErrorResponse } from "@/lib/api-security";
+import { isValidDateKey } from "@/services/nutrition-goal.service";
+import {
+  calculateItemNutrition,
+  calculateVariantNutrition,
+} from "@/services/nutrition.service";
 import { MealType } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
+
+const mobileFoodLogSchema = z.object({
+  foodName: z.string().trim().min(1).max(160).optional(),
+  title: z.string().trim().min(1).max(160).optional(),
+  name: z.string().trim().min(1).max(160).optional(),
+  mealType: z.string().trim().max(40).optional(),
+  category: z.string().trim().max(40).optional(),
+  slot: z.string().trim().max(40).optional(),
+  quantity: z.coerce.number().finite().positive().max(5000).optional().default(1),
+  unit: z.string().trim().min(1).max(40).optional().default("serving"),
+  dateKey: z.string().trim().max(20).optional(),
+  dateStr: z.string().trim().max(20).optional(),
+  date: z.string().trim().max(20).optional(),
+  calories: z.coerce.number().finite().min(0).max(20000).optional().default(0),
+  protein: z.coerce.number().finite().min(0).max(2000).optional().default(0),
+  carbohydrates: z.coerce.number().finite().min(0).max(3000).optional(),
+  carbs: z.coerce.number().finite().min(0).max(3000).optional(),
+  fat: z.coerce.number().finite().min(0).max(2000).optional().default(0),
+  gramsCalculated: z.coerce.number().finite().min(0).max(20000).nullable().optional(),
+  grams: z.coerce.number().finite().min(0).max(20000).nullable().optional(),
+  foodItemId: z.string().trim().max(100).nullable().optional(),
+  foodVariantId: z.string().trim().max(100).nullable().optional(),
+  productId: z.string().trim().max(100).nullable().optional(),
+  variantName: z.string().trim().max(120).nullable().optional(),
+  variantNameSnapshot: z.string().trim().max(120).nullable().optional(),
+  loggedAt: z.union([z.string().trim().max(64), z.number().finite()]).optional(),
+});
 
 function normalizeMealType(input?: string): MealType {
   const norm = (input || "").toUpperCase().trim();
@@ -37,9 +71,29 @@ export async function POST(req: NextRequest) {
     }
     const userId = authUser.id;
 
-    const body = await req.json();
+    let rawBody: unknown;
+    try {
+      rawBody = await req.json();
+    } catch {
+      return NextResponse.json(
+        { success: false, error: "Invalid JSON payload" },
+        { status: 400 }
+      );
+    }
 
-    const foodName = (body.foodName || body.title || body.name || "").trim();
+    const parsed = mobileFoodLogSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: parsed.error.issues[0]?.message || "Invalid food log payload",
+        },
+        { status: 400 }
+      );
+    }
+
+    const data = parsed.data;
+    const foodName = (data.foodName || data.title || data.name || "").trim();
     if (!foodName) {
       return NextResponse.json(
         { success: false, error: "Food name or title is required" },
@@ -47,34 +101,91 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const mealType = normalizeMealType(body.mealType || body.category || body.slot);
-    const quantity = typeof body.quantity === "number" && body.quantity > 0 ? body.quantity : 1;
-    const unit = (body.unit || "serving").trim();
-    const dateKey = (body.dateKey || body.dateStr || body.date || getTodayDateKey()).trim();
+    const rawDateKey = (data.dateKey || data.dateStr || data.date || "").trim();
+    if (rawDateKey && !isValidDateKey(rawDateKey)) {
+      return NextResponse.json(
+        { success: false, error: "Invalid dateKey format. Expected YYYY-MM-DD." },
+        { status: 400 }
+      );
+    }
+    const dateKey = rawDateKey || getTodayDateKey();
 
-    const calories = Math.max(0, typeof body.calories === "number" ? body.calories : 0);
-    const protein = Math.max(0, typeof body.protein === "number" ? body.protein : 0);
-    const carbohydrates = Math.max(
-      0,
-      typeof body.carbohydrates === "number"
-        ? body.carbohydrates
-        : typeof body.carbs === "number"
-        ? body.carbs
-        : 0
-    );
-    const fat = Math.max(0, typeof body.fat === "number" ? body.fat : 0);
+    let loggedAt = new Date();
+    if (data.loggedAt !== undefined) {
+      const parsedDate = new Date(data.loggedAt);
+      if (isNaN(parsedDate.getTime())) {
+        return NextResponse.json(
+          { success: false, error: "Invalid loggedAt timestamp" },
+          { status: 400 }
+        );
+      }
+      loggedAt = parsedDate;
+    }
 
-    const gramsCalculated =
-      typeof body.gramsCalculated === "number"
-        ? body.gramsCalculated
-        : typeof body.grams === "number"
-        ? body.grams
-        : null;
+    const mealType = normalizeMealType(data.mealType || data.category || data.slot);
+    const quantity = data.quantity;
+    const unit = data.unit;
 
-    const foodItemId = body.foodItemId || null;
-    const foodVariantId = body.foodVariantId || null;
-    const productId = body.productId || null;
-    const variantNameSnapshot = body.variantName || body.variantNameSnapshot || null;
+    let calories = data.calories;
+    let protein = data.protein;
+    let carbohydrates = data.carbohydrates ?? data.carbs ?? 0;
+    let fat = data.fat;
+    let gramsCalculated = data.gramsCalculated ?? data.grams ?? null;
+
+    let resolvedFoodItemId: string | null = null;
+    let resolvedFoodVariantId: string | null = null;
+    let resolvedProductId: string | null = null;
+    let variantNameSnapshot = data.variantName || data.variantNameSnapshot || null;
+
+    // Recompute authoritative macros from DB when a valid DB reference is supplied
+    if (data.foodVariantId) {
+      const variant = await withDbRetry(() =>
+        prisma.foodVariant.findUnique({
+          where: { id: data.foodVariantId! },
+          include: { foodItem: true },
+        })
+      );
+      if (variant) {
+        resolvedFoodVariantId = variant.id;
+        resolvedFoodItemId = variant.foodItemId;
+        variantNameSnapshot = variantNameSnapshot || variant.name;
+        const computed = calculateVariantNutrition(
+          variant,
+          quantity,
+          unit,
+          variant.foodItem?.servingWeightGrams || 180
+        );
+        calories = computed.calories;
+        protein = computed.protein;
+        carbohydrates = computed.carbohydrates;
+        fat = computed.fat;
+        gramsCalculated = computed.grams;
+      }
+    } else if (data.foodItemId) {
+      const item = await withDbRetry(() =>
+        prisma.foodItem.findUnique({ where: { id: data.foodItemId! } })
+      );
+      if (item) {
+        resolvedFoodItemId = item.id;
+        const computed = calculateItemNutrition(item, quantity, unit);
+        calories = computed.calories;
+        protein = computed.protein;
+        carbohydrates = computed.carbohydrates;
+        fat = computed.fat;
+        gramsCalculated = computed.grams;
+      }
+    } else if (data.productId) {
+      const product = await withDbRetry(() =>
+        prisma.product.findUnique({ where: { id: data.productId! } })
+      );
+      if (product) {
+        resolvedProductId = product.id;
+        calories = Math.round(product.calories * quantity * 10) / 10;
+        protein = Math.round(product.protein * quantity * 10) / 10;
+        carbohydrates = Math.round(product.carbs * quantity * 10) / 10;
+        fat = Math.round(product.fats * quantity * 10) / 10;
+      }
+    }
 
     const newLog = await withDbRetry(() =>
       prisma.foodLog.create({
@@ -91,10 +202,10 @@ export async function POST(req: NextRequest) {
           carbohydrates,
           fat,
           dateKey,
-          loggedAt: body.loggedAt ? new Date(body.loggedAt) : new Date(),
-          foodItemId,
-          foodVariantId,
-          productId,
+          loggedAt,
+          foodItemId: resolvedFoodItemId,
+          foodVariantId: resolvedFoodVariantId,
+          productId: resolvedProductId,
         },
       })
     );
@@ -125,11 +236,7 @@ export async function POST(req: NextRequest) {
         dateKey: newLog.dateKey,
       },
     });
-  } catch (error: any) {
-    console.error("[Mobile Food Log POST Error]:", error);
-    return NextResponse.json(
-      { success: false, error: error.message || "Failed to create food log entry" },
-      { status: 500 }
-    );
+  } catch (error: unknown) {
+    return safeErrorResponse(error, "Failed to create food log entry", 500);
   }
 }

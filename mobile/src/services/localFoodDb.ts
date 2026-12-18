@@ -9,7 +9,7 @@
 import { Platform } from 'react-native';
 import { INDIAN_FOOD_CATALOG, FoodCatalogItem, searchLocalFoods } from '../data/indianFoodCatalog';
 import { getAuthToken } from './apiClient';
-import { API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL } from '../config/api';
+import { getCandidateApiUrls } from '../config/api';
 
 let dbInstance: any = null;
 let isInitialized = false;
@@ -202,12 +202,7 @@ export async function logFoodItem(params: {
       gheeApplied: params.gheeApplied,
     });
 
-    const urls = [
-      `${API_BASE_URL.replace(/\/+$/, '')}/api/mobile/nutrition/food-log`,
-      `${LOCAL_USB_URL.replace(/\/+$/, '')}/api/mobile/nutrition/food-log`,
-      `${LOCAL_LAN_URL.replace(/\/+$/, '')}/api/mobile/nutrition/food-log`,
-      'http://localhost:3000/api/mobile/nutrition/food-log',
-    ];
+    const urls = getCandidateApiUrls('/api/mobile/nutrition/food-log');
 
     for (const url of urls) {
       try {

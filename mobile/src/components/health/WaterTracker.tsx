@@ -6,7 +6,7 @@ import { radii } from '../../theme/radii';
 import { ProgressBar } from '../ui/ProgressBar';
 import { getAuthToken } from '../../services/apiClient';
 import { getLocalDateString } from '../../utils/date';
-import { API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL } from '../../config/api';
+import { getCandidateApiUrls } from '../../config/api';
 
 export interface WaterTrackerProps {
   currentMl?: number;
@@ -59,12 +59,7 @@ export const WaterTracker: React.FC<WaterTrackerProps> = ({
       if (token) headers['Authorization'] = `Bearer ${token}`;
 
       const todayStr = getLocalDateString();
-      const urls = [
-        `${API_BASE_URL}/api/mobile/nutrition/water`,
-        `${LOCAL_USB_URL}/api/mobile/nutrition/water`,
-        `${LOCAL_LAN_URL}/api/mobile/nutrition/water`,
-        'http://localhost:3000/api/mobile/nutrition/water',
-      ];
+      const urls = getCandidateApiUrls('/api/mobile/nutrition/water');
       for (const u of urls) {
         try {
           const res = await fetch(u, {

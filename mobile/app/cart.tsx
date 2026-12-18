@@ -35,7 +35,6 @@ import {
 } from '../src/services/walletService';
 import {
   API_BASE_URL,
-  CONFIG,
   showDiagnosticAlert,
 } from '../src/constants/config';
 import { getCandidateApiUrls } from '../src/config/api';
@@ -558,11 +557,7 @@ export default function CartScreen() {
       return;
     }
 
-    const rzpKey =
-      data.keyId ||
-      data.key ||
-      CONFIG.razorpayKeyId ||
-      process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID;
+    const rzpKey = data.keyId || data.key || process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID;
     if (!rzpKey) {
       setIsProcessingPayment(false);
       setProcessingStatus('');
@@ -570,6 +565,7 @@ export default function CartScreen() {
       return;
     }
 
+    // Real Native Razorpay Checkout
     setProcessingStatus('Launching 100% Secure Payment...');
     const options = {
       key: rzpKey,

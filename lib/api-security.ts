@@ -36,6 +36,9 @@ export function stripSensitiveFields<T>(data: T): T {
   return sanitized as T;
 }
 
+const INTERNAL_ERROR_PATTERN =
+  /(prisma|sql|database|connection|neon\.tech|postgres|econnrefused|enotfound|etimedout|fetch failed|generativelanguage|googleapis|gemini|api[_-]?key|razorpay|syntax\s+error|column\s+|table\s+|relation\s+|constraint|undefined is not|cannot read propert|typeerror|referenceerror|rangeerror|invocation|stack|node_modules|\.tsx?:\d+|\.jsx?:\d+|\bp\d{4}\b)/i;
+
 /**
  * Returns a sanitized JSON error response that logs diagnostic details on the server
  * without exposing internal error messages, SQL queries, or stack traces to clients.
@@ -48,20 +51,26 @@ export function safeErrorResponse(
   // Always log full diagnostics on server
   console.error(`[API Security Error] [Status ${status}]:`, error);
 
-  // In production, do not leak raw error messages if they look like internal database/runtime errors
-  const rawMessage = error instanceof Error ? error.message : String(error);
-  const isInternalLeak =
-    rawMessage.includes("prisma") ||
-    rawMessage.includes("SQL") ||
-    rawMessage.includes("database") ||
-    rawMessage.includes("connection") ||
-    rawMessage.includes("neon.tech") ||
-    rawMessage.includes("syntax") ||
-    rawMessage.includes("column") ||
-    rawMessage.includes("table") ||
-    rawMessage.includes("undefined is not");
+  const rawMessage = error instanceof Error ? error.message : String(error ?? "");
+  const errorName = error instanceof Error ? error.name : "";
+  const errorCode =
+    error && typeof error === "object" && "code" in error
+      ? String((error as { code?: unknown }).code ?? "")
+      : "";
 
-  const clientMessage = isInternalLeak ? fallbackMessage : rawMessage || fallbackMessage;
+  const isPrismaOrInternalObj =
+    errorName.startsWith("Prisma") ||
+    /^P\d{4}$/.test(errorCode) ||
+    rawMessage.includes("\n");
+
+  const isInternalLeak =
+    isPrismaOrInternalObj || INTERNAL_ERROR_PATTERN.test(rawMessage);
+
+  const isProd = process.env.NODE_ENV === "production";
+  const shouldUseFallback =
+    isInternalLeak || (isProd && status >= 500) || !rawMessage.trim();
+
+  const clientMessage = shouldUseFallback ? fallbackMessage : rawMessage;
 
   return NextResponse.json(
     {

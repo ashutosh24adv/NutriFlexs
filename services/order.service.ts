@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 import { OrderStatus, PaymentStatus } from "@/types/enums";
 import { createRazorpayOrder } from "@/lib/razorpay";
@@ -16,6 +17,16 @@ export interface CreateOrderParams {
 export async function createOrder(params: CreateOrderParams) {
   const { userId, outletId, items, couponCode, trainerReferralCode, isVegetarian } = params;
 
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new Error("Order must contain at least one item");
+  }
+
+  for (const item of items) {
+    if (!Number.isInteger(item.quantity) || item.quantity <= 0 || item.quantity > 50) {
+      throw new Error("Invalid item quantity; must be a positive integer (1-50)");
+    }
+  }
+
   // 1. Fetch user & outlet validation
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) throw new Error("User not found");
@@ -25,7 +36,7 @@ export async function createOrder(params: CreateOrderParams) {
   if (!outlet.isAvailable) throw new Error("Selected kiosk outlet is currently unavailable.");
 
   // 2. Fetch products and calculate prices & macros server-side
-  const productIds = items.map((i) => i.productId);
+  const productIds = Array.from(new Set(items.map((i) => i.productId)));
   const products = await prisma.product.findMany({
     where: { id: { in: productIds }, isAvailable: true },
   });
@@ -46,7 +57,12 @@ export async function createOrder(params: CreateOrderParams) {
   let subtotal = 0;
   let totalProtein = 0;
   let totalCalories = 0;
-  const orderItemsData = [];
+  const orderItemsData: Array<{
+    productId: string;
+    quantity: number;
+    priceAtPurchase: number;
+    productJson: string;
+  }> = [];
 
   for (const item of items) {
     const dbProduct = products.find((p) => p.id === item.productId)!;
@@ -72,6 +88,7 @@ export async function createOrder(params: CreateOrderParams) {
 
   let discount = 0;
   let couponId: string | undefined = undefined;
+  let couponUsageLimit: number | null = null;
   let trainerId: string | undefined = undefined;
 
   // 3. Server-side coupon discount calculation with strict ownership, expiry & single-use checks
@@ -96,6 +113,7 @@ export async function createOrder(params: CreateOrderParams) {
       subtotal >= coupon.minOrderAmount
     ) {
       couponId = coupon.id;
+      couponUsageLimit = coupon.usageLimit;
       if (coupon.discountType === "PERCENTAGE") {
         const calculatedDiscount = (subtotal * coupon.discountValue) / 100;
         discount = coupon.maxDiscount
@@ -127,80 +145,104 @@ export async function createOrder(params: CreateOrderParams) {
   }
 
   const finalAmount = Math.max(0, subtotal - discount);
-  const orderNumber = `NF-${Math.floor(1000 + Math.random() * 9000)}`;
+  const orderId = crypto.randomUUID();
+  const orderNumber = `NF-${crypto.randomInt(1000, 10000)}-${crypto
+    .randomBytes(2)
+    .toString("hex")
+    .toUpperCase()}`;
 
-  // 5. Create Order transaction
-  const order = await prisma.order.create({
-    data: {
-      orderNumber,
-      userId,
-      outletId,
-      status: OrderStatus.ORDER_PLACED,
-      subtotal,
-      discount,
-      totalAmount: finalAmount,
-      totalProtein,
-      totalCalories,
-      paymentStatus: PaymentStatus.PENDING,
-      trainerId,
-      couponId,
-      estimatedPrepMinutes: 5,
-      items: {
-        create: orderItemsData,
-      },
-    },
-    include: {
-      items: {
-        include: {
-          product: true,
-        },
-      },
-      outlet: {
-        include: {
-          gym: true,
-        },
-      },
-    },
+  // 5. Create Razorpay Payment order
+  const rzpOrder = await createRazorpayOrder(finalAmount, orderId, {
+    purpose: "ORDER",
+    orderId,
+    userId,
   });
 
-  // 6. Atomically mark coupon usage & FuelPoints redemption as USED if a coupon was applied
-  if (couponId) {
-    await prisma.coupon.update({
-      where: { id: couponId },
-      data: { usageCount: { increment: 1 } },
-    });
-    await prisma.rewardRedemption.updateMany({
-      where: { couponId, userId, status: "ACTIVE" },
-      data: { status: "USED", usedAt: new Date(), orderId: order.id },
-    });
-  }
+  // 6. Atomically increment coupon usage (enforcing usageLimit), create Order & Payment
+  const { order, payment } = await prisma.$transaction(async (tx) => {
+    if (couponId) {
+      const couponUpdated = await tx.coupon.updateMany({
+        where: {
+          id: couponId,
+          isActive: true,
+          OR: [
+            { usageLimit: null },
+            ...(couponUsageLimit !== null ? [{ usageCount: { lt: couponUsageLimit } }] : []),
+          ],
+        },
+        data: { usageCount: { increment: 1 } },
+      });
 
-  // 6b. Clear customer's persistent DB cart upon order creation
-  const userCart = await prisma.cart.findUnique({
-    where: { userId },
-    select: { id: true },
-  });
-  if (userCart) {
-    await prisma.$transaction([
-      prisma.cartItem.deleteMany({ where: { cartId: userCart.id } }),
-      prisma.cart.update({
+      if (couponUpdated.count === 0) {
+        throw new Error("Coupon usage limit reached or coupon is no longer active.");
+      }
+    }
+
+    const createdOrder = await tx.order.create({
+      data: {
+        id: orderId,
+        orderNumber,
+        userId,
+        outletId,
+        status: OrderStatus.ORDER_PLACED,
+        subtotal,
+        discount,
+        totalAmount: finalAmount,
+        totalProtein,
+        totalCalories,
+        paymentStatus: PaymentStatus.PENDING,
+        trainerId,
+        couponId,
+        estimatedPrepMinutes: 5,
+        items: {
+          create: orderItemsData,
+        },
+      },
+      include: {
+        items: {
+          include: {
+            product: true,
+          },
+        },
+        outlet: {
+          include: {
+            gym: true,
+          },
+        },
+      },
+    });
+
+    if (couponId) {
+      await tx.rewardRedemption.updateMany({
+        where: { couponId, userId, status: "ACTIVE" },
+        data: { status: "USED", usedAt: new Date(), orderId: createdOrder.id },
+      });
+    }
+
+    const createdPayment = await tx.payment.create({
+      data: {
+        orderId: createdOrder.id,
+        razorpayOrderId: rzpOrder.id,
+        amount: finalAmount,
+        status: PaymentStatus.PENDING,
+        method: "RAZORPAY",
+      },
+    });
+
+    // Clear customer's persistent DB cart atomically upon order creation
+    const userCart = await tx.cart.findUnique({
+      where: { userId },
+      select: { id: true },
+    });
+    if (userCart) {
+      await tx.cartItem.deleteMany({ where: { cartId: userCart.id } });
+      await tx.cart.update({
         where: { id: userCart.id },
         data: { couponCode: null, trainerCode: null },
-      }),
-    ]);
-  }
+      });
+    }
 
-  // 7. Create Razorpay Payment order
-  const rzpOrder = await createRazorpayOrder(finalAmount, order.id);
-
-  const payment = await prisma.payment.create({
-    data: {
-      orderId: order.id,
-      razorpayOrderId: rzpOrder.id,
-      amount: finalAmount,
-      status: PaymentStatus.PENDING,
-      method: "RAZORPAY",
-    },
+    return { order: createdOrder, payment: createdPayment };
   });
 
   return {

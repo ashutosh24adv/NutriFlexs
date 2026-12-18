@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 import { safeErrorResponse } from "@/lib/api-security";
 import { resolveRewardsAuthUser } from "@/lib/rewards-auth";
 import { redeemRewardSchema } from "@/lib/validations/rewards.schema";
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     }
 
     const clientIp = getClientIp(request);
-    const rateLimit = checkRateLimit({
+    const rateLimit = await checkDistributedRateLimit({
       key: `rewards_redeem:${authUser.id}:${clientIp}`,
       maxRequests: 10,
       windowMs: 60 * 1000,

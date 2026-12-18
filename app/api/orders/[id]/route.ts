@@ -23,22 +23,26 @@ export async function GET(
       return NextResponse.json({ success: false, error: "Order not found" }, { status: 404 });
     }
 
-    const currentUserId = (session.user as any)?.id;
-    const currentUserRole = (session.user as any)?.role;
-    let staffOutletId = (session.user as any)?.selectedOutletId;
+    const sessionEmail = session.user.email?.toLowerCase().trim();
+    const sessionUserId = (session.user as any)?.id as string | undefined;
+    const dbUser = (sessionEmail || sessionUserId)
+      ? await prisma.user.findUnique({
+          where: sessionEmail ? { email: sessionEmail } : { id: sessionUserId },
+          select: { id: true, role: true, selectedOutletId: true },
+        })
+      : null;
 
-    if (currentUserRole === "KITCHEN" && !staffOutletId) {
-      const dbUser = await prisma.user.findUnique({
-        where: { email: session.user.email?.toLowerCase().trim() },
-        select: { selectedOutletId: true },
-      });
-      staffOutletId = dbUser?.selectedOutletId;
+    if (!dbUser) {
+      return NextResponse.json(
+        { success: false, error: "User profile not found" },
+        { status: 401 }
+      );
     }
 
-    const isOwner = Boolean(currentUserId && order.userId === currentUserId);
-    const isAdmin = currentUserRole === "ADMIN" || currentUserRole === "SUPER_ADMIN";
+    const isOwner = order.userId === dbUser.id;
+    const isAdmin = dbUser.role === "ADMIN";
     const isKitchenAuthorized =
-      currentUserRole === "KITCHEN" && Boolean(staffOutletId && order.outletId === staffOutletId);
+      dbUser.role === "KITCHEN" && Boolean(dbUser.selectedOutletId && order.outletId === dbUser.selectedOutletId);
 
     if (!isOwner && !isAdmin && !isKitchenAuthorized) {
       return NextResponse.json(
