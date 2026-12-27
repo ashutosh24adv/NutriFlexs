@@ -1,111 +1,117 @@
 import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import {
-  View,
-  Text,
-  TouchableOpacity,
-  ActivityIndicator,
-  StyleSheet,
-} from 'react-native';
-import {
-  CalendarCheck,
-  Utensils,
+  CheckCircle2,
+  Clock,
   Droplets,
   ShoppingBag,
-  CheckCircle2,
   Sparkles,
+  UserCheck,
+  Utensils,
 } from 'lucide-react-native';
-import type { RewardRuleItem } from '../../services/rewardsService';
+import type { RewardRuleItem, RewardsDashboardData } from '../../services/rewardsService';
 
 interface EarnPointsSectionProps {
-  checkedInToday: boolean;
-  activities: {
-    dailyCheckInCompleted: boolean;
-    mealLoggingCompleted: boolean;
-    waterGoalCompleted: boolean;
-    todayFoodCount: number;
-    totalWaterMl: number;
-    waterGoalMl: number;
-  };
+  activities: RewardsDashboardData['activities'];
   rules: RewardRuleItem[];
-  checkingIn: boolean;
-  onDailyCheckIn: () => void;
 }
 
 function getRuleIcon(activityType: string) {
   switch (activityType) {
-    case 'DAILY_CHECK_IN':
-      return CalendarCheck;
-    case 'MEAL_LOGGING':
+    case 'MEAL_LOG':
       return Utensils;
     case 'WATER_GOAL':
       return Droplets;
-    case 'FOOD_PURCHASE':
+    case 'ORDER_PURCHASE':
+    case 'FIRST_ORDER':
       return ShoppingBag;
+    case 'PROFILE_COMPLETE':
+      return UserCheck;
     default:
       return Sparkles;
   }
 }
 
+type RuleStatus = 'COMPLETED' | 'AVAILABLE' | 'PENDING';
+
+/**
+ * Compact list of FuelPoints earning activities with clear Completed,
+ * Available, and Pending states. Daily Check-In is rendered separately in
+ * DailyCheckInCard.
+ */
 export const EarnPointsSection: React.FC<EarnPointsSectionProps> = React.memo(
-  ({ checkedInToday, activities, rules, checkingIn, onDailyCheckIn }) => {
-    const getRowMeta = (rule: RewardRuleItem) => {
-      if (rule.activityType === 'DAILY_CHECK_IN') {
+  ({ activities, rules }) => {
+    const visibleRules = rules.filter((r) => r.activityType !== 'DAILY_CHECK_IN');
+
+    const getRowMeta = (
+      rule: RewardRuleItem
+    ): { status: RuleStatus; subtitle: string; pointsLabel: string } => {
+      const pointsLabel =
+        rule.activityType === 'ORDER_PURCHASE'
+          ? `+${rule.points} FP / ₹10`
+          : `+${rule.points} FP`;
+
+      if (!rule.enabled) {
         return {
-          completed: checkedInToday || activities.dailyCheckInCompleted,
-          subtitle:
-            checkedInToday || activities.dailyCheckInCompleted
-              ? 'Checked in today'
-              : `Tap to claim +${rule.points} FP today`,
-          pointsLabel: `+${rule.points} FP`,
-          interactive: true,
+          status: 'PENDING',
+          subtitle: rule.description || 'Currently paused',
+          pointsLabel,
         };
       }
-      if (rule.activityType === 'MEAL_LOGGING') {
-        return {
-          completed: activities.mealLoggingCompleted,
-          subtitle: activities.mealLoggingCompleted
-            ? `Completed (${activities.todayFoodCount} meal${activities.todayFoodCount === 1 ? '' : 's'})`
-            : 'Log a meal in Track',
-          pointsLabel: `+${rule.points} FP`,
-          interactive: false,
-        };
+
+      switch (rule.activityType) {
+        case 'MEAL_LOG':
+          return {
+            status: activities.mealLoggingCompleted ? 'COMPLETED' : 'AVAILABLE',
+            subtitle: activities.mealLoggingCompleted
+              ? `Logged ${activities.todayFoodCount || 1} meal today`
+              : rule.description || 'Log at least one meal today',
+            pointsLabel,
+          };
+        case 'WATER_GOAL':
+          return {
+            status: activities.waterGoalCompleted ? 'COMPLETED' : 'AVAILABLE',
+            subtitle: activities.waterGoalCompleted
+              ? 'Hydration logged today'
+              : rule.description || 'Log your daily hydration',
+            pointsLabel,
+          };
+        case 'PROFILE_COMPLETE':
+          return {
+            status: 'AVAILABLE',
+            subtitle: rule.description || 'Complete your nutrition profile',
+            pointsLabel,
+          };
+        case 'ORDER_PURCHASE':
+          return {
+            status: 'AVAILABLE',
+            subtitle: rule.description || 'Earn automatically on paid food orders',
+            pointsLabel,
+          };
+        default:
+          return {
+            status: 'AVAILABLE',
+            subtitle: rule.description || 'Eligible account activity',
+            pointsLabel,
+          };
       }
-      if (rule.activityType === 'WATER_GOAL') {
-        return {
-          completed: activities.waterGoalCompleted,
-          subtitle: activities.waterGoalCompleted
-            ? 'Daily hydration goal reached'
-            : `${activities.totalWaterMl}/${activities.waterGoalMl} ml today`,
-          pointsLabel: `+${rule.points} FP`,
-          interactive: false,
-        };
-      }
-      if (rule.activityType === 'FOOD_PURCHASE') {
-        const perRupee = rule.rupeesPerPoint || 10;
-        return {
-          completed: false,
-          subtitle: `Auto-earned on paid kiosk orders`,
-          pointsLabel: `+${rule.points} FP/₹${perRupee}`,
-          interactive: false,
-        };
-      }
-      return {
-        completed: false,
-        subtitle: rule.description || 'Eligible activity',
-        pointsLabel: `+${rule.points} FP`,
-        interactive: false,
-      };
     };
+
+    if (visibleRules.length === 0) {
+      return null;
+    }
 
     return (
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Earn Points</Text>
+        <Text style={styles.sectionTitle}>Earn FuelPoints</Text>
 
         <View style={styles.listCard}>
-          {rules.map((rule, idx) => {
+          {visibleRules.map((rule, idx) => {
             const IconComp = getRuleIcon(rule.activityType);
             const meta = getRowMeta(rule);
-            const isLast = idx === rules.length - 1;
+            const isLast = idx === visibleRules.length - 1;
+            const isDone = meta.status === 'COMPLETED';
+            const isPending = meta.status === 'PENDING';
 
             return (
               <View
@@ -115,63 +121,40 @@ export const EarnPointsSection: React.FC<EarnPointsSectionProps> = React.memo(
                 <View
                   style={[
                     styles.iconWrap,
-                    meta.completed && styles.iconWrapDone,
+                    isDone && styles.iconWrapDone,
                   ]}
                 >
                   <IconComp
-                    size={17}
-                    color={meta.completed ? '#24630F' : '#4B5563'}
+                    size={16}
+                    color={isDone ? '#24630F' : isPending ? '#9CA3AF' : '#4B5563'}
                   />
                 </View>
 
                 <View style={styles.textCol}>
                   <Text style={styles.title}>{rule.label}</Text>
-                  <Text
-                    style={[
-                      styles.subtitle,
-                      meta.completed && styles.subtitleDone,
-                    ]}
-                    numberOfLines={1}
-                  >
+                  <Text style={styles.subtitle} numberOfLines={1}>
                     {meta.subtitle}
                   </Text>
                 </View>
 
-                {meta.interactive ? (
-                  meta.completed ? (
+                <View style={styles.rightCol}>
+                  <Text style={styles.pointsText}>{meta.pointsLabel}</Text>
+                  {isDone ? (
                     <View style={styles.doneBadge}>
-                      <CheckCircle2 size={13} color="#24630F" />
-                      <Text style={styles.doneBadgeText}>Done</Text>
+                      <CheckCircle2 size={11} color="#24630F" />
+                      <Text style={styles.doneBadgeText}>Completed</Text>
+                    </View>
+                  ) : isPending ? (
+                    <View style={styles.pendingBadge}>
+                      <Clock size={11} color="#4B5563" />
+                      <Text style={styles.pendingBadgeText}>Pending</Text>
                     </View>
                   ) : (
-                    <TouchableOpacity
-                      activeOpacity={0.85}
-                      disabled={checkingIn || !rule.enabled}
-                      onPress={onDailyCheckIn}
-                      style={[
-                        styles.checkInBtn,
-                        (checkingIn || !rule.enabled) && styles.btnDisabled,
-                      ]}
-                    >
-                      {checkingIn ? (
-                        <ActivityIndicator size="small" color="#FFFFFF" />
-                      ) : (
-                        <Text style={styles.checkInBtnText}>
-                          Check In +{rule.points}
-                        </Text>
-                      )}
-                    </TouchableOpacity>
-                  )
-                ) : meta.completed ? (
-                  <View style={styles.doneBadge}>
-                    <CheckCircle2 size={13} color="#24630F" />
-                    <Text style={styles.doneBadgeText}>{meta.pointsLabel}</Text>
-                  </View>
-                ) : (
-                  <View style={styles.pointsPill}>
-                    <Text style={styles.pointsPillText}>{meta.pointsLabel}</Text>
-                  </View>
-                )}
+                    <View style={styles.availableBadge}>
+                      <Text style={styles.availableBadgeText}>Available</Text>
+                    </View>
+                  )}
+                </View>
               </View>
             );
           })}
@@ -183,7 +166,7 @@ export const EarnPointsSection: React.FC<EarnPointsSectionProps> = React.memo(
 
 const styles = StyleSheet.create({
   section: {
-    marginBottom: 16,
+    marginBottom: 18,
   },
   sectionTitle: {
     fontSize: 16,
@@ -201,18 +184,18 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 13,
+    paddingVertical: 12,
     paddingHorizontal: 14,
-    gap: 12,
-    minHeight: 60,
+    gap: 11,
+    minHeight: 58,
   },
   rowDivider: {
     borderBottomWidth: 1,
     borderBottomColor: '#E5E7E2',
   },
   iconWrap: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: 10,
     backgroundColor: '#F3F7EE',
     alignItems: 'center',
@@ -225,58 +208,61 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   title: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '700',
     color: '#111111',
   },
   subtitle: {
-    fontSize: 12,
+    fontSize: 11.5,
     color: '#4B5563',
     marginTop: 2,
   },
-  subtitleDone: {
-    color: '#2F7D16',
-    fontWeight: '600',
+  rightCol: {
+    alignItems: 'flex-end',
+    gap: 4,
   },
-  checkInBtn: {
-    backgroundColor: '#2F7D16',
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    minHeight: 36,
-    justifyContent: 'center',
-  },
-  btnDisabled: {
-    opacity: 0.65,
-  },
-  checkInBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#FFFFFF',
+  pointsText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#24630F',
   },
   doneBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 3,
     backgroundColor: '#EAF4E3',
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
   },
   doneBadgeText: {
-    fontSize: 12,
+    fontSize: 10.5,
     fontWeight: '700',
     color: '#24630F',
   },
-  pointsPill: {
+  availableBadge: {
     backgroundColor: '#F3F7EE',
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
   },
-  pointsPillText: {
-    fontSize: 12,
+  availableBadgeText: {
+    fontSize: 10.5,
     fontWeight: '700',
-    color: '#24630F',
+    color: '#2F7D16',
+  },
+  pendingBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#F3F4F6',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  pendingBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#4B5563',
   },
 });

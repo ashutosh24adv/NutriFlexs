@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import { useAuthStore } from '../store/useAuthStore';
 
 export interface FuelPointsAccount {
   availableBalance: number;
@@ -115,7 +116,7 @@ export interface RewardsHistoryPage {
   nextCursor: string | null;
 }
 
-let dashboardInFlight: Promise<RewardsDashboardData> | null = null;
+const dashboardInFlightByUser = new Map<string, Promise<RewardsDashboardData>>();
 
 function extractApiPayload<T>(
   res: { data?: any; status?: number; ok?: boolean; success?: boolean; error?: string },
@@ -176,11 +177,20 @@ export async function fetchRewardsBalance(): Promise<FuelPointsAccount> {
 }
 
 export async function fetchRewardsDashboard(): Promise<RewardsDashboardData> {
-  if (dashboardInFlight) {
-    return dashboardInFlight;
+  const userId = useAuthStore.getState()?.user?.id || 'guest';
+  for (const key of dashboardInFlightByUser.keys()) {
+    if (key !== userId) {
+      dashboardInFlightByUser.delete(key);
+    }
   }
 
-  dashboardInFlight = (async () => {
+  const existing = dashboardInFlightByUser.get(userId);
+  if (existing) {
+    return existing;
+  }
+
+  let request: Promise<RewardsDashboardData> | null = null;
+  request = (async () => {
     try {
       const res = await apiClient.get<{ success: boolean; data: RewardsDashboardData; error?: string }>(
         '/api/rewards',
@@ -195,11 +205,14 @@ export async function fetchRewardsDashboard(): Promise<RewardsDashboardData> {
       });
       throw err;
     } finally {
-      dashboardInFlight = null;
+      if (request && dashboardInFlightByUser.get(userId) === request) {
+        dashboardInFlightByUser.delete(userId);
+      }
     }
   })();
 
-  return dashboardInFlight;
+  dashboardInFlightByUser.set(userId, request);
+  return request;
 }
 
 export async function fetchRewardsHistoryPage(
