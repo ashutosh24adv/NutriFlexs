@@ -1,8 +1,13 @@
 import { useState, useEffect } from 'react';
 import { MealHistoryItem, MealDateGroup } from '../components/MealDiarySection';
+import { getLocalDiaryEntries, MealSyncStatus } from '../services/offlineMealDb';
+import { registerMealSyncCallbacks } from '../services/mealSyncService';
 
 export interface DiaryEntryMeal extends MealHistoryItem {
   dateStr: string; // YYYY-MM-DD
+  clientLogId?: string | null;
+  serverId?: string | null;
+  syncStatus?: MealSyncStatus;
 }
 
 export interface DiaryState {
@@ -32,25 +37,52 @@ function getTodayDateStr(): string {
   return getLocalDateString();
 }
 
+function formatCategoryFromMealType(raw?: string): MealHistoryItem['category'] {
+  const lower = (raw || '').toLowerCase();
+  if (lower.includes('breakfast')) return 'Breakfast';
+  if (lower.includes('morning')) return 'Morning Snack';
+  if (lower.includes('evening')) return 'Evening Snack';
+  if (lower.includes('snack')) return 'Snacks';
+  if (lower.includes('dinner')) return 'Dinner';
+  return 'Lunch';
+}
+
+function formatTimeFromIso(iso?: string): string {
+  const d = iso ? new Date(iso) : new Date();
+  const valid = Number.isNaN(d.getTime()) ? new Date() : d;
+  const hours = valid.getHours();
+  const minutes = valid.getMinutes().toString().padStart(2, '0');
+  const ampm = hours >= 12 ? 'PM' : 'AM';
+  const formattedHours = hours % 12 || 12;
+  return `${formattedHours}:${minutes} ${ampm}`;
+}
+
 export const diaryActions = {
   addMeal: (meal: {
+    id?: string;
+    clientLogId?: string | null;
+    serverId?: string | null;
+    syncStatus?: MealSyncStatus;
     title: string;
     category?: MealHistoryItem['category'];
     calories: number;
     macros: { protein: number; carbs: number; fat: number };
     autoLoggedFromOrder?: boolean;
     dateStr?: string;
+    loggedAt?: string;
   }) => {
     const today = getTodayDateStr();
-    const now = new Date();
-    const hours = now.getHours();
-    const minutes = now.getMinutes().toString().padStart(2, '0');
-    const ampm = hours >= 12 ? 'PM' : 'AM';
-    const formattedHours = hours % 12 || 12;
-    const timeStr = `${formattedHours}:${minutes} ${ampm}`;
+    const timeStr = formatTimeFromIso(meal.loggedAt);
+    const id =
+      meal.clientLogId ||
+      meal.id ||
+      `m_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
 
     const newMeal: DiaryEntryMeal = {
-      id: `m_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      id,
+      clientLogId: meal.clientLogId || null,
+      serverId: meal.serverId || null,
+      syncStatus: meal.syncStatus || 'pending',
       category: meal.category || 'Lunch',
       categoryLabel: `${meal.category || 'Lunch'} • ${timeStr}`,
       time: timeStr,
@@ -65,17 +97,107 @@ export const diaryActions = {
       dateStr: meal.dateStr || today,
     };
 
+    // Prevent duplicate entries by clientLogId / id
+    const filtered = state.meals.filter(
+      (m) => m.id !== id && (!meal.clientLogId || m.clientLogId !== meal.clientLogId)
+    );
+
     state = {
       ...state,
-      meals: [newMeal, ...state.meals],
+      meals: [newMeal, ...filtered],
     };
     notify();
+  },
+
+  hydrateForUser: async (userId: string) => {
+    if (!userId) {
+      state = { ...INITIAL_STATE };
+      notify();
+      return;
+    }
+    try {
+      const rows = await getLocalDiaryEntries(userId);
+      const mapped: DiaryEntryMeal[] = rows.map((r) => {
+        const cat = formatCategoryFromMealType(r.mealType);
+        const timeStr = formatTimeFromIso(r.loggedAt);
+        const hasQtyInName = r.foodName.includes('(');
+        const title = hasQtyInName
+          ? r.foodName
+          : `${r.foodName} (${r.quantity}× ${r.unit || 'serving'})`;
+        return {
+          id: r.clientLogId,
+          clientLogId: r.clientLogId,
+          serverId: r.serverId || null,
+          syncStatus: r.syncStatus,
+          category: cat,
+          categoryLabel: `${cat} • ${timeStr}`,
+          time: timeStr,
+          title,
+          calories: Math.round(r.calories),
+          macros: {
+            protein: Math.round(r.protein * 10) / 10,
+            carbs: Math.round(r.carbs * 10) / 10,
+            fat: Math.round(r.fat * 10) / 10,
+          },
+          autoLoggedFromOrder: Boolean(r.autoLoggedFromOrder),
+          dateStr: r.dateKey,
+        };
+      });
+      state = {
+        ...state,
+        meals: mapped,
+      };
+      notify();
+    } catch (err) {
+      console.warn('[diaryActions.hydrateForUser error]:', err);
+    }
+  },
+
+  clearInMemory: () => {
+    state = { ...INITIAL_STATE };
+    notify();
+  },
+
+  markSynced: (clientLogId: string, serverId?: string | null) => {
+    let changed = false;
+    const nextMeals = state.meals.map((m) => {
+      if (m.clientLogId === clientLogId || m.id === clientLogId) {
+        changed = true;
+        return {
+          ...m,
+          syncStatus: 'synced' as MealSyncStatus,
+          serverId: serverId || m.serverId,
+        };
+      }
+      return m;
+    });
+    if (changed) {
+      state = { ...state, meals: nextMeals };
+      notify();
+    }
+  },
+
+  markSyncFailed: (clientLogId: string) => {
+    let changed = false;
+    const nextMeals = state.meals.map((m) => {
+      if (m.clientLogId === clientLogId || m.id === clientLogId) {
+        changed = true;
+        return { ...m, syncStatus: 'failed' as MealSyncStatus };
+      }
+      return m;
+    });
+    if (changed) {
+      state = { ...state, meals: nextMeals };
+      notify();
+    }
   },
 
   deleteMeal: (id: string) => {
     state = {
       ...state,
-      meals: state.meals.filter((m) => m.id !== id),
+      meals: state.meals.filter(
+        (m) => m.id !== id && m.clientLogId !== id && m.serverId !== id
+      ),
     };
     notify();
   },
@@ -241,4 +363,13 @@ export function useDiaryStore() {
     calculateNutritionScore,
   };
 }
+
+registerMealSyncCallbacks({
+  onMealSynced: (clientLogId, serverId) => {
+    diaryActions.markSynced(clientLogId, serverId);
+  },
+  onMealFailed: (clientLogId) => {
+    diaryActions.markSyncFailed(clientLogId);
+  },
+});
 

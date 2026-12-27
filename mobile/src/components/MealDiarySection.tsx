@@ -21,6 +21,9 @@ export interface MealMacro {
 
 export interface MealHistoryItem {
   id: string;
+  clientLogId?: string | null;
+  serverId?: string | null;
+  syncStatus?: 'pending' | 'syncing' | 'synced' | 'failed';
   category: DiarySlot | 'Post-Workout' | string;
   categoryLabel?: string;
   time?: string;
@@ -285,6 +288,39 @@ export const MealDiarySection: React.FC<MealDiarySectionProps> = ({
                           <Text style={styles.macroSnippetText}>
                             {`P: ${protein}g · C: ${carbs}g · F: ${fat}g`}
                           </Text>
+                          {meal.syncStatus && meal.syncStatus !== 'synced' && (
+                            <View
+                              style={[
+                                styles.syncTag,
+                                meal.syncStatus === 'failed' && styles.syncTagFailed,
+                              ]}
+                            >
+                              <Ionicons
+                                name={
+                                  meal.syncStatus === 'syncing'
+                                    ? 'sync-outline'
+                                    : meal.syncStatus === 'failed'
+                                    ? 'refresh-outline'
+                                    : 'cloud-offline-outline'
+                                }
+                                size={10}
+                                color={meal.syncStatus === 'failed' ? '#B45309' : '#4B5563'}
+                                style={{ marginRight: 3 }}
+                              />
+                              <Text
+                                style={[
+                                  styles.syncTagText,
+                                  meal.syncStatus === 'failed' && styles.syncTagTextFailed,
+                                ]}
+                              >
+                                {meal.syncStatus === 'syncing'
+                                  ? 'Syncing...'
+                                  : meal.syncStatus === 'failed'
+                                  ? 'Retry pending'
+                                  : 'Pending sync'}
+                              </Text>
+                            </View>
+                          )}
                           {meal.autoLoggedFromOrder && (
                             <View style={styles.kioskTag}>
                               <Ionicons
@@ -541,6 +577,28 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: typography.weights.bold,
     color: '#2F7D16',
+  },
+  syncTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F3F7EE',
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+    borderRadius: radii.pill,
+    borderWidth: 0.5,
+    borderColor: '#D1D5DB',
+  },
+  syncTagFailed: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#FCD34D',
+  },
+  syncTagText: {
+    fontSize: 10,
+    fontWeight: typography.weights.medium,
+    color: '#4B5563',
+  },
+  syncTagTextFailed: {
+    color: '#B45309',
   },
   foodItemRight: {
     alignItems: 'flex-end',

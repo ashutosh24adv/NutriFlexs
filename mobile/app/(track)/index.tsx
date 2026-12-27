@@ -13,8 +13,8 @@ import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 import { spacing } from '../../src/theme/spacing';
 import { radii } from '../../src/theme/radii';
-import { CalorieBudgetCard } from '../../src/components/CalorieBudgetCard';
-import { MacroRings } from '../../src/components/MacroRings';
+import { TodayNutritionCard } from '../../src/components/track/TodayNutritionCard';
+import { ActivitySummaryCard } from '../../src/components/track/ActivitySummaryCard';
 import { MealDiarySection, MealHistoryItem } from '../../src/components/MealDiarySection';
 import { MealLoggerModal, MealSlot } from '../../src/components/MealLoggerModal';
 import { MealScannerModal } from '../../src/components/MealScannerModal';
@@ -26,6 +26,15 @@ import { useDiaryStore, diaryActions } from '../../src/store/diaryStore';
 import { useAuthStore } from '../../src/store/authStore';
 import { getLocalDateString } from '../../src/utils/date';
 import { API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL } from '../../src/config/api';
+import {
+  useMealSyncStatus,
+  syncPendingMeals,
+  registerMealSyncCallbacks,
+} from '../../src/services/mealSyncService';
+import {
+  reconcileRemoteDiaryEntries,
+  deleteLocalDiaryEntry,
+} from '../../src/services/offlineMealDb';
 
 type TimeframeOption = '1d' | '1w' | '1m' | '1y' | 'All Time';
 const TIMEFRAME_OPTIONS: TimeframeOption[] = ['1d', '1w', '1m', '1y', 'All Time'];
@@ -99,6 +108,8 @@ export default function TrackTodayScreen() {
   const {
     telemetry,
     targets,
+    hasPermissions: healthConnected,
+    sources: healthSources,
   } = useHealthSync();
 
   // Real logged meals & macro tracking strictly from Zustand / backend
@@ -118,6 +129,8 @@ export default function TrackTodayScreen() {
   } = useDiaryStore();
 
   const todayDateStr = getLocalDateString();
+  const syncStatus = useMealSyncStatus();
+  const [isLoadingSummary, setIsLoadingSummary] = useState(true);
 
   // Real hydrated data from GET /api/mobile/nutrition/summary?date=YYYY-MM-DD
   const [remoteSummary, setRemoteSummary] = useState<{
@@ -175,7 +188,10 @@ export default function TrackTodayScreen() {
               const mealTypeStr = (log.mealType || log.category || 'Lunch').toString();
               const category = mealTypeStr.charAt(0).toUpperCase() + mealTypeStr.slice(1).toLowerCase();
               return {
-                id: log.id || `m_${Math.random()}`,
+                id: log.clientLogId || log.id || `m_${Math.random()}`,
+                clientLogId: log.clientLogId || null,
+                serverId: log.id || null,
+                syncStatus: 'synced' as const,
                 title: log.foodNameSnapshot || log.name || log.title || 'Logged Meal',
                 category: (['Breakfast', 'Lunch', 'Snacks', 'Dinner'].includes(category) ? category : 'Lunch') as any,
                 calories: Math.round(log.calories || 0),
@@ -187,6 +203,28 @@ export default function TrackTodayScreen() {
                 autoLoggedFromOrder: Boolean(log.orderItemId || log.autoLoggedFromOrder),
               };
             });
+
+            if (user?.id && !user.isGuest) {
+              reconcileRemoteDiaryEntries(
+                user.id,
+                todayDateStr,
+                rawFoodLogs.map((log: any) => ({
+                  id: log.id,
+                  clientLogId: log.clientLogId || null,
+                  foodName: log.foodNameSnapshot || log.name || log.title || 'Logged Meal',
+                  mealType: (log.mealType || log.category || 'LUNCH').toString(),
+                  quantity: log.quantity || 1,
+                  unit: log.unit || 'serving',
+                  grams: log.grams ?? null,
+                  calories: Math.round(log.calories || 0),
+                  protein: Math.round(log.protein || 0),
+                  carbs: Math.round(log.carbohydrates || log.carbs || 0),
+                  fat: Math.round(log.fat || log.fats || 0),
+                  loggedAt: log.loggedAt,
+                  isAutoLogged: Boolean(log.orderItemId || log.autoLoggedFromOrder),
+                }))
+              ).catch(() => {});
+            }
 
             // Normalize water
             const waterVal =
@@ -249,6 +287,8 @@ export default function TrackTodayScreen() {
       }
     } catch (e) {
       // offline fallback
+    } finally {
+      setIsLoadingSummary(false);
     }
   }, [todayDateStr, setWaterMl, authCalorieTarget, authProteinTarget, authCarbsTarget, authFatTarget, authWaterGoal]);
 
@@ -261,15 +301,24 @@ export default function TrackTodayScreen() {
     (remoteSummary?.targets?.calories && remoteSummary.targets.calories > 0 ? remoteSummary.targets.calories : null) ||
     (targets.calories && targets.calories > 0 ? targets.calories : null) ||
     0;
-  // Merge remote meals with optimistic local todayMeals
+  // Merge remote meals with optimistic/offline local todayMeals without double-counting
   const activeMeals = React.useMemo(() => {
     const remoteList = remoteSummary?.meals || [];
-    const seen = new Set(remoteList.map((m) => m.id));
-    const merged = [...remoteList];
+    const seen = new Set<string>();
+    const merged: MealHistoryItem[] = [];
+
+    for (const m of remoteList) {
+      const keys = [m.clientLogId, m.serverId, m.id].filter(Boolean) as string[];
+      keys.forEach((k) => seen.add(k));
+      merged.push(m);
+    }
+
     for (const m of todayMeals) {
-      if (!seen.has(m.id)) {
+      const keys = [m.clientLogId, m.serverId, m.id].filter(Boolean) as string[];
+      const alreadyIncluded = keys.some((k) => seen.has(k));
+      if (!alreadyIncluded) {
+        keys.forEach((k) => seen.add(k));
         merged.push(m);
-        seen.add(m.id);
       }
     }
     return merged;
@@ -442,11 +491,21 @@ export default function TrackTodayScreen() {
           text: 'Delete Meal',
           style: 'destructive',
           onPress: async () => {
-            // Delete locally first for responsive UI
+            // Delete locally (in-memory + SQLite) first for responsive UI
             diaryActions.deleteMeal(meal.id);
+            let resolvedServerId = meal.serverId || null;
+            if (user?.id && !user.isGuest) {
+              const dbServerId = await deleteLocalDiaryEntry(
+                user.id,
+                meal.clientLogId || meal.id
+              ).catch(() => null);
+              if (dbServerId) resolvedServerId = dbServerId;
+            }
             setRemoteSummary((prev) => {
               if (!prev || !prev.meals) return prev;
-              const nextMeals = prev.meals.filter((m) => m.id !== meal.id);
+              const nextMeals = prev.meals.filter(
+                (m) => m.id !== meal.id && (!meal.clientLogId || m.clientLogId !== meal.clientLogId)
+              );
               return {
                 ...prev,
                 meals: nextMeals,
@@ -460,16 +519,21 @@ export default function TrackTodayScreen() {
             });
             setActiveNotice(`Deleted: ${meal.title}`);
 
+            const deleteTargetId = resolvedServerId || meal.id;
+            if (!deleteTargetId || deleteTargetId.startsWith('m_')) {
+              return;
+            }
+
             try {
               const token = await getAuthToken();
               const headers: Record<string, string> = { 'Content-Type': 'application/json' };
               if (token) headers['Authorization'] = `Bearer ${token}`;
 
               const urls = [
-                `${API_BASE_URL}/api/mobile/nutrition/food-log/${meal.id}`,
-                `${LOCAL_USB_URL}/api/mobile/nutrition/food-log/${meal.id}`,
-                `${LOCAL_LAN_URL}/api/mobile/nutrition/food-log/${meal.id}`,
-                `http://localhost:3000/api/mobile/nutrition/food-log/${meal.id}`,
+                `${API_BASE_URL}/api/mobile/nutrition/food-log/${deleteTargetId}`,
+                `${LOCAL_USB_URL}/api/mobile/nutrition/food-log/${deleteTargetId}`,
+                `${LOCAL_LAN_URL}/api/mobile/nutrition/food-log/${deleteTargetId}`,
+                `http://localhost:3000/api/mobile/nutrition/food-log/${deleteTargetId}`,
               ];
 
               for (const url of urls) {
@@ -496,53 +560,72 @@ export default function TrackTodayScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {/* Top Streak & Nutrition Score Bar */}
-        <View style={styles.topStatusRow}>
-          {/* Streak Badge */}
-          <View style={styles.streakBadge}>
-            <Ionicons name="flame" size={14} color="#EA580C" style={{ marginRight: 4 }} />
-            <Text style={styles.streakText}>
-              {dynamicStreakDays > 0 ? `${dynamicStreakDays} Day Streak` : '0 Day Streak'}
+        {/* Minimal Offline / Meal Sync Status Pill */}
+        {syncStatus.statusLabel && (
+          <TouchableOpacity
+            activeOpacity={0.75}
+            onPress={() => syncPendingMeals({ forceResetBackoff: true })}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              alignSelf: 'flex-start',
+              backgroundColor:
+                syncStatus.statusLabel === 'Synced'
+                  ? '#EAF4E3'
+                  : syncStatus.failedCount > 0 && !syncStatus.isOffline
+                  ? '#FEF3C7'
+                  : '#F3F7EE',
+              borderRadius: radii.pill,
+              borderWidth: 1,
+              borderColor:
+                syncStatus.statusLabel === 'Synced'
+                  ? '#CFE4C4'
+                  : syncStatus.failedCount > 0 && !syncStatus.isOffline
+                  ? '#FCD34D'
+                  : '#E5E7E2',
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              marginHorizontal: 16,
+              marginBottom: 10,
+            }}
+          >
+            <Ionicons
+              name={
+                syncStatus.isSyncing
+                  ? 'sync-outline'
+                  : syncStatus.statusLabel === 'Synced'
+                  ? 'checkmark-circle'
+                  : syncStatus.isOffline
+                  ? 'cloud-offline-outline'
+                  : 'time-outline'
+              }
+              size={13}
+              color={
+                syncStatus.statusLabel === 'Synced'
+                  ? '#2F7D16'
+                  : syncStatus.failedCount > 0 && !syncStatus.isOffline
+                  ? '#B45309'
+                  : '#4B5563'
+              }
+              style={{ marginRight: 5 }}
+            />
+            <Text
+              style={{
+                fontSize: 11,
+                fontWeight: '600',
+                color:
+                  syncStatus.statusLabel === 'Synced'
+                    ? '#24630F'
+                    : syncStatus.failedCount > 0 && !syncStatus.isOffline
+                    ? '#B45309'
+                    : '#4B5563',
+              }}
+            >
+              {syncStatus.statusLabel}
+              {syncStatus.pendingCount > 0 ? ` (${syncStatus.pendingCount})` : ''}
             </Text>
-          </View>
-
-          {/* Nutrition Score Badge */}
-          <View style={styles.scoreBadge}>
-            <Ionicons name="ribbon" size={14} color="#2F7D16" style={{ marginRight: 4 }} />
-            <Text style={styles.scoreText}>
-              {nutritionScore !== null
-                ? `Nutrition Score: ${nutritionScore}/100`
-                : 'Nutrition Score: --'}
-            </Text>
-          </View>
-        </View>
-
-        {/* Timeframe Filter Pills */}
-        <View style={styles.timeframeRow}>
-          {TIMEFRAME_OPTIONS.map((tf) => {
-            const isActive = selectedTimeframe === tf;
-            return (
-              <TouchableOpacity
-                key={tf}
-                activeOpacity={0.7}
-                onPress={() => setSelectedTimeframe(tf)}
-                style={[
-                  styles.timeframePill,
-                  isActive && styles.timeframePillActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.timeframeText,
-                    isActive && styles.timeframeTextActive,
-                  ]}
-                >
-                  {tf}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+          </TouchableOpacity>
+        )}
 
         {/* Notice Banner */}
         {activeNotice && (
@@ -555,25 +638,21 @@ export default function TrackTodayScreen() {
           </View>
         )}
 
-        {/* Hero Calorie Budget Circular Progress Ring */}
-        {/* Remaining = Goal - Food Logged + Active Calories Burned */}
-        <CalorieBudgetCard
+        {/* Unified Today Nutrition & Macro Overview */}
+        <TodayNutritionCard
           consumedCalories={foodCalories}
           targetCalories={calorieGoal}
-          remaining={caloriesRemaining}
+          remainingCalories={caloriesRemaining}
           activeBurned={burnCalories}
-          streakDays={dynamicStreakDays}
-          onPress={() => router.push('/health-connections')}
-        />
-
-        {/* 3-Column Macro Progress Strips */}
-        <MacroRings
-          carbs={carbs}
           protein={protein}
+          carbs={carbs}
           fat={fat}
+          streakDays={dynamicStreakDays}
+          isLoading={isLoadingSummary}
+          onPressSetGoal={() => router.push('/(track)/profile')}
         />
 
-        {/* Full-width Solid Forest Green Pill CTA Button: + Log New Meal */}
+        {/* Primary Meal Logging CTA + Compact Secondary Shortcuts */}
         <View style={styles.ctaContainer}>
           <TouchableOpacity
             activeOpacity={0.85}
@@ -581,31 +660,62 @@ export default function TrackTodayScreen() {
             style={styles.logMealCtaButton}
           >
             <Ionicons name="add" size={20} color="#FFFFFF" style={{ marginRight: 6 }} />
-            <Text style={styles.logMealCtaText}>Log New Meal</Text>
+            <Text style={styles.logMealCtaText}>Log a meal</Text>
           </TouchableOpacity>
+
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => setScannerModalVisible(true)}
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: colors.surface,
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: radii.md,
+                paddingVertical: 10,
+              }}
+            >
+              <Ionicons name="camera-outline" size={16} color={colors.primary} style={{ marginRight: 6 }} />
+              <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text.primary }}>AI Snap</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={() => {
+                setLoggerMode('quick-add');
+                setLoggerModalVisible(true);
+              }}
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: colors.surface,
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: radii.md,
+                paddingVertical: 10,
+              }}
+            >
+              <Ionicons name="flash-outline" size={16} color={colors.primary} style={{ marginRight: 6 }} />
+              <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text.primary }}>Quick Add</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
-        {/* 4 Crisp Quick Action Buttons: Search, Snap (AI), Quick Add, Water */}
-        <View style={styles.quickLogRow}>
-          {quickActions.map((act) => (
-            <TouchableOpacity
-              key={act.id}
-              activeOpacity={0.7}
-              onPress={act.onPress}
-              style={styles.quickLogButton}
-            >
-              <View style={styles.quickLogIconContainer}>
-                <Ionicons name={act.icon} size={20} color={act.color} />
-                {act.badge && (
-                  <View style={styles.badgePill}>
-                    <Text style={styles.badgePillText}>{act.badge}</Text>
-                  </View>
-                )}
-              </View>
-              <Text style={styles.quickLogLabel}>{act.label}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        {/* Secondary Daily Activity Summary (Health Connect / Samsung Health) */}
+        <ActivitySummaryCard
+          connected={healthConnected}
+          steps={telemetry.steps}
+          activeBurned={telemetry.activeBurned}
+          workoutsCount={(telemetry as any).workoutsCount ?? (telemetry as any).workouts ?? null}
+          sourceName={healthSources?.[0]?.name || null}
+          onPress={() => router.push('/health-connections')}
+        />
 
         {/* Prominent FuelPoints Rewards Entry */}
         <View style={{ marginHorizontal: 16, marginBottom: 12 }}>
@@ -642,6 +752,8 @@ export default function TrackTodayScreen() {
         initialSlot={selectedSlotForLog}
         onMealLogged={(meal) => {
           addMeal({
+            clientLogId: meal.clientLogId,
+            syncStatus: meal.syncStatus || 'pending',
             title: meal.name,
             category: (selectedSlotForLog || meal.slot) as MealHistoryItem['category'],
             calories: meal.calories,
@@ -651,8 +763,14 @@ export default function TrackTodayScreen() {
               fat: meal.fat,
             },
           });
-          setActiveNotice(`Logged: ${meal.name} (${meal.calories} kcal)`);
-          fetchSummary();
+          setActiveNotice(
+            syncStatus.isOffline
+              ? `Meal saved offline: ${meal.name} (${meal.calories} kcal)`
+              : `Logged: ${meal.name} (${meal.calories} kcal)`
+          );
+          if (!syncStatus.isOffline) {
+            fetchSummary();
+          }
         }}
         onWaterLogged={async (newTotalMl) => {
           setWaterMl(newTotalMl);

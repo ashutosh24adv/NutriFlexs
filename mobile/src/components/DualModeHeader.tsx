@@ -217,27 +217,42 @@ export const DualModeHeader: React.FC<DualModeHeaderProps> = ({
     outputRange: [4, containerWidth > 0 ? containerWidth / 2 : 160],
   });
 
+  const firstName =
+    isAuthed && user?.name
+      ? user.name.trim().split(/\s+/)[0]
+      : '';
+  const hour = new Date().getHours();
+  const timeGreeting =
+    hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const greetingLine = firstName ? `${timeGreeting}, ${firstName}` : timeGreeting;
+
   return (
     <>
       <View style={styles.container}>
-        {/* Top Row: Compact Pickup Kiosk selector pill on the left + circular avatar initials on the right */}
+        {/* Top Row: Compact Greeting + Pickup Kiosk selector on left, circular avatar on right */}
         <View style={styles.topRow}>
-          <TouchableOpacity
-            activeOpacity={0.75}
-            onPress={handleKioskPress}
-            style={styles.kioskPill}
-          >
-            <Text style={styles.kioskPinIcon}>📍</Text>
-            <Text style={styles.kioskPillText} numberOfLines={1}>
-              Pickup at {selectedKiosk}
+          <View style={styles.topLeftCol}>
+            <Text style={styles.greetingText} numberOfLines={1}>
+              {greetingLine}
             </Text>
-            <Text style={styles.kioskDropdownArrow}> ▾</Text>
-          </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.75}
+              onPress={handleKioskPress}
+              style={styles.kioskPill}
+            >
+              <Text style={styles.kioskPinIcon}>📍</Text>
+              <Text style={styles.kioskPillText} numberOfLines={1}>
+                {selectedKiosk}
+              </Text>
+              <Text style={styles.kioskDropdownArrow}> ▾</Text>
+            </TouchableOpacity>
+          </View>
 
           <TouchableOpacity
             activeOpacity={0.8}
             onPress={handleAvatarPress}
             style={styles.avatarButton}
+            accessibilityLabel="Open profile"
           >
             <View style={styles.avatar}>
               {initials && initials !== '?' ? (
@@ -358,16 +373,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  topLeftCol: {
+    flex: 1,
+    paddingRight: 10,
+  },
+  greetingText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '700',
+    marginBottom: 4,
+  },
   kioskPill: {
     flexDirection: 'row',
     alignItems: 'center',
+    alignSelf: 'flex-start',
     backgroundColor: 'rgba(255, 255, 255, 0.16)',
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 20,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.22)',
-    maxWidth: '78%',
+    maxWidth: '92%',
   },
   kioskPinIcon: {
     fontSize: 12,

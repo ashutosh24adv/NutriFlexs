@@ -293,7 +293,7 @@ export default function LoginScreen() {
             <ActivityIndicator size="small" color="#FFFFFF" />
           ) : (
             <View style={styles.submitRow}>
-              <Text style={styles.submitButtonText}>Sign In to NutriFlexs</Text>
+              <Text style={styles.submitButtonText}>Sign In to NutriBooth</Text>
               <ArrowRight size={18} color="#FFFFFF" />
             </View>
           )}

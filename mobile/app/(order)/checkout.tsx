@@ -249,7 +249,7 @@ export default function CheckoutScreen() {
             },
             body: JSON.stringify({
               mealType: 'LUNCH',
-              notes: `NutriFlexs Express Order (${orderId}) at ${kioskLocation}`,
+              notes: `NutriBooth Express Order (${orderId}) at ${kioskLocation}`,
               calories: totalCalories,
               protein: totalProtein,
               items: itemsList.map((i) => ({
@@ -367,7 +367,7 @@ export default function CheckoutScreen() {
               },
               body: JSON.stringify({
                 mealType: 'LUNCH',
-                notes: `NutriFlexs Express Order (${orderId}) at ${kioskLocation}`,
+                notes: `NutriBooth Express Order (${orderId}) at ${kioskLocation}`,
                 calories: totalCalories,
                 protein: totalProtein,
                 items: itemsList.map((i) => ({
@@ -408,7 +408,7 @@ export default function CheckoutScreen() {
     }
 
     // CASE B: Partial / Online Checkout via Razorpay (finalPayable > 0)
-    setProcessingStatus('Creating order on NutriFlexs server...');
+    setProcessingStatus('Creating order on NutriBooth server...');
     // In production checkout, remove dead localhost and LAN IP candidates so network requests do not freeze for 24s on mobile cellular data
     const candidateUrls = isDev
       ? [API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL].filter(Boolean)
@@ -535,8 +535,8 @@ export default function CheckoutScreen() {
       order_id: razorpayOrderId,
       amount: amountInPaise,
       currency: 'INR',
-      name: 'NutriFlexs Real Food Fuel',
-      description: `NutriFlexs Express Order (${orderId})`,
+      name: 'NutriBooth Real Food Fuel',
+      description: `NutriBooth Express Order (${orderId})`,
       image: 'https://nutri-flexs.vercel.app/logo.png',
       prefill: {
         email: isAuthed && user?.email ? user.email : '',
@@ -829,7 +829,7 @@ export default function CheckoutScreen() {
           {walletUsed > 0 && (
             <View style={styles.priceRow}>
               <Text style={[styles.priceLabel, { color: colors.brandGreen, fontWeight: '700' }]}>
-                NutriFlexs Wallet Used
+                NutriBooth Wallet Used
               </Text>
               <Text style={[styles.priceValue, { color: colors.brandGreen, fontWeight: '700' }]}>
                 -₹{walletUsed}
@@ -884,7 +884,7 @@ export default function CheckoutScreen() {
                 {!isAuthed || isGuest
                   ? 'Sign in to Complete Order'
                   : finalPayable === 0
-                  ? 'Pay with NutriFlexs Wallet'
+                  ? 'Pay with NutriBooth Wallet'
                   : `Pay ₹${finalPayable} via Razorpay`}
               </Text>
               <ChevronRight size={16} color="#FFFFFF" />
@@ -911,7 +911,7 @@ export default function CheckoutScreen() {
             </View>
 
             <View style={styles.sheetBody}>
-              <Text style={styles.sheetOrderLabel}>NutriFlexs Order • {pendingOrderData.orderId}</Text>
+              <Text style={styles.sheetOrderLabel}>NutriBooth Order • {pendingOrderData.orderId}</Text>
               <Text style={styles.sheetPayAmount}>₹{finalPayable}</Text>
               <Text style={styles.sheetSub}>Select Test Payment Method</Text>
 

@@ -489,10 +489,10 @@ export default function TrackProfileScreen() {
     setIsProcessingTopUp(true);
     try {
       const { newBalance } = await executeRazorpayWalletRecharge(amount, user);
-      setFeedbackNotice(`Added ₹${amount.toLocaleString('en-IN')} to NutriFlexs Wallet. New balance: ₹${newBalance.toLocaleString('en-IN')}`);
+      setFeedbackNotice(`Added ₹${amount.toLocaleString('en-IN')} to NutriBooth Wallet. New balance: ₹${newBalance.toLocaleString('en-IN')}`);
       Alert.alert(
         'Top-Up Successful',
-        `₹${amount.toLocaleString('en-IN')} has been added to your NutriFlexs Wallet.\nNew Balance: ₹${newBalance.toLocaleString('en-IN')}`,
+        `₹${amount.toLocaleString('en-IN')} has been added to your NutriBooth Wallet.\nNew Balance: ₹${newBalance.toLocaleString('en-IN')}`,
         [{ text: 'Great!' }]
       );
     } catch (err: any) {
@@ -519,7 +519,7 @@ export default function TrackProfileScreen() {
   const handleSignOut = () => {
     Alert.alert(
       'Sign Out',
-      'Are you sure you want to sign out of your NutriFlexs profile?',
+      'Are you sure you want to sign out of your NutriBooth profile?',
       [
         { text: 'Cancel', style: 'cancel' },
         {

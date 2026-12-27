@@ -9,6 +9,7 @@ declare module 'expo-router' {
       tabBarLabel?: string;
       tabBarIcon?: (props: { focused: boolean; color: string; size: number }) => React.ReactNode;
       tabBarStyle?: any;
+      href?: string | null;
     };
   }
 
@@ -18,6 +19,7 @@ declare module 'expo-router' {
       tabBarActiveTintColor?: string;
       tabBarInactiveTintColor?: string;
       tabBarLabelStyle?: any;
+      tabBarItemStyle?: any;
       tabBarStyle?: any;
     };
     children?: React.ReactNode;

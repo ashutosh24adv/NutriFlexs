@@ -158,7 +158,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
         if (status !== 'granted') {
           Alert.alert(
             'Camera Permission Required',
-            'NutriFlexs needs camera permission to snap photos of your meals for AI calorie estimation.'
+            'NutriBooth needs camera permission to snap photos of your meals for AI calorie estimation.'
           );
           return;
         }
@@ -167,7 +167,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
         if (status !== 'granted') {
           Alert.alert(
             'Gallery Permission Required',
-            'NutriFlexs needs photo library access to choose meal photos from your gallery.'
+            'NutriBooth needs photo library access to choose meal photos from your gallery.'
           );
           return;
         }

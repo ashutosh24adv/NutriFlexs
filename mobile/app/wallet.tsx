@@ -71,7 +71,7 @@ export default function WalletScreen() {
    */
   const handleInitiateTopUp = async () => {
     if (!isAuthed) {
-      Alert.alert('Sign In Required', 'Please sign in to top-up your NutriFlexs Wallet.', [
+      Alert.alert('Sign In Required', 'Please sign in to top-up your NutriBooth Wallet.', [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Sign In', onPress: () => router.push('/auth/login') },
       ]);
@@ -107,8 +107,8 @@ export default function WalletScreen() {
         order_id: orderData.razorpayOrderId,
         amount: orderData.amount, // in paise
         currency: orderData.currency || 'INR',
-        name: 'NutriFlexs',
-        description: `NutriFlexs Wallet Top-Up (₹${effectiveTopUpAmount})`,
+        name: 'NutriBooth',
+        description: `NutriBooth Wallet Top-Up (₹${effectiveTopUpAmount})`,
         image: 'https://nutriflexs.com/logo.png',
         prefill: {
           email: user?.email || '',
@@ -173,7 +173,7 @@ export default function WalletScreen() {
 
           Alert.alert(
             'Top-Up Successful',
-            `₹${effectiveTopUpAmount.toLocaleString('en-IN')} has been added to your NutriFlexs Wallet.\nNew Balance: ₹${newBalance.toLocaleString('en-IN')}`,
+            `₹${effectiveTopUpAmount.toLocaleString('en-IN')} has been added to your NutriBooth Wallet.\nNew Balance: ₹${newBalance.toLocaleString('en-IN')}`,
             [{ text: 'Great!', style: 'default' }]
           );
         } else {
@@ -210,7 +210,7 @@ export default function WalletScreen() {
           <Text style={styles.backText}>Back</Text>
         </TouchableOpacity>
 
-        <Text style={styles.headerTitle}>NutriFlexs Wallet</Text>
+        <Text style={styles.headerTitle}>NutriBooth Wallet</Text>
         <View style={{ width: 44 }} />
       </View>
 

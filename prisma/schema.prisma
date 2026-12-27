@@ -836,6 +836,7 @@ model FoodVariant {
 model FoodLog {
   id                  String   @id @default(uuid())
   userId              String
+  clientLogId         String?
   foodItemId          String?
   foodVariantId       String?
   orderItemId         String?
@@ -865,6 +866,7 @@ model FoodLog {
   orderItem   OrderItem?   @relation(fields: [orderItemId], references: [id], onDelete: SetNull)
   product     Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
 
+  @@unique([userId, clientLogId])
   @@index([userId, dateKey])
   @@index([userId, mealType, dateKey])
   @@index([orderItemId])

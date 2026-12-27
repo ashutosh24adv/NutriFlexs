@@ -69,7 +69,7 @@ const COACH_FAQS: PromptQA[] = [
   {
     question: 'How do I hit 120g protein on a pure veg diet?',
     answer:
-      'Prioritize high-density vegetarian sources: Low-fat Paneer (20g/100g), Soya chunks (52g/100g), Greek Yogurt (10g/100g), and 1 scoop of NutriFlexs Plant/Whey isolate (26g). Combining legumes with grains ensures complete amino acid profiles.',
+      'Prioritize high-density vegetarian sources: Low-fat Paneer (20g/100g), Soya chunks (52g/100g), Greek Yogurt (10g/100g), and 1 scoop of NutriBooth Plant/Whey isolate (26g). Combining legumes with grains ensures complete amino acid profiles.',
   },
   {
     question: 'What is the best pre-workout snack 30 mins before?',
@@ -304,7 +304,7 @@ export default function TrackCoachScreen() {
               <Sparkles size={20} color="#FFFFFF" />
             </View>
             <View>
-              <Text style={styles.title}>NutriFlexs AI Coach</Text>
+              <Text style={styles.title}>NutriBooth AI Coach</Text>
               <Text style={styles.subtitle}>
                 Real-time biometric & workout recovery intelligence
               </Text>

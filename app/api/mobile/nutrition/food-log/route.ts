@@ -47,82 +47,145 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const mealType = normalizeMealType(body.mealType || body.category || body.slot);
-    const quantity = typeof body.quantity === "number" && body.quantity > 0 ? body.quantity : 1;
-    const unit = (body.unit || "serving").trim();
-    const dateKey = (body.dateKey || body.dateStr || body.date || getTodayDateKey()).trim();
+    const rawClientLogId =
+      typeof body.clientLogId === "string" ? body.clientLogId.trim() : "";
+    const clientLogId =
+      rawClientLogId.length > 0 && rawClientLogId.length <= 128
+        ? rawClientLogId
+        : null;
 
-    const calories = Math.max(0, typeof body.calories === "number" ? body.calories : 0);
-    const protein = Math.max(0, typeof body.protein === "number" ? body.protein : 0);
-    const carbohydrates = Math.max(
-      0,
-      typeof body.carbohydrates === "number"
-        ? body.carbohydrates
-        : typeof body.carbs === "number"
-        ? body.carbs
-        : 0
+    const mealType = normalizeMealType(body.mealType || body.category || body.slot);
+    const quantity =
+      typeof body.quantity === "number" && Number.isFinite(body.quantity) && body.quantity > 0
+        ? Math.min(500, body.quantity)
+        : 1;
+    const unit = ((body.unit || "serving") + "").trim().slice(0, 64) || "serving";
+    const rawDateKey = (body.dateKey || body.dateStr || body.date || "").trim();
+    const dateKey = /^\d{4}-\d{2}-\d{2}$/.test(rawDateKey)
+      ? rawDateKey
+      : getTodayDateKey();
+
+    const clampMetric = (v: unknown, max: number) =>
+      typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(max, v) : 0;
+
+    const calories = clampMetric(body.calories, 20000);
+    const protein = clampMetric(body.protein, 2000);
+    const carbohydrates = clampMetric(
+      typeof body.carbohydrates === "number" ? body.carbohydrates : body.carbs,
+      2000
     );
-    const fat = Math.max(0, typeof body.fat === "number" ? body.fat : 0);
+    const fat = clampMetric(body.fat, 2000);
 
     const gramsCalculated =
-      typeof body.gramsCalculated === "number"
-        ? body.gramsCalculated
-        : typeof body.grams === "number"
-        ? body.grams
+      typeof body.gramsCalculated === "number" && Number.isFinite(body.gramsCalculated)
+        ? Math.max(0, Math.min(50000, body.gramsCalculated))
+        : typeof body.grams === "number" && Number.isFinite(body.grams)
+        ? Math.max(0, Math.min(50000, body.grams))
         : null;
 
     const foodItemId = body.foodItemId || null;
     const foodVariantId = body.foodVariantId || null;
     const productId = body.productId || null;
     const variantNameSnapshot = body.variantName || body.variantNameSnapshot || null;
+    const parsedLoggedAt = body.loggedAt ? new Date(body.loggedAt) : new Date();
+    const loggedAt = Number.isNaN(parsedLoggedAt.getTime()) ? new Date() : parsedLoggedAt;
 
-    const newLog = await withDbRetry(() =>
-      prisma.foodLog.create({
-        data: {
-          userId,
-          foodNameSnapshot: foodName,
-          variantNameSnapshot,
-          mealType,
-          quantity,
-          unit,
-          gramsCalculated,
-          calories,
-          protein,
-          carbohydrates,
-          fat,
-          dateKey,
-          loggedAt: body.loggedAt ? new Date(body.loggedAt) : new Date(),
-          foodItemId,
-          foodVariantId,
-          productId,
-        },
-      })
-    );
+    let deduplicated = false;
+    let savedLog: any = null;
 
-    const rewardResult = await evaluateMealLoggingReward(userId, dateKey).catch(() => ({
-      awarded: false,
-      points: 0,
-    }));
+    try {
+      const txResult = await withDbRetry(() =>
+        prisma.$transaction(async (tx) => {
+          if (clientLogId) {
+            const existing = await tx.foodLog.findUnique({
+              where: {
+                userId_clientLogId: {
+                  userId,
+                  clientLogId,
+                },
+              },
+            });
+            if (existing) {
+              return { log: existing, deduplicated: true };
+            }
+          }
+
+          const created = await tx.foodLog.create({
+            data: {
+              userId,
+              clientLogId,
+              foodNameSnapshot: foodName.slice(0, 200),
+              variantNameSnapshot,
+              mealType,
+              quantity,
+              unit,
+              gramsCalculated,
+              calories,
+              protein,
+              carbohydrates,
+              fat,
+              dateKey,
+              loggedAt,
+              foodItemId,
+              foodVariantId,
+              productId,
+            },
+          });
+          return { log: created, deduplicated: false };
+        })
+      );
+      savedLog = txResult.log;
+      deduplicated = txResult.deduplicated;
+    } catch (err: any) {
+      // Handle concurrent duplicate race condition (P2002 on userId + clientLogId)
+      if (err?.code === "P2002" && clientLogId) {
+        const existing = await prisma.foodLog.findUnique({
+          where: {
+            userId_clientLogId: {
+              userId,
+              clientLogId,
+            },
+          },
+        });
+        if (existing) {
+          savedLog = existing;
+          deduplicated = true;
+        } else {
+          throw err;
+        }
+      } else {
+        throw err;
+      }
+    }
+
+    const rewardResult = deduplicated
+      ? { awarded: false, points: 0 }
+      : await evaluateMealLoggingReward(userId, dateKey).catch(() => ({
+          awarded: false,
+          points: 0,
+        }));
 
     return NextResponse.json({
       success: true,
+      deduplicated,
       fuelPointsEarned: rewardResult.awarded ? rewardResult.points : 0,
       log: {
-        id: newLog.id,
-        foodName: newLog.foodNameSnapshot,
-        title: newLog.foodNameSnapshot,
-        variantName: newLog.variantNameSnapshot,
-        mealType: newLog.mealType,
-        slot: newLog.mealType,
-        quantity: newLog.quantity,
-        unit: newLog.unit,
-        grams: newLog.gramsCalculated,
-        calories: newLog.calories,
-        protein: newLog.protein,
-        carbs: newLog.carbohydrates,
-        fat: newLog.fat,
-        loggedAt: newLog.loggedAt.toISOString(),
-        dateKey: newLog.dateKey,
+        id: savedLog.id,
+        clientLogId: savedLog.clientLogId,
+        foodName: savedLog.foodNameSnapshot,
+        title: savedLog.foodNameSnapshot,
+        variantName: savedLog.variantNameSnapshot,
+        mealType: savedLog.mealType,
+        slot: savedLog.mealType,
+        quantity: savedLog.quantity,
+        unit: savedLog.unit,
+        grams: savedLog.gramsCalculated,
+        calories: savedLog.calories,
+        protein: savedLog.protein,
+        carbs: savedLog.carbohydrates,
+        fat: savedLog.fat,
+        loggedAt: savedLog.loggedAt.toISOString(),
+        dateKey: savedLog.dateKey,
       },
     });
   } catch (error: any) {

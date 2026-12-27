@@ -3,15 +3,19 @@ import { View, StyleSheet } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../src/theme/colors';
 import { DualModeHeader } from '../../src/components/DualModeHeader';
 
 export default function TrackLayout() {
+  const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(insets.bottom, 6);
+
   return (
     <View style={styles.container}>
       <StatusBar style="light" backgroundColor="#2F7D16" />
 
-      {/* Unified Brand Green Header with Kiosk Picker, Avatar Initials, & Mode Switcher */}
+      {/* Unified Brand Green Header with Greeting, Kiosk Picker, Avatar Initials, & Mode Switcher */}
       <DualModeHeader activeTab="track" />
 
       <Tabs
@@ -20,16 +24,19 @@ export default function TrackLayout() {
           tabBarActiveTintColor: colors.primary,
           tabBarInactiveTintColor: colors.text.secondary,
           tabBarLabelStyle: {
-            fontSize: 11,
+            fontSize: 11.5,
             fontWeight: '600',
+          },
+          tabBarItemStyle: {
+            minHeight: 48,
           },
           tabBarStyle: {
             backgroundColor: colors.surface,
             borderTopColor: colors.border,
             borderTopWidth: 1,
-            height: 60,
-            paddingTop: 4,
-            paddingBottom: 6,
+            height: 56 + bottomPad,
+            paddingTop: 6,
+            paddingBottom: bottomPad,
           },
         }}
       >
@@ -87,6 +94,12 @@ export default function TrackLayout() {
                 color={color}
               />
             ),
+          }}
+        />
+        <Tabs.Screen
+          name="coach"
+          options={{
+            href: null,
           }}
         />
 

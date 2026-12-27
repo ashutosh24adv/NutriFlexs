@@ -7,19 +7,19 @@ import {
   StyleSheet,
   Modal,
   ScrollView,
+  FlatList,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
   Animated,
   ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors } from '../theme/colors';
-import { typography } from '../theme/typography';
-import { spacing } from '../theme/spacing';
 import { radii } from '../theme/radii';
 import { getLocalDateString } from '../utils/date';
-import { getAuthToken } from '../services/apiClient';
-import { API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL } from '../config/api';
 import {
   FoodCatalogItem,
   PortionUnit,
@@ -30,67 +30,41 @@ import {
   logFoodItem,
   initLocalFoodDatabase,
 } from '../services/localFoodDb';
+import { useDiaryStore } from '../store/diaryStore';
+import { useAuthStore } from '../store/useAuthStore';
+import {
+  enqueueOfflineMeal,
+  useMealSyncStatus,
+} from '../services/mealSyncService';
+import { getAuthToken } from '../services/apiClient';
+import { API_BASE_URL, LOCAL_USB_URL, LOCAL_LAN_URL } from '../config/api';
+import {
+  ALL_MEAL_SLOTS,
+  CatalogCategoryFilter,
+  DietFilterOption,
+  ESSENTIAL_FILTERS,
+  GheeLevel,
+  MealSlot,
+  SelectedFoodDraft,
+  TadkaLevel,
+  computeFoodNutrition,
+  getCategoryIconName,
+  isBreadOrRotiFood,
+  isDalOrSabziFood,
+} from './meal-logger/types';
+import { FoodResultRow } from './meal-logger/FoodResultRow';
+import { FoodDetailSheet } from './meal-logger/FoodDetailSheet';
+import { SelectedFoodsBar } from './meal-logger/SelectedFoodsBar';
+import { CustomFoodForm, CustomFoodSubmitPayload } from './meal-logger/CustomFoodForm';
 
-// ─────────────────────────────────────────────
-// Types & Constants
-// ─────────────────────────────────────────────
-
-export type MealSlot =
-  | 'Breakfast'
-  | 'Morning Snack'
-  | 'Lunch'
-  | 'Evening Snack'
-  | 'Dinner'
-  | 'Snacks';
-
-const ALL_MEAL_SLOTS: MealSlot[] = [
-  'Breakfast',
-  'Morning Snack',
-  'Lunch',
-  'Evening Snack',
-  'Dinner',
-];
-
-type CatalogCategoryFilter =
-  | 'ALL'
-  | 'FITNESS_PROTEIN'
-  | 'OATS_CEREALS'
-  | 'PEANUT_BUTTER'
-  | 'DALS_LEGUMES'
-  | 'BREADS'
-  | 'FRUITS_SEEDS'
-  | 'RICE';
-
-interface CategoryFilterOption {
-  key: CatalogCategoryFilter;
-  label: string;
-  icon: string;
-}
-
-const ESSENTIAL_FILTERS: CategoryFilterOption[] = [
-  { key: 'ALL', label: 'All', icon: 'apps-outline' },
-  { key: 'FITNESS_PROTEIN', label: 'Gym & Protein', icon: 'barbell-outline' },
-  { key: 'OATS_CEREALS', label: 'Oats & Cereals', icon: 'nutrition-outline' },
-  { key: 'PEANUT_BUTTER', label: 'Peanut Butter', icon: 'heart-outline' },
-  { key: 'DALS_LEGUMES', label: 'Dals & Curries', icon: 'restaurant-outline' },
-  { key: 'BREADS', label: 'Rotis & Breads', icon: 'pizza-outline' },
-  { key: 'FRUITS_SEEDS', label: 'Fruits & Nuts', icon: 'leaf-outline' },
-  { key: 'RICE', label: 'Rice & Pulao', icon: 'disc-outline' },
-];
-
-type DietFilterOption = 'ALL' | 'VEG' | 'EGGETARIAN' | 'NON_VEG';
-
-type TadkaLevel = 'NONE' | 'HOMESTYLE' | 'STANDARD' | 'DHABA';
-type GheeLevel = 'NONE' | 'LIGHT' | 'DESI';
-
-// ─────────────────────────────────────────────
-// Props
-// ─────────────────────────────────────────────
+export type { MealSlot };
 
 export interface MealLoggerModalProps {
   visible: boolean;
   onClose: () => void;
   onMealLogged?: (meal: {
+    clientLogId?: string;
+    syncStatus?: 'pending' | 'syncing' | 'synced' | 'failed';
     name: string;
     slot: MealSlot;
     calories: number;
@@ -104,7 +78,7 @@ export interface MealLoggerModalProps {
   initialSlot?: MealSlot | string;
 }
 
-function triggerVibrate(ms: number = 40) {
+function triggerVibrate(ms: number = 35) {
   try {
     if (Platform.OS !== 'web') {
       const rn = require('react-native');
@@ -117,10 +91,6 @@ function triggerVibrate(ms: number = 40) {
 
 const RNTextInput = TextInput as any;
 
-// ─────────────────────────────────────────────
-// Component
-// ─────────────────────────────────────────────
-
 export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
   visible,
   onClose,
@@ -130,34 +100,65 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
   initialMode = 'search',
   initialSlot = 'Lunch',
 }) => {
-  // Navigation views: 'search' | 'detail' | 'custom' | 'water'
-  const [currentView, setCurrentView] = useState<'search' | 'detail' | 'custom' | 'water'>('search');
+  const insets = useSafeAreaInsets();
+  const { meals: diaryMeals } = useDiaryStore();
+  const { user } = useAuthStore();
+  const syncStatus = useMealSyncStatus();
+  const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
 
-  // Meal slot selection
+  useEffect(() => {
+    const uid = user?.id || 'guest';
+    AsyncStorage.getItem(`nutriflex_favorite_foods_${uid}`)
+      .then((raw) => {
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) setFavoriteIds(parsed);
+        } else {
+          setFavoriteIds([]);
+        }
+      })
+      .catch(() => {});
+  }, [user?.id]);
+
+  const handleToggleFavorite = useCallback(
+    (foodId: string) => {
+      const uid = user?.id || 'guest';
+      setFavoriteIds((prev) => {
+        const exists = prev.includes(foodId);
+        const next = exists ? prev.filter((id) => id !== foodId) : [foodId, ...prev];
+        AsyncStorage.setItem(
+          `nutriflex_favorite_foods_${uid}`,
+          JSON.stringify(next)
+        ).catch(() => {});
+        return next;
+      });
+    },
+    [user?.id]
+  );
+
+  const [currentView, setCurrentView] = useState<'search' | 'detail' | 'custom' | 'water'>(
+    'search'
+  );
   const [selectedMealSlot, setSelectedMealSlot] = useState<MealSlot>('Lunch');
   const [showSlotPicker, setShowSlotPicker] = useState(false);
 
-  // Search & Filter
+  // Search & Filters
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeCategoryFilter, setActiveCategoryFilter] = useState<CatalogCategoryFilter>('ALL');
-  const [activeDietFilter, setActiveDietFilter] = useState<DietFilterOption>('ALL');
+  const [activeCategoryFilter, setActiveCategoryFilter] =
+    useState<CatalogCategoryFilter>('ALL');
+  const [activeDietFilter] = useState<DietFilterOption>('ALL');
   const [searchResults, setSearchResults] = useState<FoodCatalogItem[]>([]);
   const [isSearching, setIsSearching] = useState(false);
 
-  // Food detail & portion state (MacroFactor & Cronometer Dual-Field Pattern)
+  // Food Detail State
   const [selectedFood, setSelectedFood] = useState<FoodCatalogItem | null>(null);
   const [selectedPortion, setSelectedPortion] = useState<PortionUnit | null>(null);
   const [quantity, setQuantity] = useState('1');
   const [tadkaLevel, setTadkaLevel] = useState<TadkaLevel>('HOMESTYLE');
   const [gheeLevel, setGheeLevel] = useState<GheeLevel>('LIGHT');
 
-  // Custom / Quick Add form state
-  const [customName, setCustomName] = useState('');
-  const [customServing, setCustomServing] = useState('1 serving');
-  const [customCals, setCustomCals] = useState('');
-  const [customProtein, setCustomProtein] = useState('');
-  const [customCarbs, setCustomCarbs] = useState('');
-  const [customFat, setCustomFat] = useState('');
+  // Multi-select tray
+  const [selectedDrafts, setSelectedDrafts] = useState<SelectedFoodDraft[]>([]);
 
   // Water
   const [waterMl, setWaterMl] = useState(initialWaterMl);
@@ -167,35 +168,53 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [isLogging, setIsLogging] = useState(false);
 
-  // Animation & Refs
-  const searchInputRef = useRef<any>(null);
-  const slideAnim = useRef(new Animated.Value(450)).current;
+  // Keyboard height for Android modal responsiveness
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
 
-  // 1. Initialize local SQLite on mount
+  // Refs & Animation
+  const searchInputRef = useRef<any>(null);
+  const foodListRef = useRef<any>(null);
+  const slideAnim = useRef(new Animated.Value(420)).current;
+
   useEffect(() => {
     initLocalFoodDatabase().catch((err) => {
       console.warn('[MealLoggerModal] Food DB init:', err);
     });
   }, []);
 
-  // Normalize initial slot
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const subShow = Keyboard.addListener(showEvent, (e: any) => {
+      setKeyboardHeight(e?.endCoordinates?.height || 0);
+    });
+    const subHide = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      subShow.remove();
+      subHide.remove();
+    };
+  }, []);
+
   const normalizeSlot = (s?: MealSlot | string): MealSlot => {
     if (!s) return 'Lunch';
     const lower = s.toLowerCase();
     if (lower.includes('breakfast')) return 'Breakfast';
     if (lower.includes('morning')) return 'Morning Snack';
     if (lower.includes('lunch')) return 'Lunch';
-    if (lower.includes('evening') || lower.includes('snack')) return 'Evening Snack';
+    if (lower.includes('evening')) return 'Evening Snack';
+    if (lower.includes('snack')) return 'Snacks';
     if (lower.includes('dinner')) return 'Dinner';
     return 'Lunch';
   };
 
-  // 2. Open / Close animation and reset state
   useEffect(() => {
     if (visible) {
-      const slot = normalizeSlot(initialSlot);
-      setSelectedMealSlot(slot);
+      setSelectedMealSlot(normalizeSlot(initialSlot));
       setShowSlotPicker(false);
+      setSelectedDrafts([]);
+      setFeedbackMsg(null);
 
       if (initialMode === 'water') {
         setCurrentView('water');
@@ -208,180 +227,266 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
       (Animated as any).spring(slideAnim, {
         toValue: 0,
         useNativeDriver: true,
-        tension: 65,
+        tension: 68,
         friction: 11,
       }).start();
 
       executeSearch('', activeCategoryFilter, activeDietFilter);
-
-      const timer = setTimeout(() => {
-        if (initialMode === 'search') {
-          searchInputRef.current?.focus();
-        }
-      }, 200);
-      return () => clearTimeout(timer);
     } else {
-      slideAnim.setValue(450);
+      slideAnim.setValue(420);
       setSelectedFood(null);
       setSearchQuery('');
       setShowSlotPicker(false);
+      setSelectedDrafts([]);
     }
   }, [visible, initialMode, initialSlot, slideAnim]);
 
-  // 3. Fast offline search query
+  // Unique recent foods reconstructed from real user diary entries
+  const recentFoodItems = useMemo<FoodCatalogItem[]>(() => {
+    const seen = new Set<string>();
+    const items: FoodCatalogItem[] = [];
+    for (const m of diaryMeals) {
+      const base = (m.title || '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+      const key = base.toLowerCase();
+      if (!base || seen.has(key)) continue;
+      seen.add(key);
+
+      const matched = INDIAN_FOOD_CATALOG.find(
+        (f) => f.name.toLowerCase() === key
+      );
+      if (matched) {
+        items.push(matched);
+      } else {
+        items.push({
+          id: `recent_${m.clientLogId || m.id}`,
+          name: base,
+          category: 'SNACKS',
+          dietType: 'VEG',
+          isHighProtein: (m.macros?.protein || 0) >= 15,
+          isVerified: false,
+          caloriesPer100g: Math.max(0, m.calories || 0),
+          protein: Math.max(0, m.macros?.protein || 0),
+          carbohydrates: Math.max(0, m.macros?.carbs || 0),
+          fat: Math.max(0, m.macros?.fat || 0),
+          defaultServingSize: 100,
+          defaultServingUnit: 'g',
+          portionUnits: [
+            { unit: 'serving', name: m.portion || '1 serving', grams: 100 },
+          ],
+        });
+      }
+      if (items.length >= 20) break;
+    }
+    return items;
+  }, [diaryMeals]);
+
   const executeSearch = useCallback(
     async (text: string, category: CatalogCategoryFilter, diet: DietFilterOption) => {
+      const q = text.trim().toLowerCase();
+
+      if (category === 'RECENT') {
+        const filtered = q
+          ? recentFoodItems.filter((f) => f.name.toLowerCase().includes(q))
+          : recentFoodItems;
+        setSearchResults(filtered);
+        setIsSearching(false);
+        return;
+      }
+
+      if (category === 'FAVORITES') {
+        const favSet = new Set(favoriteIds);
+        const favItems = INDIAN_FOOD_CATALOG.filter((f) => favSet.has(f.id));
+        const filtered = q
+          ? favItems.filter((f) => f.name.toLowerCase().includes(q))
+          : favItems;
+        setSearchResults(filtered);
+        setIsSearching(false);
+        return;
+      }
+
       setIsSearching(true);
       try {
         const results = await queryFoods(text, {
           category: category !== 'ALL' ? category : undefined,
           dietType: diet !== 'ALL' ? diet : undefined,
-          limit: 30,
+          limit: 40,
         });
         setSearchResults(results);
       } catch (err) {
         console.warn('[executeSearch error]:', err);
-        setSearchResults(INDIAN_FOOD_CATALOG.slice(0, 20));
+        setSearchResults(INDIAN_FOOD_CATALOG.slice(0, 25));
       } finally {
         setIsSearching(false);
       }
     },
-    []
+    [recentFoodItems, favoriteIds]
   );
 
-  // Debounced search on query or filter changes
   useEffect(() => {
+    if (!visible) return;
     const timer = setTimeout(() => {
       executeSearch(searchQuery, activeCategoryFilter, activeDietFilter);
-    }, 70);
+      try {
+        foodListRef.current?.scrollToOffset?.({ offset: 0, animated: false });
+      } catch {}
+    }, 90);
     return () => clearTimeout(timer);
-  }, [searchQuery, activeCategoryFilter, activeDietFilter, executeSearch]);
+  }, [visible, searchQuery, activeCategoryFilter, activeDietFilter, executeSearch]);
 
-  // 4. Select food item -> transition to clean detail view
+  const selectedFoodIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const d of selectedDrafts) {
+      ids.add(d.food.id);
+    }
+    return ids;
+  }, [selectedDrafts]);
+
   const handleSelectFood = useCallback((food: FoodCatalogItem) => {
+    Keyboard.dismiss();
     setSelectedFood(food);
     const initialPortion =
       food.portionUnits && food.portionUnits.length > 0 ? food.portionUnits[0] : null;
     setSelectedPortion(initialPortion);
     setQuantity('1');
-
-    if (food.category === 'DALS_LEGUMES' || food.category === 'SABZI') {
-      setTadkaLevel('HOMESTYLE');
-    } else {
-      setTadkaLevel('NONE');
-    }
-
-    const nameLower = food.name.toLowerCase();
-    if (
-      food.category === 'BREADS' ||
-      nameLower.includes('roti') ||
-      nameLower.includes('paratha') ||
-      nameLower.includes('phulka')
-    ) {
-      setGheeLevel('LIGHT');
-    } else {
-      setGheeLevel('NONE');
-    }
-
+    setTadkaLevel(isDalOrSabziFood(food) ? 'HOMESTYLE' : 'NONE');
+    setGheeLevel(isBreadOrRotiFood(food) ? 'LIGHT' : 'NONE');
     setCurrentView('detail');
   }, []);
 
-  // 5. Reactive Macro & Portion Recalculation (MacroFactor Pattern)
+  const handleQuickAddFood = useCallback((food: FoodCatalogItem) => {
+    triggerVibrate(25);
+    const defaultPortion =
+      food.portionUnits && food.portionUnits.length > 0 ? food.portionUnits[0] : null;
+    const tadka: TadkaLevel = isDalOrSabziFood(food) ? 'HOMESTYLE' : 'NONE';
+    const ghee: GheeLevel = isBreadOrRotiFood(food) ? 'LIGHT' : 'NONE';
+
+    setSelectedDrafts((prev) => {
+      const existingIdx = prev.findIndex((d) => d.food.id === food.id);
+      if (existingIdx >= 0) {
+        // Toggle off to prevent accidental duplicate additions
+        setFeedbackMsg(`Removed ${food.name}`);
+        setTimeout(() => setFeedbackMsg(null), 1300);
+        return prev.filter((d) => d.food.id !== food.id);
+      }
+
+      const nutrition = computeFoodNutrition({
+        food,
+        portion: defaultPortion,
+        quantity: 1,
+        tadkaLevel: tadka,
+        gheeLevel: ghee,
+      });
+
+      setFeedbackMsg(`Added ${food.name} • ${nutrition.calories} kcal`);
+      setTimeout(() => setFeedbackMsg(null), 1300);
+
+      return [
+        ...prev,
+        {
+          draftId: `${food.id}_${Date.now()}`,
+          food,
+          portion: defaultPortion,
+          quantity: 1,
+          tadkaLevel: tadka,
+          gheeLevel: ghee,
+          nutrition,
+        },
+      ];
+    });
+  }, []);
+
   const calculatedNutrition = useMemo(() => {
-    if (!selectedFood) {
-      return { grams: 0, calories: 0, protein: 0, carbs: 0, fat: 0, fiber: 0 };
-    }
-
-    const qty = Math.max(0.1, parseFloat(quantity) || 1);
-    const unitGrams = selectedPortion ? selectedPortion.grams : selectedFood.defaultServingSize || 100;
-    const totalGrams = Math.round(unitGrams * qty);
-    const factor = totalGrams / 100;
-
-    let cals = selectedFood.caloriesPer100g * factor;
-    let p = selectedFood.protein * factor;
-    let c = selectedFood.carbohydrates * factor;
-    let f = selectedFood.fat * factor;
-    let fib = (selectedFood.fiber || 0) * factor;
-
-    // Cooking fat / Tadka adjustment for Indian curries & dals
-    if (selectedFood.category === 'DALS_LEGUMES' || selectedFood.category === 'SABZI') {
-      if (tadkaLevel === 'HOMESTYLE') {
-        cals += 22 * qty;
-        f += 2.5 * qty;
-      } else if (tadkaLevel === 'STANDARD') {
-        cals += 65 * qty;
-        f += 7.0 * qty;
-      } else if (tadkaLevel === 'DHABA') {
-        cals += 120 * qty;
-        f += 13.5 * qty;
-      }
-    }
-
-    // Ghee / Butter adjustment for Indian rotis
-    const nameLower = selectedFood.name.toLowerCase();
-    if (
-      selectedFood.category === 'BREADS' ||
-      nameLower.includes('roti') ||
-      nameLower.includes('paratha') ||
-      nameLower.includes('phulka')
-    ) {
-      if (gheeLevel === 'LIGHT') {
-        cals += 22 * qty;
-        f += 2.5 * qty;
-      } else if (gheeLevel === 'DESI') {
-        cals += 45 * qty;
-        f += 5.0 * qty;
-      }
-    }
-
-    return {
-      grams: totalGrams,
-      calories: Math.round(cals),
-      protein: Math.round(p * 10) / 10,
-      carbs: Math.round(c * 10) / 10,
-      fat: Math.round(f * 10) / 10,
-      fiber: Math.round(fib * 10) / 10,
-    };
+    const qtyVal = Math.max(0.1, parseFloat(quantity) || 1);
+    return computeFoodNutrition({
+      food: selectedFood,
+      portion: selectedPortion,
+      quantity: qtyVal,
+      tadkaLevel,
+      gheeLevel,
+    });
   }, [selectedFood, selectedPortion, quantity, tadkaLevel, gheeLevel]);
 
-  // 6. Food logging submit handler
+  const persistSingleDraft = useCallback(
+    async (draft: SelectedFoodDraft) => {
+      const portionName = draft.portion ? draft.portion.name : 'serving';
+      const displayName = `${draft.food.name} (${draft.quantity}× ${portionName})`;
+
+      const res = await logFoodItem({
+        foodItem: draft.food,
+        mealType: selectedMealSlot.toUpperCase(),
+        quantity: draft.quantity,
+        unit: draft.portion ? draft.portion.unit : 'serving',
+        grams: draft.nutrition.grams,
+        calories: draft.nutrition.calories,
+        protein: draft.nutrition.protein,
+        carbs: draft.nutrition.carbs,
+        fat: draft.nutrition.fat,
+        tadkaLevel: draft.tadkaLevel,
+        gheeApplied: draft.gheeLevel !== 'NONE',
+      }).catch((err) => {
+        console.log('[logFoodItem error]', err);
+        return null;
+      });
+
+      if (onMealLogged) {
+        onMealLogged({
+          clientLogId: res?.log?.clientLogId,
+          syncStatus: res?.log?.syncStatus || 'pending',
+          name: displayName,
+          slot: selectedMealSlot,
+          calories: draft.nutrition.calories,
+          protein: draft.nutrition.protein,
+          carbs: draft.nutrition.carbs,
+          fat: draft.nutrition.fat,
+        });
+      }
+    },
+    [onMealLogged, selectedMealSlot]
+  );
+
+  const handleAddDetailToTray = useCallback(() => {
+    if (!selectedFood) return;
+    triggerVibrate(25);
+    const qtyVal = Math.max(0.1, parseFloat(quantity) || 1);
+    const draft: SelectedFoodDraft = {
+      draftId: `${selectedFood.id}_${Date.now()}`,
+      food: selectedFood,
+      portion: selectedPortion,
+      quantity: qtyVal,
+      tadkaLevel,
+      gheeLevel,
+      nutrition: calculatedNutrition,
+    };
+    setSelectedDrafts((prev) => [...prev, draft]);
+    setSelectedFood(null);
+    setCurrentView('search');
+    setFeedbackMsg(`Added ${selectedFood.name} to list`);
+    setTimeout(() => setFeedbackMsg(null), 1600);
+  }, [selectedFood, selectedPortion, quantity, tadkaLevel, gheeLevel, calculatedNutrition]);
+
   const handleLogConfiguredFood = useCallback(async () => {
     if (!selectedFood || isLogging) return;
     setIsLogging(true);
     triggerVibrate(40);
 
-    const portionName = selectedPortion ? selectedPortion.name : 'serving';
-    const qtyVal = parseFloat(quantity) || 1;
-    const displayName = `${selectedFood.name} (${qtyVal}x ${portionName})`;
-
-    // Immediate callback to update Zustand store & UI calorie budget
-    if (onMealLogged) {
-      onMealLogged({
-        name: displayName,
-        slot: selectedMealSlot,
-        calories: calculatedNutrition.calories,
-        protein: calculatedNutrition.protein,
-        carbs: calculatedNutrition.carbs,
-        fat: calculatedNutrition.fat,
-      });
-    }
-
-    // Persist to local SQLite and backend in background
-    logFoodItem({
-      foodItem: selectedFood,
-      mealType: selectedMealSlot.toUpperCase(),
+    const qtyVal = Math.max(0.1, parseFloat(quantity) || 1);
+    const draft: SelectedFoodDraft = {
+      draftId: `${selectedFood.id}_${Date.now()}`,
+      food: selectedFood,
+      portion: selectedPortion,
       quantity: qtyVal,
-      unit: selectedPortion ? selectedPortion.unit : 'serving',
-      grams: calculatedNutrition.grams,
-      calories: calculatedNutrition.calories,
-      protein: calculatedNutrition.protein,
-      carbs: calculatedNutrition.carbs,
-      fat: calculatedNutrition.fat,
       tadkaLevel,
-      gheeApplied: gheeLevel !== 'NONE',
-    }).catch((err) => console.log('[logFoodItem background error]', err));
+      gheeLevel,
+      nutrition: calculatedNutrition,
+    };
 
-    setFeedbackMsg(`✓ Added ${calculatedNutrition.calories} kcal to ${selectedMealSlot}`);
+    await persistSingleDraft(draft);
+
+    setFeedbackMsg(
+      syncStatus.isOffline
+        ? `Meal saved offline • ${calculatedNutrition.calories} kcal`
+        : `Added ${calculatedNutrition.calories} kcal to ${selectedMealSlot}`
+    );
     setIsLogging(false);
 
     setTimeout(() => {
@@ -389,104 +494,127 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
       setSelectedFood(null);
       setCurrentView('search');
       onClose();
-    }, 450);
+    }, 400);
   }, [
     selectedFood,
-    selectedPortion,
+    isLogging,
     quantity,
-    selectedMealSlot,
-    calculatedNutrition,
+    selectedPortion,
     tadkaLevel,
     gheeLevel,
-    onMealLogged,
+    calculatedNutrition,
+    persistSingleDraft,
+    selectedMealSlot,
     onClose,
-    isLogging,
   ]);
 
-  // 7. Custom / Quick Add submit handler
-  const handleLogCustomFood = useCallback(async () => {
-    const name = customName.trim() || 'Custom Meal';
-    const cals = parseInt(customCals, 10) || 200;
-    const p = parseFloat(customProtein) || 10;
-    const c = parseFloat(customCarbs) || 20;
-    const f = parseFloat(customFat) || 5;
-
+  const handleLogAllDrafts = useCallback(async () => {
+    if (selectedDrafts.length === 0 || isLogging) return;
+    setIsLogging(true);
     triggerVibrate(40);
 
-    if (onMealLogged) {
-      onMealLogged({
-        name,
-        slot: selectedMealSlot,
-        calories: cals,
-        protein: p,
-        carbs: c,
-        fat: f,
-      });
-    }
+    const totalCals = selectedDrafts.reduce((s, d) => s + d.nutrition.calories, 0);
+    await Promise.all(selectedDrafts.map((d) => persistSingleDraft(d)));
 
-    // Persist to backend
-    const todayStr = getLocalDateString();
-    getAuthToken()
-      .then(async (token) => {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-        const urls = [
-          `${API_BASE_URL}/api/mobile/nutrition/food-log`,
-          `${LOCAL_USB_URL}/api/mobile/nutrition/food-log`,
-          `${LOCAL_LAN_URL}/api/mobile/nutrition/food-log`,
-          'http://localhost:3000/api/mobile/nutrition/food-log',
-        ];
-        for (const u of urls) {
-          try {
-            const res = await fetch(u, {
-              method: 'POST',
-              headers,
-              body: JSON.stringify({
-                foodName: name,
-                foodNameSnapshot: name,
-                title: name,
-                mealType: selectedMealSlot.toUpperCase(),
-                slot: selectedMealSlot,
-                calories: cals,
-                protein: p,
-                carbohydrates: c,
-                fat: f,
-                quantity: 1,
-                unit: customServing || 'serving',
-                date: todayStr,
-                dateKey: todayStr,
-              }),
-            });
-            if (res.ok) break;
-          } catch {}
-        }
-      })
-      .catch((e) => console.warn('[CustomLog error]:', e));
+    setFeedbackMsg(
+      syncStatus.isOffline
+        ? `Meal saved offline • ${selectedDrafts.length} ${
+            selectedDrafts.length === 1 ? 'item' : 'items'
+          } (${totalCals} kcal)`
+        : `Logged ${selectedDrafts.length} ${
+            selectedDrafts.length === 1 ? 'item' : 'items'
+          } (${totalCals} kcal) to ${selectedMealSlot}`
+    );
+    setIsLogging(false);
 
-    setFeedbackMsg(`✓ Added ${cals} kcal to ${selectedMealSlot}`);
     setTimeout(() => {
       setFeedbackMsg(null);
-      setCustomName('');
-      setCustomCals('');
-      setCustomProtein('');
-      setCustomCarbs('');
-      setCustomFat('');
+      setSelectedDrafts([]);
       setCurrentView('search');
       onClose();
     }, 450);
-  }, [
-    customName,
-    customServing,
-    customCals,
-    customProtein,
-    customCarbs,
-    customFat,
-    selectedMealSlot,
-    onMealLogged,
-    onClose,
-  ]);
+  }, [selectedDrafts, isLogging, persistSingleDraft, selectedMealSlot, onClose]);
 
-  // 8. Water logging
+  const handleUpdateDraftQty = useCallback((draftId: string, delta: number) => {
+    setSelectedDrafts((prev) =>
+      prev
+        .map((item) => {
+          if (item.draftId !== draftId) return item;
+          const nextQty = Math.round((item.quantity + delta) * 10) / 10;
+          if (nextQty <= 0) return null;
+          return {
+            ...item,
+            quantity: nextQty,
+            nutrition: computeFoodNutrition({
+              food: item.food,
+              portion: item.portion,
+              quantity: nextQty,
+              tadkaLevel: item.tadkaLevel,
+              gheeLevel: item.gheeLevel,
+            }),
+          };
+        })
+        .filter(Boolean) as SelectedFoodDraft[]
+    );
+  }, []);
+
+  const handleRemoveDraft = useCallback((draftId: string) => {
+    setSelectedDrafts((prev) => prev.filter((d) => d.draftId !== draftId));
+  }, []);
+
+  const handleLogCustomFood = useCallback(
+    async (payload: CustomFoodSubmitPayload) => {
+      if (isLogging) return;
+      setIsLogging(true);
+      triggerVibrate(40);
+
+      const record = await enqueueOfflineMeal({
+        foodItemId: null,
+        foodName: payload.name,
+        mealType: selectedMealSlot.toUpperCase(),
+        quantity: 1,
+        unit: payload.serving,
+        grams: null,
+        calories: payload.calories,
+        protein: payload.protein,
+        carbs: payload.carbs,
+        fat: payload.fat,
+        fiber: payload.fiber,
+        sugar: payload.sugar,
+      }).catch((e) => {
+        console.warn('[CustomLog offline enqueue error]:', e);
+        return null;
+      });
+
+      if (onMealLogged) {
+        onMealLogged({
+          clientLogId: record?.clientLogId,
+          syncStatus: record?.syncStatus || 'pending',
+          name: payload.name,
+          slot: selectedMealSlot,
+          calories: payload.calories,
+          protein: payload.protein,
+          carbs: payload.carbs,
+          fat: payload.fat,
+        });
+      }
+
+      setFeedbackMsg(
+        syncStatus.isOffline
+          ? `Meal saved offline • ${payload.calories} kcal`
+          : `Added ${payload.calories} kcal to ${selectedMealSlot}`
+      );
+      setIsLogging(false);
+
+      setTimeout(() => {
+        setFeedbackMsg(null);
+        setCurrentView('search');
+        onClose();
+      }, 450);
+    },
+    [isLogging, onMealLogged, selectedMealSlot, onClose, syncStatus.isOffline]
+  );
+
   const handleAddWater = useCallback(
     (deltaMl: number) => {
       const updated = Math.max(0, Math.min(6000, waterMl + deltaMl));
@@ -498,9 +626,8 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
 
       const sign = deltaMl > 0 ? `+${deltaMl}ml` : `${deltaMl}ml`;
       setFeedbackMsg(`${sign} logged! Total: ${(updated / 1000).toFixed(2)}L`);
-      setTimeout(() => setFeedbackMsg(null), 2000);
+      setTimeout(() => setFeedbackMsg(null), 1800);
 
-      // Persist to backend
       const todayStr = getLocalDateString();
       getAuthToken()
         .then(async (token) => {
@@ -528,27 +655,25 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
     [waterMl, onWaterLogged]
   );
 
-  const isDalOrSabzi =
-    selectedFood?.category === 'DALS_LEGUMES' || selectedFood?.category === 'SABZI';
-  const isBreadOrRoti =
-    selectedFood?.category === 'BREADS' ||
-    selectedFood?.name.toLowerCase().includes('roti') ||
-    selectedFood?.name.toLowerCase().includes('paratha') ||
-    selectedFood?.name.toLowerCase().includes('phulka');
+  const renderFoodItem = useCallback(
+    ({ item }: { item: FoodCatalogItem }) => (
+      <FoodResultRow
+        food={item}
+        searchQuery={searchQuery}
+        isSelected={selectedFoodIds.has(item.id)}
+        onPress={handleSelectFood}
+        onQuickAdd={handleQuickAddFood}
+      />
+    ),
+    [searchQuery, selectedFoodIds, handleSelectFood, handleQuickAddFood]
+  );
 
-  // Diet badge dot color helper
-  const getDietDotColor = (diet?: string) => {
-    switch (diet) {
-      case 'NON_VEG':
-        return '#EF4444';
-      case 'EGGETARIAN':
-        return '#EAB308';
-      case 'VEGAN':
-      case 'VEG':
-      default:
-        return '#22C55E';
-    }
-  };
+  const keyExtractor = useCallback((item: FoodCatalogItem) => item.id, []);
+
+  const androidBottomInset =
+    Platform.OS === 'android' && keyboardHeight > 0
+      ? keyboardHeight
+      : Math.max(insets.bottom, 12);
 
   return (
     <Modal visible={visible} transparent animationType="none" onRequestClose={onClose}>
@@ -558,14 +683,20 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
       >
         <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={onClose} />
 
-        <Animated.View style={[styles.sheetContainer, { transform: [{ translateY: slideAnim }] }]}>
-          {/* Top Drag Handle */}
+        <Animated.View
+          style={[
+            styles.sheetContainer,
+            {
+              paddingBottom: androidBottomInset,
+              transform: [{ translateY: slideAnim }],
+            },
+          ]}
+        >
           <View style={styles.dragHandle} />
 
-          {/* Feedback Banner */}
           {feedbackMsg && (
             <View style={styles.feedbackBanner}>
-              <Ionicons name="checkmark-circle" size={16} color="#2F7D16" style={{ marginRight: 6 }} />
+              <Ionicons name="checkmark-circle" size={16} color={colors.primary} />
               <Text style={styles.feedbackText}>{feedbackMsg}</Text>
             </View>
           )}
@@ -574,118 +705,152 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
           {/* 1. SEARCH & BROWSE VIEW                                    */}
           {/* ═════════════════════════════════════════════════════════ */}
           {currentView === 'search' && (
-            <View style={{ flex: 1 }}>
-              {/* Clean Top Navigation Bar */}
-              <View style={styles.navBar}>
+            <View style={styles.flexContainer}>
+              {/* Compact Header: Close (Left) | Log Food (Center) | Meal Selector (Right) */}
+              <View style={[styles.headerRow, styles.paddedSection]}>
                 <TouchableOpacity
                   onPress={onClose}
-                  style={styles.navIconBtn}
+                  style={styles.closeBtn}
                   activeOpacity={0.7}
                   hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  accessibilityLabel="Close Log Food"
                 >
-                  <Ionicons name="close" size={22} color="#1F2937" />
+                  <Ionicons name="close" size={20} color={colors.text.primary} />
                 </TouchableOpacity>
 
-                {/* Meal Slot Selector Pill */}
+                <Text style={styles.headerTitle}>Log Food</Text>
+
                 <TouchableOpacity
-                  activeOpacity={0.8}
-                  onPress={() => setShowSlotPicker(!showSlotPicker)}
-                  style={styles.slotPickerPill}
+                  activeOpacity={0.75}
+                  onPress={() => setShowSlotPicker((v) => !v)}
+                  style={styles.slotPill}
                 >
-                  <Ionicons name="time-outline" size={14} color="#2F7D16" style={{ marginRight: 5 }} />
-                  <Text style={styles.slotPickerPillText}>{selectedMealSlot}</Text>
+                  <Text style={styles.slotPillText}>{selectedMealSlot}</Text>
                   <Ionicons
                     name={showSlotPicker ? 'chevron-up' : 'chevron-down'}
-                    size={14}
-                    color="#2F7D16"
-                    style={{ marginLeft: 4 }}
+                    size={13}
+                    color={colors.primary}
+                    style={{ marginLeft: 3 }}
                   />
-                </TouchableOpacity>
-
-                {/* Quick Add Custom Food Action */}
-                <TouchableOpacity
-                  activeOpacity={0.8}
-                  onPress={() => setCurrentView('custom')}
-                  style={styles.quickAddPillBtn}
-                >
-                  <Ionicons name="add" size={14} color="#2F7D16" style={{ marginRight: 2 }} />
-                  <Text style={styles.quickAddPillText}>Custom</Text>
                 </TouchableOpacity>
               </View>
 
-              {/* Slot Dropdown Menu (If opened) */}
+              {/* Meal Slot Dropdown */}
               {showSlotPicker && (
-                <View style={styles.slotDropdownMenu}>
+                <View style={[styles.slotDropdown, styles.paddedSection]}>
                   {ALL_MEAL_SLOTS.map((slot) => {
-                    const isSelected = selectedMealSlot === slot;
+                    const active = selectedMealSlot === slot;
                     return (
                       <TouchableOpacity
                         key={slot}
-                        activeOpacity={0.7}
+                        activeOpacity={0.75}
                         onPress={() => {
                           setSelectedMealSlot(slot);
                           setShowSlotPicker(false);
                         }}
-                        style={[styles.slotDropdownItem, isSelected && styles.slotDropdownItemActive]}
+                        style={[
+                          styles.slotDropdownItem,
+                          active && styles.slotDropdownItemActive,
+                        ]}
                       >
                         <Text
                           style={[
                             styles.slotDropdownText,
-                            isSelected && styles.slotDropdownTextActive,
+                            active && styles.slotDropdownTextActive,
                           ]}
                         >
                           {slot}
                         </Text>
-                        {isSelected && <Ionicons name="checkmark" size={16} color="#2F7D16" />}
+                        {active && (
+                          <Ionicons name="checkmark" size={16} color={colors.primary} />
+                        )}
                       </TouchableOpacity>
                     );
                   })}
                 </View>
               )}
 
-              {/* Minimalist Search Bar (Yazio / MacroFactor Pattern) */}
-              <View style={styles.searchBar}>
-                <Ionicons name="search" size={18} color="#6B7280" style={{ marginRight: 10 }} />
+              {/* Large Rounded Search Bar */}
+              <View style={[styles.searchBar, styles.paddedSection]}>
+                <Ionicons
+                  name="search"
+                  size={19}
+                  color={colors.text.muted}
+                  style={{ marginRight: 10 }}
+                />
                 <RNTextInput
                   ref={searchInputRef}
-                  placeholder="Search 3,000+ foods (e.g. Oats, Whey, Dal)..."
+                  placeholder="Search food or meal..."
                   placeholderTextColor="#9CA3AF"
                   value={searchQuery}
                   onChangeText={setSearchQuery}
                   style={styles.searchInput}
                   returnKeyType="search"
                   autoCapitalize="none"
+                  autoCorrect={false}
                 />
                 {searchQuery.length > 0 && (
                   <TouchableOpacity
                     onPress={() => setSearchQuery('')}
                     hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    accessibilityLabel="Clear search"
+                    style={{ marginRight: 8 }}
                   >
                     <Ionicons name="close-circle" size={18} color="#9CA3AF" />
                   </TouchableOpacity>
                 )}
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => {
+                    setFeedbackMsg('Barcode scanner coming soon — search or use Custom');
+                    setTimeout(() => setFeedbackMsg(null), 2200);
+                  }}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  accessibilityLabel="Barcode scanner coming soon"
+                >
+                  <Ionicons name="barcode-outline" size={20} color={colors.text.secondary} />
+                </TouchableOpacity>
               </View>
 
-              {/* Essential Category Filter Pills */}
-              <View style={styles.filterBarContainer}>
+              {/* Filter Tabs: Recent, Favorites, Indian, All (+ existing categories & Custom) */}
+              <View style={styles.categoryBarWrap}>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.filterChipRow}
+                  contentContainerStyle={styles.categoryBarContent}
+                  keyboardShouldPersistTaps="handled"
                 >
                   {ESSENTIAL_FILTERS.map((cat) => {
-                    const isSelected = activeCategoryFilter === cat.key;
+                    const active = activeCategoryFilter === cat.key;
+                    const iconName =
+                      cat.key === 'RECENT'
+                        ? 'time-outline'
+                        : cat.key === 'FAVORITES'
+                        ? active
+                          ? 'heart'
+                          : 'heart-outline'
+                        : cat.key === 'ALL'
+                        ? 'grid-outline'
+                        : null;
                     return (
                       <TouchableOpacity
                         key={cat.key}
-                        onPress={() => setActiveCategoryFilter(cat.key)}
-                        style={[styles.filterChip, isSelected && styles.filterChipActive]}
                         activeOpacity={0.75}
+                        onPress={() => setActiveCategoryFilter(cat.key)}
+                        style={[styles.categoryChip, active && styles.categoryChipActive]}
                       >
+                        {iconName && (
+                          <Ionicons
+                            name={iconName as any}
+                            size={13}
+                            color={active ? '#FFFFFF' : colors.text.secondary}
+                            style={{ marginRight: 5 }}
+                          />
+                        )}
                         <Text
                           style={[
-                            styles.filterChipText,
-                            isSelected && styles.filterChipTextActive,
+                            styles.categoryChipText,
+                            active && styles.categoryChipTextActive,
                           ]}
                         >
                           {cat.label}
@@ -693,562 +858,236 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
                       </TouchableOpacity>
                     );
                   })}
+
+                  <TouchableOpacity
+                    activeOpacity={0.75}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setCurrentView('custom');
+                    }}
+                    style={styles.categoryChip}
+                  >
+                    <Ionicons
+                      name="add"
+                      size={14}
+                      color={colors.primary}
+                      style={{ marginRight: 3 }}
+                    />
+                    <Text style={[styles.categoryChipText, { color: colors.primary }]}>
+                      Custom
+                    </Text>
+                  </TouchableOpacity>
                 </ScrollView>
               </View>
 
-              {/* Section Header: Popular Staples or Search Results */}
-              <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionHeaderTitle}>
+              {/* Recently Logged Horizontal Section */}
+              {searchQuery.trim().length === 0 &&
+                activeCategoryFilter === 'ALL' &&
+                recentFoodItems.length > 0 && (
+                  <View style={styles.recentSection}>
+                    <View style={[styles.sectionHeaderRow, styles.paddedSection]}>
+                      <Text style={styles.sectionHeading}>Recently Logged</Text>
+                      <TouchableOpacity
+                        activeOpacity={0.7}
+                        onPress={() => setActiveCategoryFilter('RECENT')}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      >
+                        <Text style={styles.seeAllText}>See All</Text>
+                      </TouchableOpacity>
+                    </View>
+
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.categoryBarContent}
+                      keyboardShouldPersistTaps="handled"
+                    >
+                      {recentFoodItems.slice(0, 6).map((item) => {
+                        const isPicked = selectedFoodIds.has(item.id);
+                        return (
+                          <TouchableOpacity
+                            key={item.id}
+                            activeOpacity={0.75}
+                            onPress={() => handleSelectFood(item)}
+                            style={styles.recentCard}
+                          >
+                            <View style={styles.recentThumb}>
+                              <Ionicons
+                                name={getCategoryIconName(item.category) as any}
+                                size={16}
+                                color={colors.primary}
+                              />
+                            </View>
+                            <Text style={styles.recentCardName} numberOfLines={2}>
+                              {item.name}
+                            </Text>
+                            <TouchableOpacity
+                              activeOpacity={0.75}
+                              onPress={() => handleQuickAddFood(item)}
+                              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                              style={[
+                                styles.recentAddBtn,
+                                isPicked && styles.recentAddBtnActive,
+                              ]}
+                            >
+                              <Ionicons
+                                name={isPicked ? 'checkmark' : 'add'}
+                                size={15}
+                                color={isPicked ? '#FFFFFF' : colors.primary}
+                              />
+                            </TouchableOpacity>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </ScrollView>
+                  </View>
+                )}
+
+              {/* All Foods Section Heading */}
+              <View style={[styles.sectionHeaderRow, styles.paddedSection, { marginTop: 2 }]}>
+                <Text style={styles.sectionHeading}>
                   {searchQuery.trim().length > 0
                     ? `Results (${searchResults.length})`
-                    : 'Popular & Fitness Staples'}
+                    : activeCategoryFilter === 'ALL'
+                    ? 'All Foods'
+                    : ESSENTIAL_FILTERS.find((f) => f.key === activeCategoryFilter)?.label ||
+                      'All Foods'}
                 </Text>
-                {searchQuery.trim().length === 0 && (
-                  <Text style={styles.sectionHeaderMeta}>3,000+ Verified Items</Text>
-                )}
               </View>
 
-              {/* Food List View */}
-              {isSearching ? (
-                <View style={styles.loadingContainer}>
-                  <ActivityIndicator size="small" color="#2F7D16" />
+              {/* Virtualized Food List */}
+              {isSearching && searchResults.length === 0 ? (
+                <View style={styles.loadingBox}>
+                  <ActivityIndicator size="small" color={colors.primary} />
                 </View>
               ) : (
-                <ScrollView
+                <FlatList
+                  ref={foodListRef}
+                  data={searchResults}
+                  keyExtractor={keyExtractor}
+                  renderItem={renderFoodItem}
                   showsVerticalScrollIndicator={false}
-                  contentContainerStyle={styles.foodListContent}
                   keyboardShouldPersistTaps="handled"
-                >
-                  {searchResults.map((food, idx) => {
-                    const dotColor = getDietDotColor(food.dietType);
-                    const servingText =
-                      food.portionUnits && food.portionUnits.length > 0
-                        ? food.portionUnits[0].name
-                        : `${food.defaultServingSize || 100}g`;
-
-                    return (
-                      <TouchableOpacity
-                        key={food.id || `f_${idx}`}
-                        activeOpacity={0.65}
-                        onPress={() => handleSelectFood(food)}
-                        style={styles.foodRowItem}
-                      >
-                        {/* Diet Dot */}
-                        <View style={styles.dietDotContainer}>
-                          <View style={[styles.dietDotIndicator, { backgroundColor: dotColor }]} />
-                        </View>
-
-                        {/* Title & Serving / Macro Subtitle */}
-                        <View style={styles.foodRowTextCol}>
-                          <Text style={styles.foodRowName} numberOfLines={1}>
-                            {food.name}
-                          </Text>
-                          <Text style={styles.foodRowSubtitle} numberOfLines={1}>
-                            {servingText} •{' '}
-                            <Text style={styles.foodRowCalories}>
-                              {Math.round(food.caloriesPer100g)} kcal
-                            </Text>
-                            {'  '}P: {food.protein}g • C: {food.carbohydrates}g
-                          </Text>
-                        </View>
-
-                        {/* Right Chevron */}
-                        <View style={styles.foodRowRight}>
-                          <Ionicons name="chevron-forward" size={17} color="#D1D5DB" />
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  })}
-
-                  {searchResults.length === 0 && (
-                    <View style={styles.emptyContainer}>
-                      <Ionicons name="search-outline" size={40} color="#D1D5DB" />
-                      <Text style={styles.emptyTitle}>No matching food found</Text>
-                      <Text style={styles.emptySub}>
-                        Try searching generic staples like &apos;oats&apos;, &apos;chicken&apos;, or add a custom meal.
+                  keyboardDismissMode="on-drag"
+                  initialNumToRender={12}
+                  maxToRenderPerBatch={10}
+                  windowSize={7}
+                  removeClippedSubviews={Platform.OS === 'android'}
+                  contentContainerStyle={[
+                    styles.listContent,
+                    selectedDrafts.length > 0 && { paddingBottom: 80 },
+                  ]}
+                  ListEmptyComponent={
+                    <View style={styles.emptyBox}>
+                      <Ionicons
+                        name={
+                          activeCategoryFilter === 'FAVORITES'
+                            ? 'heart-outline'
+                            : activeCategoryFilter === 'RECENT'
+                            ? 'time-outline'
+                            : 'search-outline'
+                        }
+                        size={34}
+                        color="#D1D5DB"
+                      />
+                      <Text style={styles.emptyTitle}>
+                        {activeCategoryFilter === 'FAVORITES'
+                          ? 'No favorite foods yet'
+                          : activeCategoryFilter === 'RECENT'
+                          ? 'No recently logged foods'
+                          : 'No foods matched'}
                       </Text>
-                      <TouchableOpacity
-                        activeOpacity={0.8}
-                        onPress={() => setCurrentView('custom')}
-                        style={styles.emptyCustomBtn}
-                      >
-                        <Text style={styles.emptyCustomBtnText}>+ Add Custom Food</Text>
-                      </TouchableOpacity>
+                      <Text style={styles.emptySub}>
+                        {activeCategoryFilter === 'FAVORITES'
+                          ? 'Tap any food and press the heart icon to save favorites.'
+                          : activeCategoryFilter === 'RECENT'
+                          ? 'Foods you log will appear here for quick repeat logging.'
+                          : 'Try another keyword or log a custom food.'}
+                      </Text>
+                      {activeCategoryFilter !== 'FAVORITES' &&
+                        activeCategoryFilter !== 'RECENT' && (
+                          <TouchableOpacity
+                            activeOpacity={0.8}
+                            onPress={() => setCurrentView('custom')}
+                            style={styles.emptyBtn}
+                          >
+                            <Text style={styles.emptyBtnText}>+ Add Custom Food</Text>
+                          </TouchableOpacity>
+                        )}
                     </View>
-                  )}
-                </ScrollView>
+                  }
+                />
               )}
+
+              {/* Sticky Selected Foods Bar */}
+              <SelectedFoodsBar
+                items={selectedDrafts}
+                selectedMealSlot={selectedMealSlot}
+                isLogging={isLogging}
+                onUpdateQuantity={handleUpdateDraftQty}
+                onRemoveItem={handleRemoveDraft}
+                onLogAll={handleLogAllDrafts}
+              />
             </View>
           )}
 
           {/* ═════════════════════════════════════════════════════════ */}
-          {/* 2. FOOD DETAIL & PORTION VIEW (MacroFactor Pattern)         */}
+          {/* 2. FOOD DETAIL & QUANTITY SHEET                            */}
           {/* ═════════════════════════════════════════════════════════ */}
           {currentView === 'detail' && selectedFood && (
-            <View style={{ flex: 1 }}>
-              {/* Clean Back Nav */}
-              <View style={styles.detailNavBar}>
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={() => setCurrentView('search')}
-                  style={styles.backBtn}
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                >
-                  <Ionicons name="arrow-back" size={20} color="#1F2937" />
-                  <Text style={styles.backBtnText}>Search</Text>
-                </TouchableOpacity>
-
-                <View style={styles.verifiedBadge}>
-                  <Ionicons name="shield-checkmark" size={13} color="#2F7D16" style={{ marginRight: 4 }} />
-                  <Text style={styles.verifiedBadgeText}>Verified FSSAI</Text>
-                </View>
-              </View>
-
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.detailScrollContent}
-                keyboardShouldPersistTaps="handled"
-              >
-                {/* Hero Card */}
-                <View style={styles.heroCard}>
-                  <Text style={styles.heroTitle}>{selectedFood.name}</Text>
-                  {selectedFood.hindiName ? (
-                    <Text style={styles.heroSubtitle}>{selectedFood.hindiName}</Text>
-                  ) : (
-                    <Text style={styles.heroSubtitle}>
-                      {selectedFood.category.replace(/_/g, ' ')}
-                    </Text>
-                  )}
-                </View>
-
-                {/* Dual-Field Controls: Measure Unit & Quantity */}
-                <View style={styles.portionSection}>
-                  {/* Measure / Serving Unit Picker */}
-                  <Text style={styles.fieldSectionLabel}>SELECT MEASURE / SERVING</Text>
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.portionUnitsRow}
-                  >
-                    {selectedFood.portionUnits && selectedFood.portionUnits.length > 0 ? (
-                      selectedFood.portionUnits.map((portion) => {
-                        const isPicked = selectedPortion?.unit === portion.unit;
-                        return (
-                          <TouchableOpacity
-                            key={portion.unit}
-                            activeOpacity={0.75}
-                            onPress={() => setSelectedPortion(portion)}
-                            style={[styles.measurePill, isPicked && styles.measurePillActive]}
-                          >
-                            <Text
-                              style={[
-                                styles.measurePillText,
-                                isPicked && styles.measurePillTextActive,
-                              ]}
-                            >
-                              {portion.name}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })
-                    ) : (
-                      <View style={[styles.measurePill, styles.measurePillActive]}>
-                        <Text style={[styles.measurePillText, styles.measurePillTextActive]}>
-                          Standard (100g)
-                        </Text>
-                      </View>
-                    )}
-                  </ScrollView>
-
-                  {/* Quantity Stepper Row */}
-                  <Text style={[styles.fieldSectionLabel, { marginTop: spacing.md }]}>
-                    QUANTITY
-                  </Text>
-                  <View style={styles.stepperContainer}>
-                    <View style={styles.stepperRow}>
-                      <TouchableOpacity
-                        activeOpacity={0.7}
-                        onPress={() => {
-                          const cur = parseFloat(quantity) || 1;
-                          if (cur > 0.5) {
-                            setQuantity((cur - 0.5).toFixed(1).replace(/\.0$/, ''));
-                          }
-                        }}
-                        style={styles.stepperActionBtn}
-                      >
-                        <Ionicons name="remove" size={20} color="#2F7D16" />
-                      </TouchableOpacity>
-
-                      <View style={styles.stepperValueCol}>
-                        <RNTextInput
-                          keyboardType="decimal-pad"
-                          value={quantity}
-                          onChangeText={setQuantity}
-                          style={styles.stepperNumberInput}
-                        />
-                        <Text style={styles.stepperUnitLabel}>
-                          × {selectedPortion ? selectedPortion.name : 'serving'}
-                        </Text>
-                      </View>
-
-                      <TouchableOpacity
-                        activeOpacity={0.7}
-                        onPress={() => {
-                          const cur = parseFloat(quantity) || 1;
-                          setQuantity((cur + 0.5).toFixed(1).replace(/\.0$/, ''));
-                        }}
-                        style={styles.stepperActionBtn}
-                      >
-                        <Ionicons name="add" size={20} color="#2F7D16" />
-                      </TouchableOpacity>
-                    </View>
-
-                    {/* Quick Multiplier Chips */}
-                    <View style={styles.multiplierChipsRow}>
-                      {['0.5', '1', '1.5', '2'].map((q) => (
-                        <TouchableOpacity
-                          key={q}
-                          onPress={() => setQuantity(q)}
-                          style={[
-                            styles.multiplierChip,
-                            quantity === q && styles.multiplierChipActive,
-                          ]}
-                          activeOpacity={0.7}
-                        >
-                          <Text
-                            style={[
-                              styles.multiplierChipText,
-                              quantity === q && styles.multiplierChipTextActive,
-                            ]}
-                          >
-                            {q}x
-                          </Text>
-                        </TouchableOpacity>
-                      ))}
-                    </View>
-                  </View>
-                </View>
-
-                {/* Indian Cooking Fat Tuning (For Dal & Sabzi) */}
-                {isDalOrSabzi && (
-                  <View style={styles.tuningSection}>
-                    <Text style={styles.tuningTitle}>INDIAN TADKA / COOKING OIL</Text>
-                    <View style={styles.tuningGrid}>
-                      {(
-                        [
-                          { key: 'NONE', label: 'Boiled / No Tadka', extra: '+0 kcal' },
-                          { key: 'HOMESTYLE', label: 'Homestyle (0.5 tsp)', extra: '+22 kcal' },
-                          { key: 'DHABA', label: 'Dhaba Rich (1 tbsp)', extra: '+120 kcal' },
-                        ] as const
-                      ).map((opt) => {
-                        const isSelected = tadkaLevel === opt.key;
-                        return (
-                          <TouchableOpacity
-                            key={opt.key}
-                            onPress={() => setTadkaLevel(opt.key)}
-                            style={[styles.tuningPill, isSelected && styles.tuningPillActive]}
-                            activeOpacity={0.75}
-                          >
-                            <Text
-                              style={[
-                                styles.tuningPillLabel,
-                                isSelected && styles.tuningPillLabelActive,
-                              ]}
-                            >
-                              {opt.label}
-                            </Text>
-                            <Text
-                              style={[
-                                styles.tuningPillExtra,
-                                isSelected && styles.tuningPillExtraActive,
-                              ]}
-                            >
-                              {opt.extra}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  </View>
-                )}
-
-                {/* Ghee Application Tuning (For Roti & Phulka) */}
-                {isBreadOrRoti && (
-                  <View style={styles.tuningSection}>
-                    <Text style={styles.tuningTitle}>GHEE TOPPING</Text>
-                    <View style={styles.tuningGrid}>
-                      {(
-                        [
-                          { key: 'NONE', label: 'Dry (No Ghee)', extra: '+0 kcal' },
-                          { key: 'LIGHT', label: 'Light Ghee (0.5 tsp)', extra: '+22 kcal' },
-                          { key: 'DESI', label: 'Desi Ghee (1 tsp)', extra: '+45 kcal' },
-                        ] as const
-                      ).map((opt) => {
-                        const isSelected = gheeLevel === opt.key;
-                        return (
-                          <TouchableOpacity
-                            key={opt.key}
-                            onPress={() => setGheeLevel(opt.key)}
-                            style={[styles.tuningPill, isSelected && styles.tuningPillActive]}
-                            activeOpacity={0.75}
-                          >
-                            <Text
-                              style={[
-                                styles.tuningPillLabel,
-                                isSelected && styles.tuningPillLabelActive,
-                              ]}
-                            >
-                              {opt.label}
-                            </Text>
-                            <Text
-                              style={[
-                                styles.tuningPillExtra,
-                                isSelected && styles.tuningPillExtraActive,
-                              ]}
-                            >
-                              {opt.extra}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </View>
-                  </View>
-                )}
-
-                {/* Macronutrient Breakdown Card (Cronometer & MacroFactor Pattern) */}
-                <View style={styles.macroCard}>
-                  <View style={styles.macroHeaderRow}>
-                    <View>
-                      <Text style={styles.macroCaloriesLabel}>CALORIES</Text>
-                      <Text style={styles.macroCaloriesValue}>
-                        {calculatedNutrition.calories}{' '}
-                        <Text style={styles.macroCaloriesSub}>Cal</Text>
-                      </Text>
-                    </View>
-                    <View style={styles.netWeightPill}>
-                      <Text style={styles.netWeightText}>
-                        Net wt: {calculatedNutrition.grams} g
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.macroDivider} />
-
-                  <View style={styles.macroRowsContainer}>
-                    <View style={styles.macroStatRow}>
-                      <View style={styles.macroStatLeft}>
-                        <View style={[styles.macroIconDot, { backgroundColor: '#2F7D16' }]} />
-                        <Text style={styles.macroStatName}>Protein</Text>
-                      </View>
-                      <Text style={styles.macroStatValue}>
-                        {calculatedNutrition.protein} g
-                      </Text>
-                    </View>
-
-                    <View style={styles.macroStatRow}>
-                      <View style={styles.macroStatLeft}>
-                        <View style={[styles.macroIconDot, { backgroundColor: '#F59E0B' }]} />
-                        <Text style={styles.macroStatName}>Carbohydrates</Text>
-                      </View>
-                      <Text style={styles.macroStatValue}>
-                        {calculatedNutrition.carbs} g
-                      </Text>
-                    </View>
-
-                    <View style={styles.macroStatRow}>
-                      <View style={styles.macroStatLeft}>
-                        <View style={[styles.macroIconDot, { backgroundColor: '#EA580C' }]} />
-                        <Text style={styles.macroStatName}>Fats</Text>
-                      </View>
-                      <Text style={styles.macroStatValue}>{calculatedNutrition.fat} g</Text>
-                    </View>
-
-                    <View style={styles.macroStatRow}>
-                      <View style={styles.macroStatLeft}>
-                        <View style={[styles.macroIconDot, { backgroundColor: '#0284C7' }]} />
-                        <Text style={styles.macroStatName}>Dietary Fiber</Text>
-                      </View>
-                      <Text style={styles.macroStatValue}>
-                        {calculatedNutrition.fiber} g
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-              </ScrollView>
-
-              {/* Sticky Bottom Action Button */}
-              <View style={styles.bottomBarContainer}>
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  onPress={handleLogConfiguredFood}
-                  disabled={isLogging}
-                  style={styles.primaryActionButton}
-                >
-                  {isLogging ? (
-                    <ActivityIndicator color="#FFFFFF" size="small" />
-                  ) : (
-                    <Text style={styles.primaryActionButtonText}>
-                      ADD TO {selectedMealSlot.toUpperCase()} • {calculatedNutrition.calories} CAL
-                    </Text>
-                  )}
-                </TouchableOpacity>
-              </View>
+            <View style={[styles.flexContainer, styles.paddedSection]}>
+              <FoodDetailSheet
+                food={selectedFood}
+                selectedMealSlot={selectedMealSlot}
+                selectedPortion={selectedPortion}
+                onSelectPortion={setSelectedPortion}
+                quantity={quantity}
+                onChangeQuantity={setQuantity}
+                tadkaLevel={tadkaLevel}
+                onChangeTadkaLevel={setTadkaLevel}
+                gheeLevel={gheeLevel}
+                onChangeGheeLevel={setGheeLevel}
+                calculatedNutrition={calculatedNutrition}
+                isLogging={isLogging}
+                isFavorite={favoriteIds.includes(selectedFood.id)}
+                onToggleFavorite={handleToggleFavorite}
+                onBack={() => setCurrentView('search')}
+                onAddToTray={handleAddDetailToTray}
+                onLogNow={handleLogConfiguredFood}
+              />
             </View>
           )}
 
           {/* ═════════════════════════════════════════════════════════ */}
-          {/* 3. CUSTOM / QUICK ADD VIEW                                 */}
+          {/* 3. CUSTOM FOOD FORM                                        */}
           {/* ═════════════════════════════════════════════════════════ */}
           {currentView === 'custom' && (
-            <View style={{ flex: 1 }}>
-              <View style={styles.detailNavBar}>
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={() => setCurrentView('search')}
-                  style={styles.backBtn}
-                >
-                  <Ionicons name="arrow-back" size={20} color="#1F2937" />
-                  <Text style={styles.backBtnText}>Back</Text>
-                </TouchableOpacity>
-                <Text style={styles.navBarCenterTitle}>Quick Add Custom Meal</Text>
-                <View style={{ width: 40 }} />
-              </View>
-
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={styles.customScrollContent}
-                keyboardShouldPersistTaps="handled"
-              >
-                <Text style={styles.fieldSectionLabel}>MEAL SLOT</Text>
-                <View style={styles.slotPillRow}>
-                  {ALL_MEAL_SLOTS.map((slot) => {
-                    const isSelected = selectedMealSlot === slot;
-                    return (
-                      <TouchableOpacity
-                        key={slot}
-                        activeOpacity={0.75}
-                        onPress={() => setSelectedMealSlot(slot)}
-                        style={[styles.customSlotChip, isSelected && styles.customSlotChipActive]}
-                      >
-                        <Text
-                          style={[
-                            styles.customSlotChipText,
-                            isSelected && styles.customSlotChipTextActive,
-                          ]}
-                        >
-                          {slot}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-
-                <Text style={[styles.fieldSectionLabel, { marginTop: spacing.md }]}>
-                  FOOD DETAILS
-                </Text>
-                <RNTextInput
-                  placeholder="Food Name (e.g. Homemade Chicken Curry)"
-                  placeholderTextColor="#9CA3AF"
-                  value={customName}
-                  onChangeText={setCustomName}
-                  style={styles.customInputBox}
-                />
-                <RNTextInput
-                  placeholder="Serving description (e.g. 1 bowl, 200g)"
-                  placeholderTextColor="#9CA3AF"
-                  value={customServing}
-                  onChangeText={setCustomServing}
-                  style={styles.customInputBox}
-                />
-
-                <Text style={[styles.fieldSectionLabel, { marginTop: spacing.md }]}>
-                  NUTRITION METRICS
-                </Text>
-                <View style={styles.customMetricsGrid}>
-                  <View style={styles.customMetricCol}>
-                    <Text style={styles.metricInputLabel}>Calories (kcal)</Text>
-                    <RNTextInput
-                      placeholder="250"
-                      placeholderTextColor="#9CA3AF"
-                      keyboardType="numeric"
-                      value={customCals}
-                      onChangeText={setCustomCals}
-                      style={styles.customMetricInput}
-                    />
-                  </View>
-                  <View style={styles.customMetricCol}>
-                    <Text style={[styles.metricInputLabel, { color: '#2F7D16' }]}>Protein (g)</Text>
-                    <RNTextInput
-                      placeholder="20"
-                      placeholderTextColor="#9CA3AF"
-                      keyboardType="numeric"
-                      value={customProtein}
-                      onChangeText={setCustomProtein}
-                      style={[styles.customMetricInput, { borderColor: '#2F7D16' }]}
-                    />
-                  </View>
-                </View>
-
-                <View style={styles.customMetricsGrid}>
-                  <View style={styles.customMetricCol}>
-                    <Text style={[styles.metricInputLabel, { color: '#B45309' }]}>Carbs (g)</Text>
-                    <RNTextInput
-                      placeholder="30"
-                      placeholderTextColor="#9CA3AF"
-                      keyboardType="numeric"
-                      value={customCarbs}
-                      onChangeText={setCustomCarbs}
-                      style={[styles.customMetricInput, { borderColor: '#F59E0B' }]}
-                    />
-                  </View>
-                  <View style={styles.customMetricCol}>
-                    <Text style={[styles.metricInputLabel, { color: '#EA580C' }]}>Fat (g)</Text>
-                    <RNTextInput
-                      placeholder="8"
-                      placeholderTextColor="#9CA3AF"
-                      keyboardType="numeric"
-                      value={customFat}
-                      onChangeText={setCustomFat}
-                      style={[styles.customMetricInput, { borderColor: '#EA580C' }]}
-                    />
-                  </View>
-                </View>
-              </ScrollView>
-
-              <View style={styles.bottomBarContainer}>
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  onPress={handleLogCustomFood}
-                  disabled={!customName.trim()}
-                  style={[
-                    styles.primaryActionButton,
-                    !customName.trim() && { backgroundColor: '#D1D5DB' },
-                  ]}
-                >
-                  <Text style={styles.primaryActionButtonText}>
-                    LOG TO {selectedMealSlot.toUpperCase()}
-                  </Text>
-                </TouchableOpacity>
-              </View>
+            <View style={[styles.flexContainer, styles.paddedSection]}>
+              <CustomFoodForm
+                selectedMealSlot={selectedMealSlot}
+                onSelectMealSlot={setSelectedMealSlot}
+                isLogging={isLogging}
+                onBack={() => setCurrentView('search')}
+                onSubmit={handleLogCustomFood}
+              />
             </View>
           )}
 
           {/* ═════════════════════════════════════════════════════════ */}
-          {/* 4. WATER LOGGING VIEW (Hydration)                          */}
+          {/* 4. WATER LOGGING VIEW (Preserved)                          */}
           {/* ═════════════════════════════════════════════════════════ */}
           {currentView === 'water' && (
-            <View style={{ flex: 1 }}>
-              <View style={styles.detailNavBar}>
+            <View style={[styles.flexContainer, styles.paddedSection]}>
+              <View style={styles.headerRow}>
                 <TouchableOpacity
                   activeOpacity={0.7}
                   onPress={onClose}
-                  style={styles.backBtn}
+                  style={styles.closeBtn}
                 >
-                  <Ionicons name="close" size={20} color="#1F2937" />
-                  <Text style={styles.backBtnText}>Close</Text>
+                  <Ionicons name="close" size={21} color={colors.text.primary} />
                 </TouchableOpacity>
-                <Text style={styles.navBarCenterTitle}>Daily Hydration</Text>
-                <View style={{ width: 40 }} />
+                <Text style={styles.headerTitle}>Daily Hydration</Text>
+                <View style={{ width: 34 }} />
               </View>
 
               <ScrollView
@@ -1257,7 +1096,7 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
               >
                 <View style={styles.waterHeroBox}>
                   <View style={styles.waterIconCircle}>
-                    <Ionicons name="water" size={32} color="#0284C7" />
+                    <Ionicons name="water" size={30} color="#0284C7" />
                   </View>
                   <Text style={styles.waterMainReadout}>
                     {(waterMl / 1000).toFixed(2)}L{' '}
@@ -1270,13 +1109,15 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
                     <View
                       style={[
                         styles.waterBarFill,
-                        { width: `${Math.min(100, Math.round((waterMl / waterGoal) * 100))}%` },
+                        {
+                          width: `${Math.min(100, Math.round((waterMl / waterGoal) * 100))}%`,
+                        },
                       ]}
                     />
                   </View>
                 </View>
 
-                <Text style={styles.fieldSectionLabel}>1-TAP QUICK LOG</Text>
+                <Text style={styles.waterQuickLabel}>QUICK LOG</Text>
                 <View style={styles.waterButtonsRow}>
                   {([250, 500, 750] as const).map((ml) => (
                     <TouchableOpacity
@@ -1311,768 +1152,379 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
   );
 };
 
-// ─────────────────────────────────────────────
-// Styles
-// ─────────────────────────────────────────────
-
-const FOREST = '#2F7D16';
-
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.48)',
+    backgroundColor: colors.overlay,
     justifyContent: 'flex-end',
   },
   backdrop: {
-    flex: 1,
+    height: '6%',
   },
   sheetContainer: {
-    backgroundColor: '#FFFFFF',
+    flex: 1,
+    backgroundColor: colors.canvas,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     paddingTop: 8,
-    paddingHorizontal: 16,
-    paddingBottom: 20,
-    maxHeight: '94%',
-    height: '92%',
+  },
+  paddedSection: {
+    marginHorizontal: 16,
+  },
+  flexContainer: {
+    flex: 1,
   },
   dragHandle: {
-    width: 36,
+    width: 38,
     height: 4,
     borderRadius: radii.pill,
-    backgroundColor: '#E5E7E2',
+    backgroundColor: colors.borderDark,
     alignSelf: 'center',
     marginBottom: 8,
   },
   feedbackBanner: {
+    position: 'absolute',
+    top: 14,
+    left: 16,
+    right: 16,
+    zIndex: 30,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EAF4E3',
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: radii.md,
-    marginBottom: 8,
+    backgroundColor: colors.brandGreenLight,
     borderWidth: 1,
-    borderColor: '#C6DED4',
+    borderColor: '#CFE4C4',
+    borderRadius: radii.md,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
   },
   feedbackText: {
-    fontSize: 12,
-    fontWeight: typography.weights.bold,
-    color: FOREST,
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.primaryDeep,
+    marginLeft: 6,
   },
-
-  // Navigation Bar (Search View)
-  navBar: {
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 4,
     marginBottom: 10,
   },
-  navIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: radii.round,
-    backgroundColor: '#F3F4F6',
+  closeBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  slotPickerPill: {
+  headerCenter: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EAF4E3',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: '#C6DED4',
+    gap: 8,
   },
-  slotPickerPillText: {
-    fontSize: 13,
-    fontWeight: typography.weights.bold,
-    color: FOREST,
+  headerTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.text.primary,
   },
-  quickAddPillBtn: {
+  slotPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F3F4F6',
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    backgroundColor: colors.brandGreenLight,
     borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: '#E5E7E2',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
-  quickAddPillText: {
+  slotPillText: {
     fontSize: 12,
-    fontWeight: typography.weights.bold,
-    color: FOREST,
+    fontWeight: '700',
+    color: colors.primaryDeep,
   },
-
-  // Slot Dropdown Menu
-  slotDropdownMenu: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: radii.lg,
+  customBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#E5E7E2',
+    borderColor: colors.border,
+    borderRadius: radii.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  customBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primary,
+    marginLeft: 2,
+  },
+  slotDropdown: {
+    backgroundColor: colors.surface,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.border,
     marginBottom: 10,
-    padding: 4,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    elevation: 3,
+    overflow: 'hidden',
   },
   slotDropdownItem: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: radii.md,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
   },
   slotDropdownItemActive: {
-    backgroundColor: '#EAF4E3',
+    backgroundColor: colors.brandGreenSoft,
   },
   slotDropdownText: {
-    fontSize: 13,
-    color: '#374151',
-    fontWeight: typography.weights.medium,
+    fontSize: 14,
+    fontWeight: '500',
+    color: colors.text.primary,
   },
   slotDropdownTextActive: {
-    color: FOREST,
-    fontWeight: typography.weights.bold,
+    fontWeight: '700',
+    color: colors.primaryDeep,
   },
-
-  // Search Bar
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F3F4F6',
-    borderRadius: radii.lg,
-    paddingHorizontal: 14,
-    height: 46,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#E5E7E2',
-    marginBottom: 8,
+    borderColor: colors.border,
+    borderRadius: 24,
+    paddingHorizontal: 14,
+    height: 48,
+    marginBottom: 10,
   },
   searchInput: {
     flex: 1,
-    fontSize: 14,
-    color: '#111111',
+    fontSize: 14.5,
+    color: colors.text.primary,
+    paddingVertical: 0,
   },
-
-  // Filter Bar
-  filterBarContainer: {
-    marginBottom: 8,
-  },
-  filterChipRow: {
-    gap: 6,
-    paddingVertical: 2,
-  },
-  filterChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: radii.pill,
-    backgroundColor: '#F3F4F6',
-    borderWidth: 1,
-    borderColor: '#E5E7E2',
-  },
-  filterChipActive: {
-    backgroundColor: FOREST,
-    borderColor: FOREST,
-  },
-  filterChipText: {
-    fontSize: 12,
-    fontWeight: typography.weights.semiBold,
-    color: '#4B5563',
-  },
-  filterChipTextActive: {
-    color: '#FFFFFF',
-    fontWeight: typography.weights.bold,
-  },
-
-  // Section Header
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F3F4F6',
-    marginBottom: 4,
-  },
-  sectionHeaderTitle: {
-    fontSize: 11,
-    fontWeight: typography.weights.bold,
-    color: '#6B7280',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  sectionHeaderMeta: {
-    fontSize: 11,
-    color: '#9CA3AF',
-  },
-
-  // Food List
-  foodListContent: {
-    paddingBottom: 24,
-  },
-  foodRowItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F3F4F6',
-  },
-  dietDotContainer: {
-    width: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dietDotIndicator: {
-    width: 8,
-    height: 8,
-    borderRadius: radii.round,
-  },
-  foodRowTextCol: {
-    flex: 1,
-    marginHorizontal: 10,
-  },
-  foodRowName: {
-    fontSize: 14,
-    fontWeight: typography.weights.bold,
-    color: '#111111',
-    marginBottom: 2,
-  },
-  foodRowSubtitle: {
-    fontSize: 12,
-    color: '#6B7280',
-  },
-  foodRowCalories: {
-    fontWeight: typography.weights.bold,
-    color: '#111111',
-  },
-  foodRowRight: {
-    paddingLeft: 4,
-  },
-
-  // Detail View Nav Bar
-  detailNavBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 6,
+  categoryBarWrap: {
     marginBottom: 10,
   },
-  backBtn: {
+  categoryBarContent: {
+    paddingLeft: 16,
+    paddingRight: 12,
+  },
+  categoryChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingVertical: 4,
-  },
-  backBtnText: {
-    fontSize: 14,
-    fontWeight: typography.weights.bold,
-    color: '#1F2937',
-  },
-  verifiedBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#EAF4E3',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
     borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: '#C6DED4',
-  },
-  verifiedBadgeText: {
-    fontSize: 11,
-    fontWeight: typography.weights.bold,
-    color: FOREST,
-  },
-  navBarCenterTitle: {
-    fontSize: 15,
-    fontWeight: typography.weights.bold,
-    color: '#111111',
-  },
-
-  // Detail View Content
-  detailScrollContent: {
-    paddingBottom: 80,
-  },
-  heroCard: {
-    backgroundColor: '#EAF4E3',
-    borderRadius: radii.lg,
-    padding: 16,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: '#C6DED4',
-  },
-  heroTitle: {
-    fontSize: 18,
-    fontWeight: typography.weights.bold,
-    color: '#111111',
-    marginBottom: 4,
-  },
-  heroSubtitle: {
-    fontSize: 13,
-    color: FOREST,
-    fontWeight: typography.weights.medium,
-  },
-
-  // Portion Section
-  portionSection: {
-    backgroundColor: '#F9FAFB',
-    borderRadius: radii.lg,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#E5E7E2',
-    marginBottom: 12,
-  },
-  fieldSectionLabel: {
-    fontSize: 10,
-    fontWeight: typography.weights.bold,
-    color: '#6B7280',
-    letterSpacing: 0.8,
-    marginBottom: 6,
-  },
-  portionUnitsRow: {
-    gap: 6,
-    paddingBottom: 2,
-  },
-  measurePill: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 7,
-    borderRadius: radii.md,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
+    marginRight: 8,
   },
-  measurePillActive: {
-    backgroundColor: FOREST,
-    borderColor: FOREST,
+  categoryChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
   },
-  measurePillText: {
-    fontSize: 12,
-    fontWeight: typography.weights.semiBold,
-    color: '#374151',
+  categoryChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.text.primary,
   },
-  measurePillTextActive: {
+  categoryChipTextActive: {
     color: '#FFFFFF',
-    fontWeight: typography.weights.bold,
   },
-
-  // Stepper
-  stepperContainer: {
-    marginTop: 2,
+  recentSection: {
+    marginBottom: 10,
   },
-  stepperRow: {
+  sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 16,
+    justifyContent: 'space-between',
+    marginBottom: 8,
   },
-  stepperActionBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: radii.round,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#C6DED4',
+  sectionHeading: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text.primary,
+  },
+  seeAllText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.primary,
+  },
+  recentCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginRight: 10,
+    width: 210,
+  },
+  recentThumb: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    backgroundColor: '#F3F7EE',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 8,
+  },
+  recentCardName: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.text.primary,
+    lineHeight: 17,
+    marginRight: 6,
+  },
+  recentAddBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: colors.brandGreenLight,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepperValueCol: {
-    alignItems: 'center',
-    minWidth: 120,
+  recentAddBtnActive: {
+    backgroundColor: colors.primary,
   },
-  stepperNumberInput: {
-    fontSize: 26,
-    fontWeight: typography.weights.bold,
-    color: '#111111',
-    textAlign: 'center',
-    height: 38,
-  },
-  stepperUnitLabel: {
+  resultsMeta: {
     fontSize: 11,
-    color: '#6B7280',
-    marginTop: -2,
+    color: colors.text.muted,
   },
-  multiplierChipsRow: {
-    flexDirection: 'row',
+  loadingBox: {
+    flex: 1,
+    alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+  },
+  listContent: {
+    paddingBottom: 16,
+  },
+  emptyBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 36,
+    paddingHorizontal: 20,
+  },
+  emptyTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text.primary,
     marginTop: 10,
   },
-  multiplierChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: radii.pill,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#D1D5DB',
-  },
-  multiplierChipActive: {
-    backgroundColor: FOREST,
-    borderColor: FOREST,
-  },
-  multiplierChipText: {
-    fontSize: 11,
-    fontWeight: typography.weights.semiBold,
-    color: '#4B5563',
-  },
-  multiplierChipTextActive: {
-    color: '#FFFFFF',
-    fontWeight: typography.weights.bold,
-  },
-
-  // Indian Tuning Section
-  tuningSection: {
-    backgroundColor: '#FFFBEB',
-    borderRadius: radii.lg,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-    marginBottom: 12,
-  },
-  tuningTitle: {
-    fontSize: 10,
-    fontWeight: typography.weights.bold,
-    color: '#92400E',
-    letterSpacing: 0.6,
-    marginBottom: 6,
-  },
-  tuningGrid: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  tuningPill: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-    borderRadius: radii.sm,
-    padding: 6,
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-    alignItems: 'center',
-  },
-  tuningPillActive: {
-    backgroundColor: FOREST,
-    borderColor: FOREST,
-  },
-  tuningPillLabel: {
-    fontSize: 10,
-    fontWeight: typography.weights.semiBold,
-    color: '#374151',
-    textAlign: 'center',
-  },
-  tuningPillLabelActive: {
-    color: '#FFFFFF',
-    fontWeight: typography.weights.bold,
-  },
-  tuningPillExtra: {
-    fontSize: 9,
-    color: '#92400E',
-    marginTop: 2,
-  },
-  tuningPillExtraActive: {
-    color: '#D1FAE5',
-  },
-
-  // Macronutrient Breakdown Card (Cronometer / Healthify / MacroFactor)
-  macroCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: radii.lg,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#E5E7E2',
-    marginBottom: 16,
-  },
-  macroHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  macroCaloriesLabel: {
-    fontSize: 10,
-    fontWeight: typography.weights.bold,
-    color: '#6B7280',
-    letterSpacing: 0.6,
-  },
-  macroCaloriesValue: {
-    fontSize: 30,
-    fontWeight: typography.weights.bold,
-    color: '#111111',
-  },
-  macroCaloriesSub: {
-    fontSize: 14,
-    fontWeight: typography.weights.semiBold,
-    color: '#6B7280',
-  },
-  netWeightPill: {
-    backgroundColor: '#EAF4E3',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radii.pill,
-    borderWidth: 1,
-    borderColor: '#C6DED4',
-  },
-  netWeightText: {
-    fontSize: 11,
-    fontWeight: typography.weights.bold,
-    color: FOREST,
-  },
-  macroDivider: {
-    height: 1,
-    backgroundColor: '#F3F4F6',
-    marginVertical: 12,
-  },
-  macroRowsContainer: {
-    gap: 8,
-  },
-  macroStatRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  macroStatLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  macroIconDot: {
-    width: 8,
-    height: 8,
-    borderRadius: radii.round,
-  },
-  macroStatName: {
+  emptySub: {
     fontSize: 13,
-    color: '#374151',
-    fontWeight: typography.weights.medium,
-  },
-  macroStatValue: {
-    fontSize: 14,
-    fontWeight: typography.weights.bold,
-    color: '#111111',
-  },
-
-  // Sticky Bottom Action Bar
-  bottomBarContainer: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    paddingTop: 8,
-    backgroundColor: '#FFFFFF',
-    borderTopWidth: 1,
-    borderTopColor: '#F3F4F6',
-  },
-  primaryActionButton: {
-    backgroundColor: FOREST,
-    height: 50,
-    borderRadius: radii.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 2,
-    shadowColor: FOREST,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 3,
-  },
-  primaryActionButtonText: {
-    fontSize: 14,
-    fontWeight: typography.weights.bold,
-    color: '#FFFFFF',
-    letterSpacing: 0.5,
-  },
-
-  // Custom Form
-  customScrollContent: {
-    paddingBottom: 80,
-  },
-  slotPillRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginBottom: 6,
-  },
-  customSlotChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: radii.pill,
-    backgroundColor: '#F3F4F6',
-    borderWidth: 1,
-    borderColor: '#E5E7E2',
-  },
-  customSlotChipActive: {
-    backgroundColor: FOREST,
-    borderColor: FOREST,
-  },
-  customSlotChipText: {
-    fontSize: 11,
-    fontWeight: typography.weights.semiBold,
-    color: '#4B5563',
-  },
-  customSlotChipTextActive: {
-    color: '#FFFFFF',
-    fontWeight: typography.weights.bold,
-  },
-  customInputBox: {
-    backgroundColor: '#F9FAFB',
-    borderWidth: 1,
-    borderColor: '#E5E7E2',
-    borderRadius: radii.md,
-    paddingHorizontal: 12,
-    height: 44,
-    fontSize: 13,
-    color: '#111111',
-    marginBottom: 8,
-  },
-  customMetricsGrid: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 8,
-  },
-  customMetricCol: {
-    flex: 1,
-  },
-  metricInputLabel: {
-    fontSize: 10,
-    fontWeight: typography.weights.bold,
-    color: '#6B7280',
-    marginBottom: 3,
-  },
-  customMetricInput: {
-    backgroundColor: '#F9FAFB',
-    borderWidth: 1,
-    borderColor: '#E5E7E2',
-    borderRadius: radii.md,
+    color: colors.text.secondary,
     textAlign: 'center',
-    height: 42,
-    fontSize: 14,
-    fontWeight: typography.weights.bold,
-    color: '#111111',
+    marginTop: 4,
+    marginBottom: 14,
   },
-
-  // Water View
+  emptyBtn: {
+    backgroundColor: colors.brandGreenLight,
+    borderRadius: radii.pill,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+  },
+  emptyBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primaryDeep,
+  },
   waterScrollContent: {
-    paddingBottom: 24,
+    paddingVertical: 16,
   },
   waterHeroBox: {
     backgroundColor: '#F0F9FF',
+    borderRadius: radii.lg,
     borderWidth: 1,
     borderColor: '#BAE6FD',
-    borderRadius: radii.xl,
     padding: 20,
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: 18,
   },
   waterIconCircle: {
-    width: 54,
-    height: 54,
-    borderRadius: radii.round,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: '#E0F2FE',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 8,
+    marginBottom: 10,
   },
   waterMainReadout: {
-    fontSize: 26,
-    fontWeight: typography.weights.bold,
+    fontSize: 28,
+    fontWeight: '800',
     color: '#0369A1',
   },
   waterGoalUnit: {
-    fontSize: 13,
-    fontWeight: typography.weights.normal,
+    fontSize: 16,
+    fontWeight: '600',
     color: '#0284C7',
   },
   waterGoalPercentText: {
-    fontSize: 12,
-    color: '#0284C7',
-    fontWeight: typography.weights.medium,
-    marginTop: 2,
+    fontSize: 13,
+    color: colors.text.secondary,
+    marginTop: 4,
     marginBottom: 12,
   },
   waterBarTrack: {
     width: '100%',
     height: 8,
+    borderRadius: 4,
     backgroundColor: '#E0F2FE',
-    borderRadius: radii.pill,
     overflow: 'hidden',
   },
   waterBarFill: {
     height: '100%',
     backgroundColor: '#0284C7',
-    borderRadius: radii.pill,
+    borderRadius: 4,
+  },
+  waterQuickLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.text.secondary,
+    letterSpacing: 0.6,
+    marginBottom: 10,
   },
   waterButtonsRow: {
     flexDirection: 'row',
-    gap: 8,
-    marginBottom: 14,
+    gap: 10,
+    marginBottom: 16,
   },
   waterPillBtn: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: '#BAE6FD',
-    borderRadius: radii.lg,
+    borderRadius: radii.md,
     paddingVertical: 14,
     alignItems: 'center',
-    justifyContent: 'center',
   },
   waterPillBtnText: {
     fontSize: 14,
-    fontWeight: typography.weights.bold,
+    fontWeight: '700',
     color: '#0369A1',
-    marginTop: 2,
+    marginTop: 4,
   },
   waterPillBtnSub: {
-    fontSize: 10,
-    color: '#6B7280',
+    fontSize: 11,
+    color: colors.text.muted,
+    marginTop: 2,
   },
   waterUndoRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-    paddingVertical: 6,
+    paddingVertical: 10,
   },
   waterUndoLabel: {
-    fontSize: 11,
-    color: '#6B7280',
-  },
-
-  // Empty State
-  emptyContainer: {
-    alignItems: 'center',
-    paddingVertical: 32,
-    paddingHorizontal: 20,
-    gap: 8,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: typography.weights.bold,
-    color: '#111111',
-  },
-  emptySub: {
-    fontSize: 12,
-    color: '#6B7280',
-    textAlign: 'center',
-    lineHeight: 18,
-  },
-  emptyCustomBtn: {
-    marginTop: 8,
-    backgroundColor: FOREST,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: radii.pill,
-  },
-  emptyCustomBtnText: {
-    fontSize: 12,
-    fontWeight: typography.weights.bold,
-    color: '#FFFFFF',
-  },
-  loadingContainer: {
-    paddingVertical: 30,
-    alignItems: 'center',
+    fontSize: 13,
+    color: colors.text.muted,
+    marginLeft: 5,
   },
 });

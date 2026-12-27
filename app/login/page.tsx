@@ -206,7 +206,7 @@ function LoginForm() {
           href="/"
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-nutri-secondary hover:text-nutri-green transition-colors cursor-pointer"
         >
-          <ArrowLeft className="w-3.5 h-3.5" /> Back to NutriFlexs
+          <ArrowLeft className="w-3.5 h-3.5" /> Back to NutriBooth
         </Link>
       </div>
 
@@ -229,7 +229,7 @@ function LoginForm() {
 
             <div className="space-y-2 pt-2">
               <h2 className="text-2xl sm:text-3xl font-extrabold font-heading text-nutri-charcoal tracking-tight leading-tight">
-                Welcome Back to NutriFlexs
+                Welcome Back to NutriBooth
               </h2>
               <p className="text-xs sm:text-sm text-nutri-muted leading-relaxed">
                 Sign in to order fresh post-workout fuel, track your daily calories, and reach your fitness goals.
@@ -458,7 +458,7 @@ export default function LoginPage() {
         <Suspense
           fallback={
             <div className="text-xs font-bold text-nutri-green p-8 animate-pulse">
-              Loading NutriFlexs Sign In...
+              Loading NutriBooth Sign In...
             </div>
           }
         >

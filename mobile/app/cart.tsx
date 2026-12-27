@@ -200,7 +200,7 @@ export default function CartScreen() {
             },
             body: JSON.stringify({
               mealType: 'LUNCH',
-              notes: `NutriFlexs Express Order (${orderId}) at ${kioskLocation}`,
+              notes: `NutriBooth Express Order (${orderId}) at ${kioskLocation}`,
               calories: totalCalories,
               protein: totalProtein,
               items: itemsList.map((i) => ({
@@ -287,7 +287,7 @@ export default function CartScreen() {
               },
               body: JSON.stringify({
                 mealType: 'LUNCH',
-                notes: `NutriFlexs Express Order (${orderId}) at ${kioskLocation}`,
+                notes: `NutriBooth Express Order (${orderId}) at ${kioskLocation}`,
                 calories: totalCalories,
                 protein: totalProtein,
                 items: itemsList.map((i) => ({
@@ -442,8 +442,8 @@ export default function CartScreen() {
       order_id: razorpayOrderId,
       amount: amountInPaise,
       currency: 'INR',
-      name: 'NutriFlexs',
-      description: 'NutriFlexs Fresh Meal Order',
+      name: 'NutriBooth',
+      description: 'NutriBooth Fresh Meal Order',
       image: 'https://nutriflexs.com/logo.png',
       prefill: {
         email: isAuthed && user?.email ? user.email : '',
@@ -782,7 +782,7 @@ export default function CartScreen() {
               {walletUsed > 0 && (
                 <View style={styles.billRow}>
                   <Text style={[styles.billLabel, styles.walletUsedText]}>
-                    NutriFlexs Wallet Used
+                    NutriBooth Wallet Used
                   </Text>
                   <Text style={[styles.billValue, styles.walletUsedText]}>
                     −₹{walletUsed}
@@ -840,7 +840,7 @@ export default function CartScreen() {
                 <View style={styles.payBtnRight}>
                   <Text style={styles.payBtnText}>
                     {finalPayable === 0
-                      ? 'Pay with NutriFlexs Wallet'
+                      ? 'Pay with NutriBooth Wallet'
                       : `Pay ₹${finalPayable} via Razorpay / UPI`}
                   </Text>
                   <ChevronRight size={18} color="#FFFFFF" />
@@ -869,7 +869,7 @@ export default function CartScreen() {
             </View>
 
             <View style={styles.sheetBody}>
-              <Text style={styles.sheetOrderLabel}>NutriFlexs Order • {pendingOrderData.orderId}</Text>
+              <Text style={styles.sheetOrderLabel}>NutriBooth Order • {pendingOrderData.orderId}</Text>
               <Text style={styles.sheetPayAmount}>₹{finalPayable}</Text>
               <Text style={styles.sheetSub}>Select Test Payment Method</Text>
 

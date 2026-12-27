@@ -176,6 +176,7 @@ export async function GET(req: NextRequest) {
 
       const item = {
         id: log.id,
+        clientLogId: log.clientLogId,
         foodName: log.foodNameSnapshot,
         title: log.foodNameSnapshot,
         variantName: log.variantNameSnapshot,

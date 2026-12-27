@@ -65,17 +65,29 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "NutriFlexs | Real Food. Real Fuel.",
+  title: "NutriBooth | Real Food. Real Fuel.",
   description: "Fresh cold-pressed juices & freshly prepared high-protein meals right outside your gym in 5 minutes.",
-  keywords: ["gym food", "protein meals", "cold pressed juice", "post workout meal", "nutriflexs"],
+  keywords: ["gym food", "protein meals", "cold pressed juice", "post workout meal", "nutribooth", "nutriflexs"],
   manifest: "/manifest.json",
+  icons: {
+    icon: "/favicon.png",
+    apple: "/images/nutribooth-app-icon.png",
+  },
   openGraph: {
-    title: "NutriFlexs | Real Food. Real Fuel.",
+    title: "NutriBooth | Real Food. Real Fuel.",
     description: "Fresh cold-pressed juices & freshly prepared high-protein meals right outside your gym.",
     url: "https://nutriflexs.com",
-    siteName: "NutriFlexs",
+    siteName: "NutriBooth",
     locale: "en_IN",
     type: "website",
+    images: [
+      {
+        url: "/images/nutribooth-app-icon.png",
+        width: 512,
+        height: 512,
+        alt: "NutriBooth",
+      },
+    ],
   },
 };
 

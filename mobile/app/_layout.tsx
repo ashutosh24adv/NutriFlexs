@@ -6,6 +6,12 @@ import { colors } from '../src/theme/colors';
 import { registerForPushNotificationsAsync } from '../src/services/notifications';
 import { useAuthStore } from '../src/store/useAuthStore';
 import { initLocalFoodDatabase } from '../src/services/localFoodDb';
+import { diaryActions } from '../src/store/diaryStore';
+import {
+  refreshPendingCountsForCurrentUser,
+  startMealSyncLifecycle,
+  syncPendingMeals,
+} from '../src/services/mealSyncService';
 
 /**
  * Root Mobile App Layout
@@ -14,7 +20,7 @@ import { initLocalFoodDatabase } from '../src/services/localFoodDb';
  * keeping splash, welcome, auth, and onboarding screens clean.
  */
 export default function RootLayout() {
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, user } = useAuthStore();
 
   useEffect(() => {
     // Configure channels and register push token on launch and authentication state change
@@ -27,6 +33,23 @@ export default function RootLayout() {
       console.warn('[RootLayout] Food DB init error:', err);
     });
   }, [isAuthenticated]);
+
+  useEffect(() => {
+    const stopSyncLifecycle = startMealSyncLifecycle();
+    return stopSyncLifecycle;
+  }, []);
+
+  useEffect(() => {
+    if (isAuthenticated && user?.id && !user.isGuest) {
+      diaryActions.hydrateForUser(user.id).catch(() => {});
+      refreshPendingCountsForCurrentUser().catch(() => {});
+      syncPendingMeals({ forceResetBackoff: true }).catch(() => {});
+    } else {
+      // Clear in-memory diary on logout without deleting persisted SQLite pending records
+      diaryActions.clearInMemory();
+      refreshPendingCountsForCurrentUser().catch(() => {});
+    }
+  }, [isAuthenticated, user?.id, user?.isGuest]);
 
   return (
     <SafeAreaView style={styles.safeArea}>
