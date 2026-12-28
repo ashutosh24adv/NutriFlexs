@@ -1,6 +1,10 @@
 export { AppButton, type AppButtonProps, type AppButtonVariant, type AppButtonSize } from './AppButton';
 export { AppCard, type AppCardProps } from './AppCard';
+export { AppHeader, type AppHeaderProps } from './AppHeader';
 export { FadeInView } from './FadeInView';
+export { FuelPointsBadge, type FuelPointsBadgeProps } from './FuelPointsBadge';
+export { ModuleCard, type ModuleCardProps } from './ModuleCard';
+export { ProfileAvatar, type ProfileAvatarProps } from './ProfileAvatar';
 export { ProgressBar } from './ProgressBar';
 export { ScreenHeader } from './ScreenHeader';
 export { Skeleton, CardSkeleton } from './Skeleton';

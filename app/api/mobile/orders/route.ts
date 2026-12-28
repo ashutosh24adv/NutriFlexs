@@ -13,35 +13,15 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(request: Request) {
   try {
-    let userId: string | null = null;
     const authUser = await getMobileAuthUser(request);
-    if (authUser) {
-      userId = authUser.id;
+    if (!authUser) {
+      return NextResponse.json(
+        { success: false, error: "Authentication required" },
+        { status: 401 }
+      );
     }
 
-    if (!userId) {
-      const url = new URL(request.url);
-      const queryUserId = url.searchParams.get("userId");
-      const queryEmail = url.searchParams.get("email");
-
-      if (queryUserId) {
-        userId = queryUserId;
-      } else if (queryEmail) {
-        const dbUser = await withDbRetry(() =>
-          prisma.user.findUnique({
-            where: { email: queryEmail.toLowerCase().trim() },
-            select: { id: true },
-          })
-        );
-        if (dbUser) userId = dbUser.id;
-      }
-    }
-
-    if (!userId) {
-      return NextResponse.json({ success: true, orders: [] });
-    }
-
-    const orders = await getUserOrders(userId);
+    const orders = await getUserOrders(authUser.id);
     return NextResponse.json({ success: true, orders });
   } catch (error: any) {
     console.error("[Mobile Orders GET Error]:", error);

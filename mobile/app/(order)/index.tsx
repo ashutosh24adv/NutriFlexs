@@ -15,9 +15,11 @@ import { ProductCard } from '../../src/components/ProductCard';
 import { QuickReorderStrip, QuickReorderItem } from '../../src/components/QuickReorderStrip';
 import { FloatingCartBar } from '../../src/components/FloatingCartBar';
 import { FuelPointsBanner } from '../../src/components/rewards/FuelPointsBanner';
+import { StateView } from '../../src/components/ui/StateView';
+import { Skeleton } from '../../src/components/ui/Skeleton';
 import { useCartStore } from '../../src/store/cartStore';
 import { useAuthStore } from '../../src/store/authStore';
-import { getAuthToken } from '../../src/services/apiClient';
+import { apiClient } from '../../src/services/apiClient';
 
 interface MenuItem {
   id: string;
@@ -32,102 +34,6 @@ interface MenuItem {
   imageUrl: string;
   isColdPressed?: boolean;
 }
-
-const MENU_ITEMS: MenuItem[] = [
-  {
-    id: '1',
-    name: 'High Protein Peanut Butter Banana Shake',
-    isVeg: true,
-    rating: 4.8,
-    prepTimeMinutes: 5,
-    proteinGrams: 32,
-    calories: 420,
-    price: 199,
-    description: 'Raw whey isolate, roasted peanut butter, banana, chia seeds.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1553530666-ba11a7da3888?auto=format&fit=crop&w=400&q=80',
-  },
-  {
-    id: '2',
-    name: 'Low-Fat Paneer Quinoa Power Bowl',
-    isVeg: true,
-    rating: 4.9,
-    prepTimeMinutes: 7,
-    proteinGrams: 28,
-    calories: 380,
-    price: 249,
-    description: 'Low-fat malai paneer, quinoa, broccoli, bell peppers, mint dip.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=400&q=80',
-  },
-  {
-    id: '3',
-    name: 'Cold-Pressed Citrus Electrolyte Booster',
-    isVeg: true,
-    rating: 4.7,
-    prepTimeMinutes: 3,
-    proteinGrams: 4,
-    calories: 120,
-    price: 149,
-    isColdPressed: true,
-    description: 'Valencia orange, amla, pink salt, fresh tender coconut water.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1622597467836-f3285f2131b7?auto=format&fit=crop&w=400&q=80',
-  },
-  {
-    id: '4',
-    name: 'Whey Isolate Berry Blast Recovery',
-    isVeg: true,
-    rating: 4.9,
-    prepTimeMinutes: 5,
-    proteinGrams: 36,
-    calories: 280,
-    price: 229,
-    description: 'Hydrolyzed whey isolate, blueberries, strawberries, almond milk.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1505252585461-04db1eb84625?auto=format&fit=crop&w=400&q=80',
-  },
-  {
-    id: '5',
-    name: 'Smoked Tofu Teriyaki Quinoa Bowl',
-    isVeg: true,
-    rating: 4.8,
-    prepTimeMinutes: 5,
-    proteinGrams: 31,
-    calories: 350,
-    price: 189,
-    description: 'High-protein pressed tofu, edamame, tri-color quinoa, sesame glaze.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=400&q=80',
-  },
-  {
-    id: '6',
-    name: 'Herb Grilled Chicken & Avocado Salad',
-    isVeg: false,
-    rating: 4.9,
-    prepTimeMinutes: 8,
-    proteinGrams: 42,
-    calories: 410,
-    price: 299,
-    description: 'Sous-vide chicken breast, Hass avocado, baby spinach, citrus mustard.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=400&q=80',
-  },
-  {
-    id: '7',
-    name: 'Cold-Pressed Green Alkaline Cleanser',
-    isVeg: true,
-    rating: 4.8,
-    prepTimeMinutes: 3,
-    proteinGrams: 3,
-    calories: 95,
-    price: 159,
-    isColdPressed: true,
-    description: 'Celery, green apple, cucumber, moringa, lemon & ginger.',
-    imageUrl:
-      'https://images.unsplash.com/photo-1613478223719-2ab802602423?auto=format&fit=crop&w=400&q=80',
-  },
-];
 
 const FILTER_CHIPS = [
   'All',
@@ -144,9 +50,63 @@ export default function OrderHomeScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [pureVegOnly, setPureVegOnly] = useState(false);
   const [selectedFilter, setSelectedFilter] = useState<FilterChip>('All');
+  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [menuLoading, setMenuLoading] = useState(true);
+  const [menuError, setMenuError] = useState<string | null>(null);
 
   const { user, isAuthenticated } = useAuthStore();
   const [pastOrders, setPastOrders] = useState<any[]>([]);
+
+  const loadProducts = React.useCallback(async () => {
+    setMenuLoading(true);
+    setMenuError(null);
+    try {
+      const res = await apiClient.get<{ success?: boolean; products?: any[]; error?: string }>(
+        '/api/products',
+        { suppressNetworkAlert: true }
+      );
+      const rawList = Array.isArray((res as any)?.products)
+        ? (res as any).products
+        : Array.isArray((res?.data as any)?.products)
+        ? (res?.data as any).products
+        : Array.isArray(res?.data)
+        ? res.data
+        : null;
+
+      if (!rawList) {
+        throw new Error(res?.error || 'Unable to load Kitchen menu');
+      }
+
+      const mapped: MenuItem[] = rawList.map((p: any) => ({
+        id: String(p.id),
+        name: String(p.name || 'NutriBooth Meal'),
+        isVeg: Boolean(p.isVeg ?? true),
+        rating: Number(p.rating ?? 4.8),
+        prepTimeMinutes: Number(p.preparationTimeMinutes ?? p.prepTimeMinutes ?? 5),
+        proteinGrams: Number(p.protein ?? p.proteinGrams ?? 0),
+        calories: Number(p.calories ?? 0),
+        price: Number(p.price ?? 0),
+        description: String(p.description || ''),
+        imageUrl: String(p.imageUrl || ''),
+        isColdPressed: Boolean(
+          p.isColdPressed ||
+            String(p.category?.slug || p.category?.name || p.name || '')
+              .toLowerCase()
+              .includes('cold-pressed') ||
+            String(p.name || '').toLowerCase().includes('juice')
+        ),
+      }));
+      setMenuItems(mapped);
+    } catch (err: any) {
+      setMenuError(err?.message || 'Unable to load Kitchen menu');
+    } finally {
+      setMenuLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadProducts();
+  }, [loadProducts]);
 
   useEffect(() => {
     if (!isAuthenticated || !user) {
@@ -156,44 +116,15 @@ export default function OrderHomeScreen() {
     let isMounted = true;
     const fetchPastOrders = async () => {
       try {
-        const token = await getAuthToken();
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        };
-        if (token) {
-          const clean = token.startsWith('Bearer ') ? token.slice(7).trim() : token.trim();
-          headers['Authorization'] = `Bearer ${clean}`;
-        }
-        const bases = [
-          process.env.EXPO_PUBLIC_API_URL,
-          'http://localhost:3000',
-          'https://nutri-flexs.vercel.app',
-        ].filter((b): b is string => Boolean(b && typeof b === 'string'));
-
-        for (const base of bases) {
-          try {
-            const cleanBase = base.replace(/\/$/, '');
-            const url = `${cleanBase}/api/mobile/orders?userId=${encodeURIComponent(
-              user.id || ''
-            )}&email=${encodeURIComponent(user.email || '')}`;
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 5000);
-            const res = await fetch(url, { method: 'GET', headers, signal: controller.signal });
-            clearTimeout(timer);
-            if (res.ok) {
-              const data = await res.json();
-              const list = Array.isArray(data?.orders)
-                ? data.orders
-                : Array.isArray(data)
-                ? data
-                : [];
-              if (isMounted) setPastOrders(list);
-              return;
-            }
-          } catch {}
-        }
-        if (isMounted) setPastOrders([]);
+        const res = await apiClient.get<{ orders?: any[] }>('/api/mobile/orders', {
+          suppressNetworkAlert: true,
+        });
+        const list = Array.isArray((res as any)?.orders)
+          ? (res as any).orders
+          : Array.isArray((res?.data as any)?.orders)
+          ? (res?.data as any).orders
+          : [];
+        if (isMounted) setPastOrders(list);
       } catch {
         if (isMounted) setPastOrders([]);
       }
@@ -202,7 +133,7 @@ export default function OrderHomeScreen() {
     return () => {
       isMounted = false;
     };
-  }, [isAuthenticated, user?.id, user?.email]);
+  }, [isAuthenticated, user?.id]);
 
   const reorderItems = useMemo<QuickReorderItem[]>(() => {
     if (!pastOrders || pastOrders.length === 0) return [];
@@ -246,7 +177,7 @@ export default function OrderHomeScreen() {
   } = useCartStore();
 
   const handleIncrement = (id: string) => {
-    const item = MENU_ITEMS.find((m) => m.id === id);
+    const item = menuItems.find((m) => m.id === id);
     if (item) {
       addItem({
         id: item.id,
@@ -273,7 +204,7 @@ export default function OrderHomeScreen() {
 
   // Filter items based on Pure Veg toggle, active chip, and search query
   const filteredMenu = useMemo(() => {
-    return MENU_ITEMS.filter((item) => {
+    return menuItems.filter((item) => {
       // Pure Veg toggle filter
       if (pureVegOnly && !item.isVeg) return false;
 
@@ -305,7 +236,7 @@ export default function OrderHomeScreen() {
 
       return true;
     });
-  }, [pureVegOnly, selectedFilter, searchQuery]);
+  }, [menuItems, pureVegOnly, selectedFilter, searchQuery]);
 
   // Map quantities for quick lookup
   const cartQuantities = useMemo(() => {
@@ -420,33 +351,51 @@ export default function OrderHomeScreen() {
 
         {/* Full-Width Horizontal Dish Cards */}
         <View style={styles.menuList}>
-          {filteredMenu.map((item) => (
-            <ProductCard
-              key={item.id}
-              id={item.id}
-              name={item.name}
-              isVeg={item.isVeg}
-              rating={item.rating}
-              prepTimeMinutes={item.prepTimeMinutes}
-              proteinGrams={item.proteinGrams}
-              calories={item.calories}
-              price={item.price}
-              description={item.description}
-              imageUrl={item.imageUrl}
-              quantity={cartQuantities[item.id] || 0}
-              onAdd={() => handleIncrement(item.id)}
-              onIncrement={() => handleIncrement(item.id)}
-              onDecrement={() => handleDecrement(item.id)}
-            />
-          ))}
-
-          {filteredMenu.length === 0 && (
-            <View style={styles.emptyStateContainer}>
-              <Text style={styles.emptyTitle}>No matching fuel items</Text>
-              <Text style={styles.emptySubtitle}>
-                Try adjusting your search or filters to see more delicious options.
-              </Text>
+          {menuLoading ? (
+            <View style={{ gap: 12 }}>
+              <Skeleton height={116} borderRadius={16} />
+              <Skeleton height={116} borderRadius={16} />
+              <Skeleton height={116} borderRadius={16} />
             </View>
+          ) : menuError ? (
+            <StateView
+              variant="error"
+              title="Could not load Kitchen menu"
+              description={menuError}
+              actionLabel="Retry"
+              onAction={loadProducts}
+            />
+          ) : (
+            <>
+              {filteredMenu.map((item) => (
+                <ProductCard
+                  key={item.id}
+                  id={item.id}
+                  name={item.name}
+                  isVeg={item.isVeg}
+                  rating={item.rating}
+                  prepTimeMinutes={item.prepTimeMinutes}
+                  proteinGrams={item.proteinGrams}
+                  calories={item.calories}
+                  price={item.price}
+                  description={item.description}
+                  imageUrl={item.imageUrl}
+                  quantity={cartQuantities[item.id] || 0}
+                  onAdd={() => handleIncrement(item.id)}
+                  onIncrement={() => handleIncrement(item.id)}
+                  onDecrement={() => handleDecrement(item.id)}
+                />
+              ))}
+
+              {filteredMenu.length === 0 && (
+                <View style={styles.emptyStateContainer}>
+                  <Text style={styles.emptyTitle}>No matching fuel items</Text>
+                  <Text style={styles.emptySubtitle}>
+                    Try adjusting your search or filters to see more delicious options.
+                  </Text>
+                </View>
+              )}
+            </>
           )}
         </View>
       </ScrollView>

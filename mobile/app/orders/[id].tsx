@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
   ScrollView,
@@ -7,6 +8,7 @@ import {
   StyleSheet,
   Platform,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft,
@@ -20,6 +22,8 @@ import {
   ChevronRight,
 } from 'lucide-react-native';
 import Svg, { Circle, Rect } from 'react-native-svg';
+import { apiClient } from '../../src/services/apiClient';
+import { getLocalDateString } from '../../src/utils/date';
 
 export default function OrderTrackerScreen() {
   const router = useRouter();
@@ -28,6 +32,11 @@ export default function OrderTrackerScreen() {
 
   // 5-minute countdown (300 seconds initial, starting at 252s for realistic ~4m12s)
   const [secondsRemaining, setSecondsRemaining] = useState(252);
+  const [orderItems, setOrderItems] = useState<any[]>([]);
+  const [portionMultiplier, setPortionMultiplier] = useState<number>(1);
+  const [loggedToTrack, setLoggedToTrack] = useState<boolean>(false);
+  const [loggingToTrack, setLoggingToTrack] = useState<boolean>(false);
+  const [trackMessage, setTrackMessage] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -35,6 +44,78 @@ export default function OrderTrackerScreen() {
     }, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadOrderAndStatus = async () => {
+      try {
+        const loggedFlag = await AsyncStorage.getItem(`@nutribooth/order_logged_${orderId}`);
+        if (mounted && loggedFlag === '1') {
+          setLoggedToTrack(true);
+        }
+        const res = await apiClient.get<{ orders?: any[] }>('/api/mobile/orders', {
+          suppressNetworkAlert: true,
+        });
+        const list = Array.isArray((res as any)?.orders)
+          ? (res as any).orders
+          : Array.isArray((res?.data as any)?.orders)
+          ? (res?.data as any).orders
+          : [];
+        const match = list.find(
+          (o: any) => String(o?.id) === String(orderId) || String(o?.orderNumber) === String(orderId)
+        );
+        if (mounted && match?.items) {
+          setOrderItems(match.items);
+        }
+      } catch {
+        // Ignore non-blocking fetch error
+      }
+    };
+    loadOrderAndStatus();
+    return () => {
+      mounted = false;
+    };
+  }, [orderId]);
+
+  const handleConfirmMealToTrack = useCallback(async () => {
+    if (loggedToTrack || loggingToTrack || orderItems.length === 0) return;
+    setLoggingToTrack(true);
+    setTrackMessage(null);
+    try {
+      const today = getLocalDateString();
+      for (const item of orderItems) {
+        const qty = Math.max(1, Number(item.quantity ?? 1)) * portionMultiplier;
+        const name = item.product?.name || item.name || 'NutriBooth Meal';
+        const calories = Math.round(Number(item.product?.calories ?? item.calories ?? 0) * qty);
+        const protein = Math.round(Number(item.product?.protein ?? item.proteinGrams ?? 0) * qty);
+        const carbs = Math.round(Number(item.product?.carbs ?? 0) * qty);
+        const fat = Math.round(Number(item.product?.fat ?? 0) * qty);
+        await apiClient.post(
+          '/api/mobile/nutrition/food-log',
+          {
+            foodName: name,
+            mealType: 'LUNCH',
+            quantity: qty,
+            servingUnit: 'serving',
+            calories,
+            protein,
+            carbs,
+            fat,
+            date: today,
+            clientEventId: `order_${orderId}_${item.id || name}`,
+          },
+          { suppressNetworkAlert: true }
+        );
+      }
+      await AsyncStorage.setItem(`@nutribooth/order_logged_${orderId}`, '1');
+      setLoggedToTrack(true);
+      setTrackMessage('Confirmed and added to NutriBooth Track.');
+    } catch (err: any) {
+      setTrackMessage(err?.message || 'Could not log meal right now.');
+    } finally {
+      setLoggingToTrack(false);
+    }
+  }, [loggedToTrack, loggingToTrack, orderItems, orderId, portionMultiplier]);
 
   const minutes = Math.floor(secondsRemaining / 60);
   const seconds = secondsRemaining % 60;
@@ -234,12 +315,77 @@ export default function OrderTrackerScreen() {
             </Svg>
           </View>
 
-          {/* Confirmed Auto-Logged to Health Diary Green Badge */}
-          <View style={styles.autoLogBadge}>
-            <CheckCircle2 size={16} color="#2F7D16" />
-            <Text style={styles.autoLogBadgeText}>
-              Confirmed Auto-Logged to Health Diary
-            </Text>
+          {/* Confirm Purchased Meal to Track (No automatic logging without user confirmation) */}
+          <View style={styles.confirmTrackBox}>
+            {loggedToTrack ? (
+              <View style={styles.autoLogBadge}>
+                <CheckCircle2 size={16} color="#174A33" />
+                <Text style={styles.autoLogBadgeText}>
+                  Confirmed &amp; Logged to NutriBooth Track
+                </Text>
+              </View>
+            ) : orderItems.length > 0 ? (
+              <View style={styles.confirmTrackInner}>
+                <Text style={styles.confirmTrackTitle}>
+                  Confirm Consumed Meal to Track
+                </Text>
+                <Text style={styles.confirmTrackSub}>
+                  Choose portion consumed before adding to your daily log:
+                </Text>
+                <View style={styles.portionRow}>
+                  {[0.5, 1, 1.5, 2].map((mult) => {
+                    const active = portionMultiplier === mult;
+                    return (
+                      <TouchableOpacity
+                        key={mult}
+                        onPress={() => setPortionMultiplier(mult)}
+                        style={[
+                          styles.portionChip,
+                          active && styles.portionChipActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.portionChipText,
+                            active && styles.portionChipTextActive,
+                          ]}
+                        >
+                          {mult}x
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  disabled={loggingToTrack}
+                  onPress={handleConfirmMealToTrack}
+                  style={styles.confirmLogBtn}
+                >
+                  {loggingToTrack ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.confirmLogBtnText}>
+                      Confirm &amp; Log to Track
+                    </Text>
+                  )}
+                </TouchableOpacity>
+                {trackMessage ? (
+                  <Text style={styles.confirmTrackSub}>{trackMessage}</Text>
+                ) : null}
+              </View>
+            ) : (
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => router.push('/rewards')}
+                style={styles.autoLogBadge}
+              >
+                <Sparkles size={15} color="#D4A43B" />
+                <Text style={styles.autoLogBadgeText}>
+                  Check FuelPoints Rewards →
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
 
@@ -390,10 +536,10 @@ export default function OrderTrackerScreen() {
       <View style={styles.bottomBar}>
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => router.replace('/(order)')}
+          onPress={() => router.replace('/(tabs)/kitchen' as any)}
           style={styles.doneButton}
         >
-          <Text style={styles.doneButtonText}>Back to Fuel Menu</Text>
+          <Text style={styles.doneButtonText}>Back to NutriBooth Kitchen</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -403,7 +549,62 @@ export default function OrderTrackerScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FCFDFC', // Off-white canvas
+    backgroundColor: '#F6F9F3',
+  },
+  confirmTrackBox: {
+    width: '100%',
+    marginTop: 8,
+  },
+  confirmTrackInner: {
+    backgroundColor: '#EFF5EA',
+    borderRadius: 12,
+    padding: 12,
+    gap: 8,
+  },
+  confirmTrackTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#18251E',
+  },
+  confirmTrackSub: {
+    fontSize: 12,
+    color: '#718272',
+  },
+  portionRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  portionChip: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#E1E8DC',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+  },
+  portionChipActive: {
+    backgroundColor: '#174A33',
+    borderColor: '#174A33',
+  },
+  portionChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#18251E',
+  },
+  portionChipTextActive: {
+    color: '#FFFFFF',
+  },
+  confirmLogBtn: {
+    backgroundColor: '#174A33',
+    borderRadius: 999,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  confirmLogBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   header: {
     flexDirection: 'row',
