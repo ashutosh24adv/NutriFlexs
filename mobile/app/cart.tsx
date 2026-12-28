@@ -19,16 +19,14 @@ import {
   Clock,
   Sparkles,
   ShieldCheck,
-  CheckCircle,
   Tag,
   ChevronRight,
   Wallet,
 } from 'lucide-react-native';
 import Svg, { Polygon } from 'react-native-svg';
 import RazorpayCheckout from 'react-native-razorpay';
-import { useCartStore, type CartItem } from '../src/store/cartStore';
+import { useCartStore } from '../src/store/cartStore';
 import { useAuthStore } from '../src/store/useAuthStore';
-import { diaryActions } from '../src/store/diaryStore';
 import { getAuthToken } from '../src/services/apiClient';
 import { sendLocalOrderNotification } from '../src/services/notifications';
 import {
@@ -49,95 +47,8 @@ function isUuid(val?: string | null): val is string {
   return typeof val === 'string' && UUID_REGEX.test(val.trim());
 }
 
-function inferMealType(): 'BREAKFAST' | 'LUNCH' | 'SNACKS' | 'DINNER' {
-  const hour = new Date().getHours();
-  if (hour >= 5 && hour < 11) return 'BREAKFAST';
-  if (hour >= 11 && hour < 16) return 'LUNCH';
-  if (hour >= 16 && hour < 19) return 'SNACKS';
-  return 'DINNER';
-}
-
 function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
-async function autoLogOrderedItems(
-  items: CartItem[],
-  token: string | null
-): Promise<boolean> {
-  if (!token || items.length === 0) return false;
-  const cleanToken = token.startsWith('Bearer ') ? token.slice(7).trim() : token.trim();
-  if (!cleanToken) return false;
-
-  const urls = getCandidateApiUrls('/api/mobile/nutrition/food-log');
-  const dateKey = getLocalDateString();
-  const mealType = inferMealType();
-  const categoryMap: Record<'BREAKFAST' | 'LUNCH' | 'SNACKS' | 'DINNER', 'Breakfast' | 'Lunch' | 'Snacks' | 'Dinner'> = {
-    BREAKFAST: 'Breakfast',
-    LUNCH: 'Lunch',
-    SNACKS: 'Snacks',
-    DINNER: 'Dinner',
-  };
-  let anySynced = false;
-
-  for (const item of items) {
-    const payload = {
-      foodName: item.name,
-      ...(isUuid(item.id) ? { productId: item.id } : {}),
-      quantity: item.quantity,
-      unit: 'serving',
-      mealType,
-      calories: Math.round((item.calories || 0) * item.quantity),
-      protein: Math.round((item.proteinGrams || 0) * item.quantity * 10) / 10,
-      carbohydrates: Math.round((item.carbsGrams || 0) * item.quantity * 10) / 10,
-      fat: Math.round((item.fatsGrams || 0) * item.quantity * 10) / 10,
-      dateKey,
-    };
-
-    for (const url of urls) {
-      if (!url) continue;
-      try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 5000);
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            Authorization: `Bearer ${cleanToken}`,
-          },
-          signal: controller.signal,
-          body: JSON.stringify(payload),
-        });
-        clearTimeout(timer);
-        if (res.ok) {
-          anySynced = true;
-          const resData = await res.json().catch(() => null);
-          const log = resData?.log;
-          diaryActions.addMeal({
-            title: log?.title || log?.foodName || item.name,
-            category: categoryMap[mealType],
-            calories: Math.round(log?.calories ?? payload.calories),
-            macros: {
-              protein: Math.round((log?.protein ?? payload.protein) * 10) / 10,
-              carbs: Math.round((log?.carbs ?? payload.carbohydrates) * 10) / 10,
-              fat: Math.round((log?.fat ?? payload.fat) * 10) / 10,
-            },
-            autoLoggedFromOrder: true,
-            dateStr: dateKey,
-          });
-          break;
-        }
-        if (res.status >= 400 && res.status < 500) {
-          break;
-        }
-      } catch {
-        // Try next candidate URL
-      }
-    }
-  }
-
-  return anySynced;
 }
 
 export default function CartScreen() {
@@ -153,7 +64,6 @@ export default function CartScreen() {
     itemTotal,
     totalProtein,
     totalCalories,
-    autoLogToDiary,
     couponCode,
     couponDiscount,
     useWallet,
@@ -163,12 +73,10 @@ export default function CartScreen() {
     increment,
     decrement,
     clearCart,
-    setAutoLogToDiary,
     setCoupon,
     removeCoupon,
     setUseWallet,
     setSelectedOutlet,
-    setLastSyncedOrderId,
     placeOrder,
   } = useCartStore();
 
@@ -255,7 +163,7 @@ export default function CartScreen() {
   };
 
   /**
-   * Completes post-payment verification and diary logging
+   * Completes post-payment verification
    */
   const handlePaymentVerificationSuccess = async (
     paymentResult: {
@@ -264,8 +172,7 @@ export default function CartScreen() {
       razorpay_signature?: string;
       [key: string]: any;
     },
-    orderId: string,
-    orderedItemsSnapshot: CartItem[]
+    orderId: string
   ) => {
     setProcessingStatus('Verifying payment with bank...');
     const token = await getAuthToken();
@@ -344,20 +251,6 @@ export default function CartScreen() {
         updateProfile({ passBalance: remaining });
       }
 
-      // Auto-log to health diary via Bearer-authenticated mobile food-log API
-      let diarySynced = false;
-      if (autoLogToDiary) {
-        setProcessingStatus('Logging meal to Health Diary...');
-        try {
-          diarySynced = await autoLogOrderedItems(orderedItemsSnapshot, token);
-        } catch (diaryErr) {
-          console.warn('Auto-log to health diary warning:', diaryErr);
-        }
-      }
-
-      if (diarySynced) {
-        setLastSyncedOrderId(orderId);
-      }
       placeOrder(orderId);
       setIsProcessingPayment(false);
       setProcessingStatus('');
@@ -368,7 +261,7 @@ export default function CartScreen() {
         { orderId, kioskLocation: activeKioskName }
       ).catch((notifErr) => console.warn('[Cart] Order notification warning:', notifErr));
 
-      router.replace(`/orders/${orderId}${diarySynced ? '?synced=1' : ''}`);
+      router.replace(`/orders/${orderId}`);
     } catch (err: any) {
       console.error('Payment verification error:', err);
       setIsProcessingPayment(false);
@@ -448,17 +341,6 @@ export default function CartScreen() {
             walletResult.order?.id ||
             `NF-${Math.floor(1000 + Math.random() * 9000)}`;
 
-          // Auto-log to health diary via Bearer-authenticated mobile food-log API
-          let diarySynced = false;
-          if (autoLogToDiary) {
-            setProcessingStatus('Logging meal to Health Diary...');
-            const token = await getAuthToken();
-            diarySynced = await autoLogOrderedItems(orderedItemsSnapshot, token).catch(() => false);
-          }
-
-          if (diarySynced) {
-            setLastSyncedOrderId(orderId);
-          }
           placeOrder(orderId);
           setIsProcessingPayment(false);
           setProcessingStatus('');
@@ -469,7 +351,7 @@ export default function CartScreen() {
             { orderId, kioskLocation: activeKioskName }
           ).catch((notifErr) => console.warn('[Cart] Order notification warning:', notifErr));
 
-          router.replace(`/orders/${orderId}${diarySynced ? '?synced=1' : ''}`);
+          router.replace(`/orders/${orderId}`);
           return;
         } else {
           throw new Error(walletResult.error || 'Wallet payment was not accepted');
@@ -613,8 +495,8 @@ export default function CartScreen() {
       order_id: razorpayOrderId,
       amount: amountInPaise,
       currency: 'INR',
-      name: 'NutriFlexs',
-      description: 'NutriFlexs Fresh Meal Order',
+      name: 'NutriBooth',
+      description: 'NutriBooth Fresh Meal Order',
       image: 'https://nutri-flexs.vercel.app/logo.png',
       prefill: {
         email: user?.email || '',
@@ -627,7 +509,7 @@ export default function CartScreen() {
 
     try {
       const paymentResult = await RazorpayCheckout.open(options);
-      await handlePaymentVerificationSuccess(paymentResult, orderId, orderedItemsSnapshot);
+      await handlePaymentVerificationSuccess(paymentResult, orderId);
     } catch (error: any) {
       setIsProcessingPayment(false);
       setProcessingStatus('');
@@ -814,37 +696,14 @@ export default function CartScreen() {
               </View>
             </View>
 
-            {/* Auto-Log to Health Diary Toggle */}
-            <View style={styles.optionCard}>
-              <View style={styles.optionLeft}>
-                <View style={styles.optionIconPill}>
-                  <CheckCircle size={18} color="#2F7D16" />
-                </View>
-                <View style={styles.optionTexts}>
-                  <Text style={styles.optionTitle}>
-                    Auto-log this meal to Health Diary
-                  </Text>
-                  <Text style={styles.optionSub}>
-                    Directly updates today's Calorie Budget & Macro Rings upon order confirmation
-                  </Text>
-                </View>
-              </View>
-              <Switch
-                value={autoLogToDiary}
-                onValueChange={setAutoLogToDiary}
-                trackColor={{ false: '#D1D5DB', true: '#2F7D16' }}
-                thumbColor={autoLogToDiary ? '#FFFFFF' : '#F9FAFB'}
-              />
-            </View>
-
-            {/* NutriFlexs Wallet & Coupon Section */}
+            {/* NutriBooth Wallet & Coupon Section */}
             <View style={styles.benefitsCard}>
               <View style={styles.benefitsHeader}>
                 <Tag size={18} color="#2F7D16" />
                 <Text style={styles.benefitsTitle}>Wallet & Offers</Text>
               </View>
 
-              {/* NutriFlexs Wallet Balance Toggle */}
+              {/* NutriBooth Wallet Balance Toggle */}
               <View style={styles.walletRow}>
                 <View style={styles.walletIconBox}>
                   <Wallet size={18} color="#2F7D16" />
@@ -953,7 +812,7 @@ export default function CartScreen() {
               {walletUsed > 0 && (
                 <View style={styles.billRow}>
                   <Text style={[styles.billLabel, styles.walletUsedText]}>
-                    NutriFlexs Wallet Used
+                    NutriBooth Wallet Used
                   </Text>
                   <Text style={[styles.billValue, styles.walletUsedText]}>
                     −₹{walletUsed}
@@ -1015,7 +874,7 @@ export default function CartScreen() {
                     {!isAuthed
                       ? 'Sign in to Checkout'
                       : finalPayable === 0
-                      ? 'Pay with NutriFlexs Wallet'
+                      ? 'Pay with NutriBooth Wallet'
                       : `Pay ₹${finalPayable} via Razorpay`}
                   </Text>
                   <ChevronRight size={18} color="#FFFFFF" />

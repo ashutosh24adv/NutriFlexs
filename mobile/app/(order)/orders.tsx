@@ -321,7 +321,7 @@ export default function OrdersScreen() {
                   const itemsSummary =
                     items.length > 0
                       ? items.map((i) => `${i.quantity}x ${i.name}`).join(' + ')
-                      : 'NutriFlexs Fuel Meal';
+                      : 'NutriBooth Fuel Meal';
                   const orderKiosk =
                     order.outlet?.name ||
                     order.outlet?.gym?.name ||
@@ -413,7 +413,7 @@ export default function OrdersScreen() {
                   const itemsSummary =
                     items.length > 0
                       ? items.map((i) => `${i.quantity}x ${i.name}`).join(', ')
-                      : 'NutriFlexs Fuel Meal';
+                      : 'NutriBooth Fuel Meal';
                   const orderKiosk =
                     order.outlet?.name ||
                     order.outlet?.gym?.name ||

@@ -18,10 +18,6 @@ export const FuelPointsHeroCard: React.FC<FuelPointsHeroCardProps> = React.memo(
             <Zap size={13} color="#EAF4E3" />
             <Text style={styles.badgeText}>FUELPOINTS</Text>
           </View>
-          <Text style={styles.totalsText}>
-            +{account.lifetimeEarned.toLocaleString('en-IN')} earned •{' '}
-            {account.lifetimeRedeemed.toLocaleString('en-IN')} redeemed
-          </Text>
         </View>
 
         <View style={styles.balanceRow}>

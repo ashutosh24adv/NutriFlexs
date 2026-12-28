@@ -70,10 +70,10 @@ export default function PlanReadyScreen() {
   const goalPace = params.goalPace || authStore.user?.goalPace || 'Moderate';
   const redirectTarget =
     params.redirect === 'order'
-      ? '/(order)'
+      ? '/(tabs)/kitchen'
       : params.redirect === 'cart'
       ? '/cart'
-      : '/(track)';
+      : '/(tabs)';
 
   const hasOnboardingParams = Boolean(
     params.primaryGoal ||
@@ -269,7 +269,7 @@ export default function PlanReadyScreen() {
       }
     } catch {}
 
-    const target = redirectTarget || '/(track)';
+    const target = redirectTarget || '/(tabs)';
     router.replace(target as any);
   };
 

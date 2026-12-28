@@ -66,7 +66,7 @@ const COACH_FAQS: PromptQA[] = [
   {
     question: 'How do I hit 120g protein on a pure veg diet?',
     answer:
-      'Prioritize high-density vegetarian sources: Low-fat Paneer (20g/100g), Soya chunks (52g/100g), Greek Yogurt (10g/100g), and 1 scoop of NutriFlexs Plant/Whey isolate (26g). Combining legumes with grains ensures complete amino acid profiles.',
+      'Prioritize high-density vegetarian sources: Low-fat Paneer (20g/100g), Soya chunks (52g/100g), Greek Yogurt (10g/100g), and 1 scoop of NutriBooth Plant/Whey isolate (26g). Combining legumes with grains ensures complete amino acid profiles.',
   },
   {
     question: 'What is the best pre-workout snack 30 mins before?',
@@ -635,7 +635,7 @@ export default function TrackCoachScreen() {
               <Sparkles size={20} color="#FFFFFF" />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.title}>NutriFlexs AI Coach</Text>
+              <Text style={styles.title}>NutriBooth AI Coach</Text>
               <Text style={styles.subtitle}>
                 Real-time biometric &amp; workout recovery intelligence
               </Text>
@@ -800,7 +800,7 @@ export default function TrackCoachScreen() {
               style={styles.composerInput}
               value={chatInput}
               onChangeText={(val) => setChatInput(val.slice(0, 2000))}
-              placeholder="Ask your NutriFlexs Coach..."
+              placeholder="Ask your NutriBooth Coach..."
               placeholderTextColor="#9CA3AF"
               returnKeyType="send"
               onSubmitEditing={() => handleSendChat()}
@@ -1001,7 +1001,7 @@ export default function TrackCoachScreen() {
           </Text>
           <Text style={styles.insightDesc}>
             {targetProtein <= 0
-              ? 'Configure your calorie & macro targets in Profile so NutriFlexs Coach can compute your live recovery gap.'
+              ? 'Configure your calorie & macro targets in Profile so NutriBooth Coach can compute your live recovery gap.'
               : remainingProtein > 0
               ? `Based on your ${activeBurned} active kcal burned and current intake of ${effectiveProtein}g protein, you require ${remainingProtein}g more to maximize muscle protein synthesis and prevent DOMS.`
               : `You have successfully hit your daily ${targetProtein}g protein threshold. Maintain cellular hydration for optimal nutrient transport.`}

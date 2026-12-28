@@ -1,19 +1,14 @@
 {
-  "name": "NutriFlexs - Real Food. Real Fuel.",
-  "short_name": "NutriFlexs",
+  "name": "NutriBooth - Real Food. Real Fuel.",
+  "short_name": "NutriBooth",
   "description": "Fresh cold-pressed juices & high protein meals right outside your gym.",
   "start_url": "/home",
   "display": "standalone",
-  "background_color": "#FAFBF8",
-  "theme_color": "#1B4D3E",
+  "background_color": "#FCFDFC",
+  "theme_color": "#2F7D16",
   "icons": [
     {
-      "src": "/icon.png",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
-    {
-      "src": "/icon.png",
+      "src": "/images/nutribooth-app-icon.png",
       "sizes": "512x512",
       "type": "image/png"
     }

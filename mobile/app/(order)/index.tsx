@@ -108,7 +108,7 @@ function normalizeProduct(raw: any, baseUrl: string = API_BASE_URL): MenuItem {
 
   return {
     id: String(raw.id),
-    name: raw.name || 'NutriFlexs Fuel Item',
+    name: raw.name || 'NutriBooth Fuel Item',
     isVeg: Boolean(raw.isVeg ?? true),
     rating: typeof raw.rating === 'number' ? raw.rating : raw.isFeatured ? 4.9 : 4.8,
     prepTimeMinutes: Number(raw.preparationTimeMinutes ?? raw.prepTimeMinutes) || 5,

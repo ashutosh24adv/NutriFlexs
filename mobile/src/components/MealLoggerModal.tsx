@@ -95,6 +95,7 @@ export interface MealLoggerModalProps {
   visible: boolean;
   onClose: () => void;
   onMealLogged?: (meal: {
+    clientLogId?: string;
     id?: string;
     name: string;
     slot: MealSlot;
@@ -411,6 +412,7 @@ export const MealLoggerModal: React.FC<MealLoggerModalProps> = ({
     if (onMealLogged) {
       onMealLogged({
         id: resolvedId,
+        clientLogId: resolvedId,
         name: displayName,
         slot: selectedMealSlot,
         calories: calculatedNutrition.calories,

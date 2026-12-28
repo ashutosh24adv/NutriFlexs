@@ -8,8 +8,15 @@ import { registerForPushNotificationsAsync } from '../src/services/notifications
 import { useAuthStore } from '../src/store/useAuthStore';
 import { initLocalFoodDatabase } from '../src/services/localFoodDb';
 
+import { diaryActions } from '../src/store/diaryStore';
+import {
+  refreshPendingCountsForCurrentUser,
+  startMealSyncLifecycle,
+  syncPendingMeals,
+} from '../src/services/mealSyncService';
+
 function RootShell() {
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, user } = useAuthStore();
   const segments = useSegments();
   const insets = useSafeAreaInsets();
 
@@ -30,6 +37,23 @@ function RootShell() {
       console.warn('[RootLayout] Food DB init error:', err);
     });
   }, [isAuthenticated]);
+
+  useEffect(() => {
+    const stopSyncLifecycle = startMealSyncLifecycle();
+    return stopSyncLifecycle;
+  }, []);
+
+  useEffect(() => {
+    if (isAuthenticated && user?.id && !user.isGuest) {
+      diaryActions.hydrateForUser(user.id).catch(() => {});
+      refreshPendingCountsForCurrentUser().catch(() => {});
+      syncPendingMeals({ forceResetBackoff: true }).catch(() => {});
+    } else {
+      // Clear in-memory diary on logout without deleting persisted SQLite pending records
+      diaryActions.clearInMemory();
+      refreshPendingCountsForCurrentUser().catch(() => {});
+    }
+  }, [isAuthenticated, user?.id, user?.isGuest]);
 
   return (
     <View

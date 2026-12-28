@@ -20,7 +20,7 @@ export function PublicFooter() {
               <ul className="space-y-2 text-nutri-secondary">
                 <li><Link href="/menu" className="hover:text-white transition-colors">Order Food</Link></li>
                 <li><Link href="/nutrition" className="hover:text-white transition-colors">Track Nutrition</Link></li>
-                <li><Link href="/pass" className="hover:text-white transition-colors">NutriFlexs Pass</Link></li>
+                <li><Link href="/pass" className="hover:text-white transition-colors">NutriBooth Pass</Link></li>
                 <li><Link href="/about" className="hover:text-white transition-colors">About Us</Link></li>
                 <li><Link href="/faq" className="hover:text-white transition-colors">FAQs</Link></li>
                 <li><Link href="/contact" className="hover:text-white transition-colors">Contact Us</Link></li>
@@ -51,7 +51,7 @@ export function PublicFooter() {
         </div>
 
         <div className="flex flex-col sm:flex-row items-center justify-between text-xs text-nutri-secondary gap-4">
-          <p>© 2026 NutriFlexs Inc. All rights reserved. Eat Smart. Track Better.</p>
+          <p>© 2026 NutriBooth Inc. All rights reserved. Real Food. Real Fuel.</p>
           <p className="text-[11px]">Located 50–100m from premium gym footfalls.</p>
         </div>
       </div>

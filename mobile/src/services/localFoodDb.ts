@@ -1,3 +1,4 @@
+import { enqueueOfflineMeal } from './mealSyncService';
 /**
  * NutriFlexs Local Food Database & Fast Search Engine (Tier 1 Edge)
  *
@@ -183,82 +184,50 @@ export async function logFoodItem(params: {
   gheeApplied?: boolean;
 }): Promise<{ success: boolean; log?: any; error?: string }> {
   try {
-    const token = await getAuthToken();
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
-    const payload = JSON.stringify({
+    const record = await enqueueOfflineMeal({
       foodItemId: params.foodItem.id,
       foodName: params.foodItem.name,
       mealType: params.mealType,
       quantity: params.quantity,
       unit: params.unit,
       grams: params.grams,
-      calories: Math.round(params.calories),
-      protein: Math.round(params.protein * 10) / 10,
-      carbohydrates: Math.round(params.carbs * 10) / 10,
-      fat: Math.round(params.fat * 10) / 10,
+      calories: params.calories,
+      protein: params.protein,
+      carbs: params.carbs,
+      fat: params.fat,
+      fiber: params.foodItem.fiber || 0,
       tadkaLevel: params.tadkaLevel,
       gheeApplied: params.gheeApplied,
     });
 
-    const urls = getCandidateApiUrls('/api/mobile/nutrition/food-log');
-
-    for (const url of urls) {
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 1200);
-        const res = await fetch(url, {
-          method: 'POST',
-          headers,
-          body: payload,
-          signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
-
-        if (res.ok) {
-          const data = await res.json();
-          return { success: true, log: data.log };
-        }
-      } catch {
-        // Continue to next URL
-      }
-    }
-
-    // Offline optimistic success
     return {
       success: true,
       log: {
-        id: 'local_' + Date.now(),
-        foodName: params.foodItem.name,
-        mealType: params.mealType,
-        quantity: params.quantity,
-        unit: params.unit,
-        grams: params.grams,
-        calories: Math.round(params.calories),
-        protein: Math.round(params.protein * 10) / 10,
-        carbs: Math.round(params.carbs * 10) / 10,
-        fat: Math.round(params.fat * 10) / 10,
-        loggedAt: new Date().toISOString(),
+        id: record.clientLogId,
+        clientLogId: record.clientLogId,
+        foodName: record.foodName,
+        mealType: record.mealType,
+        quantity: record.quantity,
+        unit: record.unit,
+        grams: record.grams,
+        calories: record.calories,
+        protein: record.protein,
+        carbs: record.carbs,
+        fat: record.fat,
+        loggedAt: record.loggedAt,
+        syncStatus: record.syncStatus,
       },
     };
   } catch (err: any) {
-    console.log('[logFoodItem error]:', err);
+    console.warn('[logFoodItem error]:', err);
     return {
-      success: true,
-      log: {
-        id: 'local_' + Date.now(),
-        foodName: params.foodItem.name,
-        mealType: params.mealType,
-        quantity: params.quantity,
-        unit: params.unit,
-        grams: params.grams,
-        calories: Math.round(params.calories),
-        protein: Math.round(params.protein * 10) / 10,
-        carbs: Math.round(params.carbs * 10) / 10,
-        fat: Math.round(params.fat * 10) / 10,
-        loggedAt: new Date().toISOString(),
-      },
+      success: false,
+      error: err?.message || 'Failed to save meal locally',
     };
   }
+}
+
+export async function getSharedFoodDb() {
+  await initLocalFoodDatabase();
+  return dbInstance;
 }

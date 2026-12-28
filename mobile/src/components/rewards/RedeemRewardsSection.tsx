@@ -1,51 +1,36 @@
 import React, { useMemo, useState } from 'react';
 import {
-  View,
+  ActivityIndicator,
+  Modal,
+  StyleSheet,
   Text,
   TouchableOpacity,
-  Modal,
-  ActivityIndicator,
-  StyleSheet,
+  View,
 } from 'react-native';
-import { Gift, CheckCircle2, Tag, X } from 'lucide-react-native';
-import { ProgressBar } from '../ui/ProgressBar';
-import type {
-  RewardCatalogueItem,
-  RewardRedemptionItem,
-} from '../../services/rewardsService';
+import { Gift, Lock, X } from 'lucide-react-native';
+import type { RewardCatalogueItem } from '../../services/rewardsService';
 
 interface RedeemRewardsSectionProps {
   availableBalance: number;
   catalogue: RewardCatalogueItem[];
-  redemptions: RewardRedemptionItem[];
   redeeming: boolean;
   onConfirmRedeem: (reward: RewardCatalogueItem) => Promise<void>;
 }
 
+/**
+ * Two-column reward catalogue grid showing discount value, FP cost, minimum
+ * order amount, Locked vs Available state, and a confirmation modal.
+ */
 export const RedeemRewardsSection: React.FC<RedeemRewardsSectionProps> = React.memo(
-  ({ availableBalance, catalogue, redemptions, redeeming, onConfirmRedeem }) => {
+  ({ availableBalance, catalogue, redeeming, onConfirmRedeem }) => {
     const [selectedReward, setSelectedReward] = useState<RewardCatalogueItem | null>(null);
 
-    // Prioritize redeemable rewards first, then nearest pointsRequired
     const sortedCatalogue = useMemo(() => {
-      return [...catalogue].sort((a, b) => {
-        const aAffordable = availableBalance >= a.pointsRequired ? 0 : 1;
-        const bAffordable = availableBalance >= b.pointsRequired ? 0 : 1;
-        if (aAffordable !== bAffordable) return aAffordable - bAffordable;
-        return a.pointsRequired - b.pointsRequired;
-      });
-    }, [catalogue, availableBalance]);
-
-    const activeCoupons = useMemo(
-      () =>
-        redemptions.filter(
-          (r) => r.status === 'ACTIVE' || r.status === 'ISSUED'
-        ),
-      [redemptions]
-    );
+      return [...catalogue].sort((a, b) => a.pointsRequired - b.pointsRequired);
+    }, [catalogue]);
 
     const handleConfirm = async () => {
-      if (!selectedReward || redeeming) return;
+      if (!selectedReward) return;
       const target = selectedReward;
       await onConfirmRedeem(target);
       setSelectedReward(null);
@@ -53,98 +38,94 @@ export const RedeemRewardsSection: React.FC<RedeemRewardsSectionProps> = React.m
 
     return (
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Redeem Rewards</Text>
+        <Text style={styles.sectionTitle}>Redeem FuelPoints</Text>
 
         {sortedCatalogue.length === 0 ? (
           <View style={styles.emptyCard}>
             <Text style={styles.emptyText}>No rewards available right now.</Text>
           </View>
         ) : (
-          sortedCatalogue.map((item) => {
-            const hasEnough = availableBalance >= item.pointsRequired;
-            const shortBy = Math.max(0, item.pointsRequired - availableBalance);
-            const pct = Math.min(
-              100,
-              Math.round((availableBalance / Math.max(1, item.pointsRequired)) * 100)
-            );
+          <View style={styles.grid}>
+            {sortedCatalogue.map((item) => {
+              const canRedeem = availableBalance >= item.pointsRequired;
+              const gap = Math.max(0, item.pointsRequired - availableBalance);
 
-            return (
-              <View
-                key={item.id}
-                style={[styles.rewardCard, hasEnough && styles.rewardCardReady]}
-              >
-                <View style={styles.cardRow}>
-                  <View style={styles.iconCircle}>
-                    <Gift size={18} color="#2F7D16" />
-                  </View>
-
-                  <View style={styles.infoCol}>
-                    <View style={styles.titleRow}>
-                      <Text style={styles.rewardName}>{item.name}</Text>
-                      <Text style={styles.pointsTag}>
-                        {item.pointsRequired.toLocaleString('en-IN')} FP
+              return (
+                <TouchableOpacity
+                  key={item.id}
+                  activeOpacity={canRedeem ? 0.85 : 1}
+                  disabled={!canRedeem || redeeming}
+                  onPress={() => canRedeem && setSelectedReward(item)}
+                  style={[
+                    styles.card,
+                    canRedeem ? styles.cardAvailable : styles.cardLocked,
+                  ]}
+                >
+                  <View style={styles.cardTopRow}>
+                    <View
+                      style={[
+                        styles.iconCircle,
+                        !canRedeem && styles.iconCircleLocked,
+                      ]}
+                    >
+                      {canRedeem ? (
+                        <Gift size={16} color="#24630F" />
+                      ) : (
+                        <Lock size={15} color="#6B7280" />
+                      )}
+                    </View>
+                    <View
+                      style={[
+                        styles.statePill,
+                        canRedeem ? styles.statePillAvailable : styles.statePillLocked,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.statePillText,
+                          canRedeem
+                            ? styles.statePillTextAvailable
+                            : styles.statePillTextLocked,
+                        ]}
+                      >
+                        {canRedeem ? 'Available' : 'Locked'}
                       </Text>
                     </View>
-                    <Text style={styles.rewardMeta} numberOfLines={1}>
-                      Save ₹{item.discountAmount} • Min order ₹{item.minimumOrderValue}
-                    </Text>
-
-                    {!hasEnough ? (
-                      <View style={styles.gapRow}>
-                        <View style={{ flex: 1 }}>
-                          <ProgressBar
-                            progress={Math.max(4, pct)}
-                            height={5}
-                            color="#4E9F2F"
-                            trackColor="#EAF4E3"
-                          />
-                        </View>
-                        <Text style={styles.gapText}>
-                          {shortBy.toLocaleString('en-IN')} FP more
-                        </Text>
-                      </View>
-                    ) : null}
                   </View>
 
-                  {hasEnough ? (
-                    <TouchableOpacity
-                      activeOpacity={0.85}
-                      disabled={!item.enabled}
-                      onPress={() => setSelectedReward(item)}
-                      style={styles.redeemBtn}
+                  <Text style={styles.discountValue}>₹{item.discountAmount} OFF</Text>
+                  <Text style={styles.rewardName} numberOfLines={1}>
+                    {item.name}
+                  </Text>
+                  <Text style={styles.minOrder}>
+                    Min order ₹{item.minimumOrderValue}
+                  </Text>
+
+                  <View style={styles.cardFooter}>
+                    <Text
+                      style={[
+                        styles.pointsCost,
+                        !canRedeem && styles.pointsCostLocked,
+                      ]}
                     >
-                      <Text style={styles.redeemBtnText}>Redeem</Text>
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
-              </View>
-            );
-          })
-        )}
-
-        {activeCoupons.length > 0 ? (
-          <View style={styles.couponsBlock}>
-            <Text style={styles.couponsHeading}>Active Coupons</Text>
-            {activeCoupons.map((redemption) => (
-              <View key={redemption.id} style={styles.couponCard}>
-                <View style={styles.couponLeft}>
-                  <Tag size={14} color="#2F7D16" />
-                  <View>
-                    <Text style={styles.couponCode}>{redemption.couponCode}</Text>
-                    <Text style={styles.couponMeta}>
-                      ₹{redemption.discountAmount} OFF • Min ₹
-                      {redemption.reward?.minimumOrderValue ?? 0}
+                      {item.pointsRequired.toLocaleString('en-IN')} FP
                     </Text>
+
+                    {canRedeem ? (
+                      <View style={styles.redeemPill}>
+                        <Text style={styles.redeemPillText}>Redeem</Text>
+                      </View>
+                    ) : (
+                      <Text style={styles.gapText}>
+                        +{gap.toLocaleString('en-IN')} FP
+                      </Text>
+                    )}
                   </View>
-                </View>
-                <View style={styles.activeTag}>
-                  <CheckCircle2 size={12} color="#24630F" />
-                  <Text style={styles.activeTagText}>ACTIVE</Text>
-                </View>
-              </View>
-            ))}
+                </TouchableOpacity>
+              );
+            })}
           </View>
-        ) : null}
+        )}
 
         {/* Confirmation Modal */}
         <Modal
@@ -175,7 +156,7 @@ export const RedeemRewardsSection: React.FC<RedeemRewardsSectionProps> = React.m
 
                   <View style={styles.summaryBox}>
                     <View style={styles.summaryRow}>
-                      <Text style={styles.summaryLabel}>Points Required</Text>
+                      <Text style={styles.summaryLabel}>Exact Cost</Text>
                       <Text style={styles.summaryValue}>
                         {selectedReward.pointsRequired.toLocaleString('en-IN')} FP
                       </Text>
@@ -231,7 +212,7 @@ export const RedeemRewardsSection: React.FC<RedeemRewardsSectionProps> = React.m
 
 const styles = StyleSheet.create({
   section: {
-    marginBottom: 20,
+    marginBottom: 18,
   },
   sectionTitle: {
     fontSize: 16,
@@ -251,130 +232,114 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: '#4B5563',
   },
-  rewardCard: {
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    rowGap: 10,
+  },
+  card: {
+    width: '48.5%',
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#E5E7E2',
-    padding: 14,
-    marginBottom: 10,
+    padding: 13,
   },
-  rewardCardReady: {
+  cardAvailable: {
     borderColor: '#2F7D16',
     backgroundColor: '#FCFDFC',
   },
-  cardRow: {
+  cardLocked: {
+    borderColor: '#E5E7E2',
+    backgroundColor: '#FFFFFF',
+    opacity: 0.85,
+  },
+  cardTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    justifyContent: 'space-between',
+    marginBottom: 10,
   },
   iconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 32,
+    height: 32,
+    borderRadius: 10,
     backgroundColor: '#EAF4E3',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  infoCol: {
-    flex: 1,
+  iconCircleLocked: {
+    backgroundColor: '#F3F4F6',
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
+  statePill: {
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
   },
-  rewardName: {
-    fontSize: 15,
+  statePillAvailable: {
+    backgroundColor: '#EAF4E3',
+  },
+  statePillLocked: {
+    backgroundColor: '#F3F4F6',
+  },
+  statePillText: {
+    fontSize: 10,
     fontWeight: '700',
-    color: '#111111',
   },
-  pointsTag: {
-    fontSize: 12,
-    fontWeight: '700',
+  statePillTextAvailable: {
     color: '#24630F',
   },
-  rewardMeta: {
-    fontSize: 12,
+  statePillTextLocked: {
+    color: '#4B5563',
+  },
+  discountValue: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#111111',
+  },
+  rewardName: {
+    fontSize: 12.5,
+    fontWeight: '600',
     color: '#4B5563',
     marginTop: 2,
   },
-  gapRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 8,
-  },
-  gapText: {
+  minOrder: {
     fontSize: 11,
-    fontWeight: '600',
-    color: '#4B5563',
+    color: '#6B7280',
+    marginTop: 2,
+    marginBottom: 10,
   },
-  redeemBtn: {
-    backgroundColor: '#2F7D16',
-    borderRadius: 999,
-    paddingHorizontal: 15,
-    paddingVertical: 9,
-    minHeight: 38,
-    justifyContent: 'center',
-  },
-  redeemBtnText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  couponsBlock: {
-    marginTop: 6,
-  },
-  couponsHeading: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#111111',
-    marginBottom: 8,
-  },
-  couponCard: {
-    backgroundColor: '#F3F7EE',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E5E7E2',
-    padding: 12,
-    marginBottom: 8,
+  cardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#E5E7E2',
   },
-  couponLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flex: 1,
-  },
-  couponCode: {
-    fontSize: 13,
+  pointsCost: {
+    fontSize: 12.5,
     fontWeight: '800',
     color: '#24630F',
-    letterSpacing: 0.4,
   },
-  couponMeta: {
-    fontSize: 11,
+  pointsCostLocked: {
     color: '#4B5563',
-    marginTop: 1,
   },
-  activeTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#EAF4E3',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+  redeemPill: {
+    backgroundColor: '#2F7D16',
     borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
-  activeTagText: {
-    fontSize: 10,
+  redeemPillText: {
+    fontSize: 11,
     fontWeight: '700',
-    color: '#24630F',
+    color: '#FFFFFF',
+  },
+  gapText: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: '#6B7280',
   },
   modalOverlay: {
     flex: 1,

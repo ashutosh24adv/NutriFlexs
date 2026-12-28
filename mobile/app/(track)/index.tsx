@@ -1,3 +1,4 @@
+import { deleteLocalDiaryEntry } from '../../src/services/offlineMealDb';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
@@ -179,6 +180,7 @@ export default function TrackTodayScreen() {
             : undefined;
         return {
           id: String(log.id || `m_${Math.random()}`),
+          clientLogId: log.clientLogId,
           title: log.foodNameSnapshot || log.foodName || log.name || log.title || 'Logged Meal',
           category: (['Breakfast', 'Lunch', 'Snacks', 'Dinner'].includes(category) ? category : 'Lunch') as any,
           time: timeStr,
@@ -499,7 +501,8 @@ export default function TrackTodayScreen() {
             setActiveNotice(`Deleted: ${meal.title}`);
 
             try {
-              await apiRequestWithFallback(`/api/mobile/nutrition/food-log/${meal.id}`, {
+              const serverId = user?.id ? await deleteLocalDiaryEntry(user.id, meal.id) : null;
+              await apiRequestWithFallback(`/api/mobile/nutrition/food-log/${serverId || meal.id}`, {
                 method: 'DELETE',
                 requireToken: true,
               });
@@ -671,7 +674,7 @@ export default function TrackTodayScreen() {
                   <Ionicons name="sparkles" size={18} color="#FFFFFF" />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.coachEntryTitle}>NutriFlexs AI Health Coach</Text>
+                  <Text style={styles.coachEntryTitle}>NutriBooth AI Health Coach</Text>
                   <Text style={styles.coachEntrySub} numberOfLines={1}>
                     {protein.target > 0 && protein.current < protein.target
                       ? `${Math.max(0, protein.target - protein.current)}g protein left • Ask Coach for meal ideas`
@@ -727,6 +730,7 @@ export default function TrackTodayScreen() {
         onMealLogged={(meal) => {
           addMeal({
             id: meal.id,
+            clientLogId: meal.clientLogId,
             title: meal.name,
             category: (selectedSlotForLog || meal.slot) as MealHistoryItem['category'],
             calories: meal.calories,

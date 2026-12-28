@@ -14,6 +14,7 @@ import { MealType } from "@prisma/client";
 export const dynamic = "force-dynamic";
 
 const mobileFoodLogSchema = z.object({
+  clientLogId: z.string().trim().min(1).max(128).nullish(),
   foodName: z.string().trim().min(1).max(160).optional(),
   title: z.string().trim().min(1).max(160).optional(),
   name: z.string().trim().min(1).max(160).optional(),
@@ -224,31 +225,43 @@ export async function POST(req: NextRequest) {
     }
     const hasSugarData = totalSugar !== null || addedSugar !== null;
 
-    const newLog = await withDbRetry(() =>
-      prisma.foodLog.create({
-        data: {
-          userId,
-          foodNameSnapshot: foodName,
-          variantNameSnapshot,
-          mealType,
-          quantity,
-          unit,
-          gramsCalculated,
-          calories,
-          protein,
-          carbohydrates,
-          fat,
-          totalSugar,
-          addedSugar,
-          hasSugarData,
-          dateKey,
-          loggedAt,
-          foodItemId: resolvedFoodItemId,
-          foodVariantId: resolvedFoodVariantId,
-          productId: resolvedProductId,
-        },
-      })
-    );
+    const clientLogId = data.clientLogId || null;
+    const logData = {
+      clientLogId,
+      userId,
+      foodNameSnapshot: foodName,
+      variantNameSnapshot,
+      mealType,
+      quantity,
+      unit,
+      gramsCalculated,
+      calories,
+      protein,
+      carbohydrates,
+      fat,
+      totalSugar,
+      addedSugar,
+      hasSugarData,
+      dateKey,
+      loggedAt,
+      foodItemId: resolvedFoodItemId,
+      foodVariantId: resolvedFoodVariantId,
+      productId: resolvedProductId,
+    };
+    const newLog = await withDbRetry(async () => {
+      try {
+        return await prisma.foodLog.create({ data: logData });
+      } catch (error) {
+        // A retry after a lost response must return the original user's entry.
+        if (clientLogId && (error as { code?: string }).code === "P2002") {
+          const existing = await prisma.foodLog.findUnique({
+            where: { userId_clientLogId: { userId, clientLogId } },
+          });
+          if (existing) return existing;
+        }
+        throw error;
+      }
+    });
 
     const rewardResult = await evaluateMealLoggingReward(userId, dateKey).catch(() => ({
       awarded: false,
@@ -260,6 +273,7 @@ export async function POST(req: NextRequest) {
       fuelPointsEarned: rewardResult.awarded ? rewardResult.points : 0,
       log: {
         id: newLog.id,
+        clientLogId: newLog.clientLogId,
         foodName: newLog.foodNameSnapshot,
         title: newLog.foodNameSnapshot,
         variantName: newLog.variantNameSnapshot,

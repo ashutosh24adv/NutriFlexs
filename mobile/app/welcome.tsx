@@ -25,6 +25,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuthStore, authActions } from '../src/store/useAuthStore';
+import { NutriBoothLogo } from '../src/components/NutriBoothLogo';
 
 export default function WelcomeScreen() {
   const router = useRouter();
@@ -36,7 +37,7 @@ export default function WelcomeScreen() {
       authActions.setLastMode('order');
     } catch {}
 
-    router.replace('/(order)');
+    router.replace('/(tabs)/kitchen' as any);
   };
 
   const handleTrackMode = async () => {
@@ -45,7 +46,7 @@ export default function WelcomeScreen() {
     } catch {}
 
     if (isLoggedIn) {
-      router.replace('/(track)');
+      router.replace('/(tabs)' as any);
     } else {
       router.push('/auth/signup?redirect=track' as any);
     }
@@ -55,13 +56,10 @@ export default function WelcomeScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom', 'left', 'right']}>
       <StatusBar style="dark" backgroundColor="#FCFDFC" />
 
-      {/* Top Header with Clean NutriFlexs Brand Mark & Crisp Auth Pills */}
+      {/* Top Header with Official NutriBooth Brand Mark & Crisp Auth Pills */}
       <View style={styles.header}>
         <View style={styles.brandContainer}>
-          <View style={styles.brandIconCircle}>
-            <Ionicons name="leaf" size={15} color="#10B981" />
-          </View>
-          <Text style={styles.brandName}>NutriFlexs</Text>
+          <NutriBoothLogo width={132} />
         </View>
 
         {!isLoggedIn ? (

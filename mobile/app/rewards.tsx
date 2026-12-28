@@ -27,8 +27,10 @@ import {
   type RewardCatalogueItem,
 } from '../src/services/rewardsService';
 import { FuelPointsHeroCard } from '../src/components/rewards/FuelPointsHeroCard';
+import { DailyCheckInCard } from '../src/components/rewards/DailyCheckInCard';
 import { EarnPointsSection } from '../src/components/rewards/EarnPointsSection';
 import { RedeemRewardsSection } from '../src/components/rewards/RedeemRewardsSection';
+import { MyCouponsSection } from '../src/components/rewards/MyCouponsSection';
 import { CardSkeleton, FadeInView, ScreenHeader, StateView } from '../src/components/ui';
 
 export default function RewardsScreen() {
@@ -235,23 +237,33 @@ export default function RewardsScreen() {
             />
           </FadeInView>
 
-          {/* Section C: Redeem Rewards (Immediately Visible) */}
+          {/* Section C: 7-Day Daily Check-In Tracker */}
+          <DailyCheckInCard
+            checkedInToday={data.dailyCheckIn.checkedInToday}
+            pointsToday={
+              data.rules.find((r) => r.activityType === 'DAILY_CHECK_IN')?.points ?? 5
+            }
+            sevenDayHistory={data.dailyCheckIn.sevenDayHistory}
+            checkingIn={checkingIn}
+            onDailyCheckIn={handleDailyCheckIn}
+          />
+
+          {/* Section D: Compact Earn FuelPoints Rows */}
+          <EarnPointsSection
+            activities={data.activities}
+            rules={data.rules}
+          />
+
+          {/* Section E: Two-Column Redeem FuelPoints */}
           <RedeemRewardsSection
             availableBalance={data.account.availableBalance}
             catalogue={data.catalogue}
-            redemptions={data.redemptions}
             redeeming={redeeming}
             onConfirmRedeem={handleConfirmRedeem}
           />
 
-          {/* Section D: Compact Earn Points Rows */}
-          <EarnPointsSection
-            checkedInToday={data.dailyCheckIn.checkedInToday}
-            activities={data.activities}
-            rules={data.rules}
-            checkingIn={checkingIn}
-            onDailyCheckIn={handleDailyCheckIn}
-          />
+          {/* Section F: My Coupons (Active, Used, Expired) */}
+          <MyCouponsSection redemptions={data.redemptions} />
 
           {/* Section E: Subtle Link to Full Transaction History */}
           <TouchableOpacity

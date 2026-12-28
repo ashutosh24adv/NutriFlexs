@@ -209,7 +209,7 @@ export function PublicHeader() {
                     : "text-nutri-secondary hover:text-[#2F7D16] hover:bg-[#EAF4E3]/60"
                 )}
               >
-                NutriFlexs Pass
+                NutriBooth Pass
               </Link>
               {/* Nearby Gyms with Interactive Database-Driven Dropdown */}
               <div
@@ -745,7 +745,7 @@ export function PublicHeader() {
                     : "text-nutri-charcoal hover:bg-nutri-green-soft hover:text-nutri-green"
                 )}
               >
-                <Clock className="w-4 h-4 text-nutri-green" /> NutriFlexs Pass
+                <Clock className="w-4 h-4 text-nutri-green" /> NutriBooth Pass
               </Link>
               <Link
                 href="/gyms"

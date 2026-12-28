@@ -86,14 +86,29 @@ declare module 'react-native' {
 
   export type StyleProp<T> = T | false | null | undefined | StyleProp<T>[] | any;
 
-  export interface ViewProps {
+  export interface AccessibilityProps {
+    accessible?: boolean;
+    accessibilityLabel?: string;
+    accessibilityRole?: 'button' | 'checkbox' | 'header' | 'image' | 'progressbar' | 'switch' | 'tab';
+    accessibilityLiveRegion?: 'none' | 'polite' | 'assertive';
+    accessibilityState?: {
+      busy?: boolean;
+      checked?: boolean | 'mixed';
+      disabled?: boolean;
+      expanded?: boolean;
+      selected?: boolean;
+    };
+    accessibilityValue?: { min?: number; max?: number; now?: number; text?: string };
+  }
+
+  export interface ViewProps extends AccessibilityProps {
     style?: StyleProp<ViewStyle>;
     children?: React.ReactNode;
     testID?: string;
     pointerEvents?: 'box-none' | 'none' | 'box-only' | 'auto' | string;
   }
 
-  export interface TextProps {
+  export interface TextProps extends AccessibilityProps {
     style?: StyleProp<TextStyle>;
     children?: React.ReactNode;
     numberOfLines?: number;
@@ -128,7 +143,6 @@ declare module 'react-native' {
     activeOpacity?: number;
     disabled?: boolean;
     hitSlop?: Insets | number;
-    accessibilityLabel?: string;
   }
 
   export interface ImageProps extends ViewProps {
@@ -138,6 +152,7 @@ declare module 'react-native' {
   }
 
   export interface ScrollViewProps extends ViewProps {
+    automaticallyAdjustKeyboardInsets?: boolean;
     horizontal?: boolean;
     showsHorizontalScrollIndicator?: boolean;
     showsVerticalScrollIndicator?: boolean;
@@ -299,6 +314,18 @@ declare module 'react-native' {
     inOut: (easing: (t: number) => number) => (t: number) => number;
   };
 
+  export const Dimensions: {
+    get: (dim: 'window' | 'screen') => { width: number; height: number; scale: number; fontScale: number };
+  };
+
+  export const Keyboard: {
+    dismiss: () => void;
+    addListener: (
+      eventName: string,
+      callback: (event: any) => void
+    ) => { remove: () => void };
+  };
+
   export interface FlatListProps<ItemT = any> {
     data: ReadonlyArray<ItemT> | null | undefined;
     renderItem: (info: { item: ItemT; index: number }) => React.ReactElement | null;
@@ -311,6 +338,12 @@ declare module 'react-native' {
     ListFooterComponent?: React.ComponentType<any> | React.ReactElement | null;
     onEndReached?: () => void;
     onEndReachedThreshold?: number;
+    keyboardShouldPersistTaps?: 'always' | 'never' | 'handled' | boolean;
+    keyboardDismissMode?: 'none' | 'interactive' | 'on-drag';
+    initialNumToRender?: number;
+    maxToRenderPerBatch?: number;
+    windowSize?: number;
+    removeClippedSubviews?: boolean;
   }
 
   export class FlatList<ItemT = any> extends React.Component<FlatListProps<ItemT>> {}

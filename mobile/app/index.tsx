@@ -1,203 +1,388 @@
 import React, { useEffect, useRef } from 'react';
 import * as ReactNative from 'react-native';
-const { View, Text, StyleSheet, Platform, Animated, Easing } = ReactNative;
+const {
+  View,
+  StyleSheet,
+  Animated,
+  Easing,
+  Dimensions,
+  AccessibilityInfo,
+} = ReactNative;
 import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { authActions } from '../src/store/useAuthStore';
+import { initLocalFoodDatabase } from '../src/services/localFoodDb';
+import { NutriBoothLogo } from '../src/components/NutriBoothLogo';
 
-// Safe haptic feedback trigger using native Vibration bridge
-async function triggerCrispHaptic(): Promise<void> {
-  try {
-    if (Platform.OS === 'android' || Platform.OS === 'ios') {
-      const vibration = (ReactNative as any).Vibration;
-      if (vibration && typeof vibration.vibrate === 'function') {
-        vibration.vibrate(25);
-      }
-    }
-  } catch {
-    // Safe no-op on web / simulators without haptic engine
-  }
-}
+const MIN_SPLASH_DURATION_MS = 2500;
+const FADE_OUT_DURATION_MS = 300;
+const HYDRATION_TIMEOUT_MS = 4500;
+const DB_INIT_TIMEOUT_MS = 2500;
+const LOGO_ASPECT_RATIO = 1779 / 368;
+const MONOGRAM_WIDTH_RATIO = 0.232;
 
 export default function BrandIntroScreen() {
   const router = useRouter();
-  const destinationRef = useRef<string | null>(null);
+  const insets = useSafeAreaInsets();
   const hasNavigatedRef = useRef<boolean>(false);
+  const hasStartedRef = useRef<boolean>(false);
 
-  // Native-driven Animated values for 60fps performance
-  const scaleAnim = useRef(new Animated.Value(0.8)).current;
-  const opacityAnim = useRef(new Animated.Value(0)).current;
+  const screenWidth = Dimensions.get('window')?.width || 390;
+  const logoWidth = Math.min(Math.round(screenWidth * 0.78), 320);
+  const logoHeight = Math.round(logoWidth / LOGO_ASPECT_RATIO);
+  const monogramWidth = Math.round(logoWidth * MONOGRAM_WIDTH_RATIO);
+  const wordmarkWidth = logoWidth - monogramWidth;
+  const initialCenterOffset = Math.round((logoWidth - monogramWidth) / 2);
+
+  const screenOpacityAnim = useRef(new Animated.Value(1)).current;
+  const logoOpacityAnim = useRef(new Animated.Value(0)).current;
+  const logoScaleAnim = useRef(new Animated.Value(0.9)).current;
+  const logoTranslateXAnim = useRef(new Animated.Value(initialCenterOffset)).current;
+  const leafHighlightOpacity = useRef(new Animated.Value(0)).current;
+  const leafHighlightTranslateY = useRef(new Animated.Value(6)).current;
+  const wordmarkMaskOpacity = useRef(new Animated.Value(1)).current;
+  const wordmarkMaskTranslateX = useRef(new Animated.Value(0)).current;
   const taglineOpacityAnim = useRef(new Animated.Value(0)).current;
-  const ambientScaleAnim = useRef(new Animated.Value(0.9)).current;
+  const taglineTranslateYAnim = useRef(new Animated.Value(6)).current;
+  const loaderProgressAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
+    if (hasStartedRef.current) return;
+    hasStartedRef.current = true;
+
     let isMounted = true;
+    let sessionRejected = false;
+    let loaderLoop: ReturnType<typeof Animated.loop> | null = null;
+    let introSequence: ReturnType<typeof Animated.sequence> | null = null;
+    let fadeOutAnim: ReturnType<typeof Animated.timing> | null = null;
+    const timers: ReturnType<typeof setTimeout>[] = [];
 
-    // 1. Cold start hydration: explicitly await authActions.hydrate() before deciding route.
-    // authActions.hydrate() performs a single non-blocking GET /api/mobile/auth/me in background
-    // and only triggers onUnauthorized when the server explicitly responds with HTTP 401.
-    const hydrationPromise = (async (): Promise<string> => {
-      try {
-        const result = await authActions.hydrate({
-          onUnauthorized: () => {
-            if (!isMounted) return;
-            destinationRef.current = '/welcome';
-            if (hasNavigatedRef.current) {
-              router.replace('/welcome');
-            }
-          },
-        });
-
-        if (result && result.isAuthenticated && result.token) {
-          const rawMode = (result.lastMode || '').toLowerCase();
-          return rawMode === 'order' || rawMode === '/(order)' ? '/(order)' : '/(track)';
-        }
-      } catch (err) {
-        console.warn('[BrandIntroScreen] Cold start hydration error:', err);
-      }
-      return '/welcome';
-    })();
-
-    // 4.5-second hard timeout — if SecureStore is pathologically slow, navigate anyway.
-    const timeoutPromise = new Promise<string>((resolve) => {
-      setTimeout(() => {
-        resolve('/welcome');
-      }, 4500);
-    });
-
-    const racePromise = Promise.race([hydrationPromise, timeoutPromise]);
-
-    const proceedWhenReady = async () => {
-      if (hasNavigatedRef.current || !isMounted) return;
-
-      let targetRoute = '/welcome';
-      try {
-        targetRoute = await racePromise;
-      } catch {
-        targetRoute = '/welcome';
-      }
-
-      destinationRef.current = targetRoute;
-
-      if (hasNavigatedRef.current || !isMounted) return;
-      hasNavigatedRef.current = true;
-      router.replace(targetRoute as Parameters<typeof router.replace>[0]);
+    const scheduleTimeout = (ms: number, cb: () => void) => {
+      const id = setTimeout(cb, ms);
+      timers.push(id);
+      return id;
     };
 
-    // 2. 1.8-second zoom-through animation using React Native Native Driver (60fps)
-    Animated.parallel([
-      Animated.sequence([
-        Animated.timing(scaleAnim, {
-          toValue: 1.0,
-          duration: 750,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.timing(scaleAnim, {
-          toValue: 18.0,
-          duration: 1050,
-          easing: Easing.in(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]),
-      Animated.sequence([
-        Animated.timing(opacityAnim, {
-          toValue: 1.0,
-          duration: 350,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.delay(850),
-        Animated.timing(opacityAnim, {
-          toValue: 0.0,
-          duration: 600,
-          easing: Easing.in(Easing.quad),
-          useNativeDriver: true,
-        }),
-      ]),
-      Animated.sequence([
-        Animated.timing(taglineOpacityAnim, {
-          toValue: 1.0,
-          duration: 500,
-          easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.delay(300),
-        Animated.timing(taglineOpacityAnim, {
-          toValue: 0.0,
-          duration: 400,
-          easing: Easing.in(Easing.quad),
-          useNativeDriver: true,
-        }),
-      ]),
-      Animated.sequence([
-        Animated.timing(ambientScaleAnim, {
-          toValue: 1.0,
-          duration: 750,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }),
-        Animated.timing(ambientScaleAnim, {
-          toValue: 3.5,
-          duration: 1050,
-          easing: Easing.in(Easing.cubic),
-          useNativeDriver: true,
-        }),
-      ]),
-    ]).start(() => {
-      proceedWhenReady();
-    });
+    const startLaunch = async () => {
+      let reduceMotion = false;
+      try {
+        reduceMotion = await AccessibilityInfo.isReduceMotionEnabled();
+      } catch {
+        reduceMotion = false;
+      }
 
-    const hapticTimer = setTimeout(() => {
-      triggerCrispHaptic();
-    }, 750);
+      if (!isMounted) return;
+
+      if (reduceMotion) {
+        logoOpacityAnim.setValue(1);
+        logoScaleAnim.setValue(1);
+        logoTranslateXAnim.setValue(0);
+        leafHighlightOpacity.setValue(0);
+        wordmarkMaskOpacity.setValue(0);
+        taglineOpacityAnim.setValue(1);
+        taglineTranslateYAnim.setValue(0);
+        loaderProgressAnim.setValue(0.5);
+      } else {
+        // 0-400 ms: NB monogram centered on screen, smooth scale-in & opacity
+        // 400-700 ms: Subtle reveal on negative-space sprouting leaf
+        // 700-1000 ms: Smoothly reveal NutriBooth wordmark & transition to full logo
+        // 1000-1300 ms: Fade in tagline "Real Food. Real Fuel."
+        introSequence = Animated.sequence([
+          // Stage 1: 0-400 ms
+          Animated.parallel([
+            Animated.timing(logoOpacityAnim, {
+              toValue: 1,
+              duration: 400,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+            Animated.timing(logoScaleAnim, {
+              toValue: 1,
+              duration: 400,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+          ]),
+          // Stage 2: 400-700 ms (300 ms subtle leaf reveal)
+          Animated.parallel([
+            Animated.sequence([
+              Animated.timing(leafHighlightOpacity, {
+                toValue: 0.4,
+                duration: 150,
+                easing: Easing.out(Easing.quad),
+                useNativeDriver: true,
+              }),
+              Animated.timing(leafHighlightOpacity, {
+                toValue: 0,
+                duration: 150,
+                easing: Easing.in(Easing.quad),
+                useNativeDriver: true,
+              }),
+            ]),
+            Animated.timing(leafHighlightTranslateY, {
+              toValue: -4,
+              duration: 300,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+            Animated.sequence([
+              Animated.timing(logoScaleAnim, {
+                toValue: 1.03,
+                duration: 150,
+                easing: Easing.out(Easing.quad),
+                useNativeDriver: true,
+              }),
+              Animated.timing(logoScaleAnim, {
+                toValue: 1,
+                duration: 150,
+                easing: Easing.inOut(Easing.quad),
+                useNativeDriver: true,
+              }),
+            ]),
+          ]),
+          // Stage 3: 700-1000 ms (300 ms wordmark reveal + glide to full logo)
+          Animated.parallel([
+            Animated.timing(logoTranslateXAnim, {
+              toValue: 0,
+              duration: 300,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+            Animated.timing(wordmarkMaskTranslateX, {
+              toValue: wordmarkWidth,
+              duration: 300,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+            Animated.timing(wordmarkMaskOpacity, {
+              toValue: 0,
+              duration: 260,
+              easing: Easing.out(Easing.quad),
+              useNativeDriver: true,
+            }),
+          ]),
+          // Stage 4: 1000-1300 ms (300 ms tagline fade-in)
+          Animated.parallel([
+            Animated.timing(taglineOpacityAnim, {
+              toValue: 1,
+              duration: 300,
+              easing: Easing.out(Easing.quad),
+              useNativeDriver: true,
+            }),
+            Animated.timing(taglineTranslateYAnim, {
+              toValue: 0,
+              duration: 300,
+              easing: Easing.out(Easing.cubic),
+              useNativeDriver: true,
+            }),
+          ]),
+        ]);
+        introSequence.start();
+
+        // Subtle minimal green progress indicator near bottom
+        loaderLoop = Animated.loop(
+          Animated.sequence([
+            Animated.timing(loaderProgressAnim, {
+              toValue: 1,
+              duration: 950,
+              easing: Easing.inOut(Easing.cubic),
+              useNativeDriver: true,
+            }),
+            Animated.timing(loaderProgressAnim, {
+              toValue: 0,
+              duration: 950,
+              easing: Easing.inOut(Easing.cubic),
+              useNativeDriver: true,
+            }),
+          ])
+        );
+        loaderLoop.start();
+      }
+
+      // Stage 5: 1300-2500 ms Hold complete branding visible while init completes
+      const minDelayPromise = new Promise<void>((resolve) => {
+        scheduleTimeout(MIN_SPLASH_DURATION_MS, resolve);
+      });
+
+      const dbInitPromise = Promise.race([
+        initLocalFoodDatabase().catch((err) => {
+          console.warn('[BrandIntroScreen] Food DB init error:', err);
+        }),
+        new Promise<void>((resolve) => scheduleTimeout(DB_INIT_TIMEOUT_MS, resolve)),
+      ]);
+
+      const hydrationPromise = (async (): Promise<string> => {
+        try {
+          const result = await authActions.hydrate({
+            onUnauthorized: () => {
+              sessionRejected = true;
+              if (isMounted && hasNavigatedRef.current) router.replace('/welcome');
+            },
+          });
+          if (result?.isAuthenticated && result.token) return '/(tabs)';
+        } catch (err) {
+          console.warn('[BrandIntroScreen] Cold start hydration error:', err);
+        }
+        return '/welcome';
+      })();
+
+      const authTimeoutPromise = new Promise<string>((resolve) => {
+        scheduleTimeout(HYDRATION_TIMEOUT_MS, () => resolve('/welcome'));
+      });
+
+      const resolvedRoutePromise = Promise.race([
+        hydrationPromise,
+        authTimeoutPromise,
+      ]);
+
+      try {
+        const [, , targetRoute] = await Promise.all([
+          minDelayPromise,
+          dbInitPromise,
+          resolvedRoutePromise,
+        ]);
+        if (!isMounted || hasNavigatedRef.current) return;
+
+        // Stage 6: 2500-2800 ms Smooth transition into destination screen
+        if (reduceMotion) {
+          hasNavigatedRef.current = true;
+          router.replace(sessionRejected ? '/welcome' : targetRoute as Parameters<typeof router.replace>[0]);
+        } else {
+          fadeOutAnim = Animated.timing(screenOpacityAnim, {
+            toValue: 0,
+            duration: FADE_OUT_DURATION_MS,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          });
+          fadeOutAnim.start(() => {
+            if (!isMounted || hasNavigatedRef.current) return;
+            hasNavigatedRef.current = true;
+            router.replace(sessionRejected ? '/welcome' : targetRoute as Parameters<typeof router.replace>[0]);
+          });
+        }
+      } catch {
+        if (!isMounted || hasNavigatedRef.current) return;
+        hasNavigatedRef.current = true;
+        router.replace('/welcome');
+      }
+    };
+
+    startLaunch();
 
     return () => {
       isMounted = false;
-      clearTimeout(hapticTimer);
+      timers.forEach((id) => clearTimeout(id));
+      introSequence?.stop?.();
+      loaderLoop?.stop?.();
+      fadeOutAnim?.stop?.();
     };
-  }, [router]);
+  }, [
+    router,
+    wordmarkWidth,
+    screenOpacityAnim,
+    logoOpacityAnim,
+    logoScaleAnim,
+    logoTranslateXAnim,
+    leafHighlightOpacity,
+    leafHighlightTranslateY,
+    wordmarkMaskOpacity,
+    wordmarkMaskTranslateX,
+    taglineOpacityAnim,
+    taglineTranslateYAnim,
+    loaderProgressAnim,
+  ]);
+
+  const indicatorTranslateX = loaderProgressAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-22, 22],
+  });
 
   return (
-    <View style={styles.container}>
+    <Animated.View style={[styles.container, { opacity: screenOpacityAnim }]}>
       <StatusBar style="dark" backgroundColor="#FCFDFC" />
 
-      <Animated.View
-        style={[
-          styles.ambientGlow,
-          {
-            transform: [{ scale: ambientScaleAnim }],
-          },
-        ]}
-      />
-
-      <Animated.View
-        style={[
-          styles.brandWrapper,
-          {
-            transform: [{ scale: scaleAnim }],
-            opacity: opacityAnim,
-          },
-        ]}
-      >
-        <View style={styles.wordmarkRow}>
-          <Text style={styles.brandWordmark}>NUTRIFLEXS</Text>
-        </View>
-
-        <View style={styles.emeraldAccentBar} />
-
+      <View style={styles.centerStage}>
         <Animated.View
           style={[
-            styles.taglineWrapper,
+            styles.logoStage,
             {
-              opacity: taglineOpacityAnim,
+              width: logoWidth,
+              height: logoHeight,
+              opacity: logoOpacityAnim,
+              transform: [
+                { translateX: logoTranslateXAnim },
+                { scale: logoScaleAnim },
+              ],
             },
           ]}
         >
-          <Text style={styles.taglineText}>ATHLETIC FUEL & NUTRITION OS</Text>
+          <NutriBoothLogo width={logoWidth} />
+
+          {/* Subtle leaf highlight veil for 400-700 ms negative-space sprout reveal */}
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.leafVeil,
+              {
+                left: Math.round(monogramWidth * 0.36),
+                top: Math.round(logoHeight * 0.16),
+                width: Math.round(monogramWidth * 0.36),
+                height: Math.round(logoHeight * 0.56),
+                opacity: leafHighlightOpacity,
+                transform: [{ translateY: leafHighlightTranslateY }],
+              },
+            ]}
+          />
+
+          {/* Off-white curtain masking wordmark until 700-1000 ms reveal */}
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.wordmarkMask,
+              {
+                left: monogramWidth,
+                width: wordmarkWidth + 4,
+                height: logoHeight + 4,
+                opacity: wordmarkMaskOpacity,
+                transform: [{ translateX: wordmarkMaskTranslateX }],
+              },
+            ]}
+          />
         </Animated.View>
+
+        <Animated.Text
+          style={[
+            styles.taglineText,
+            {
+              opacity: taglineOpacityAnim,
+              transform: [{ translateY: taglineTranslateYAnim }],
+            },
+          ]}
+        >
+          Eat Smart. Live Strong.
+        </Animated.Text>
+      </View>
+
+      <Animated.View
+        style={[
+          styles.loaderWrap,
+          {
+            opacity: taglineOpacityAnim,
+            paddingBottom: Math.max(insets.bottom, 24) + 16,
+          },
+        ]}
+      >
+        <View style={styles.loaderTrack}>
+          <Animated.View
+            style={[
+              styles.loaderThumb,
+              { transform: [{ translateX: indicatorTranslateX }] },
+            ]}
+          />
+        </View>
       </Animated.View>
-    </View>
+    </Animated.View>
   );
 }
 
@@ -206,54 +391,55 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#FCFDFC',
     alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
+    justifyContent: 'space-between',
   },
-  ambientGlow: {
-    position: 'absolute',
-    width: 360,
-    height: 360,
-    borderRadius: 180,
-    backgroundColor: '#2F7D16',
-    opacity: 0.05,
-  },
-  brandWrapper: {
+  centerStage: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
   },
-  wordmarkRow: {
-    flexDirection: 'row',
+  logoStage: {
+    position: 'relative',
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  brandWordmark: {
-    fontSize: 42,
-    fontWeight: '900',
-    color: '#2F7D16',
-    letterSpacing: 5.5,
-    textAlign: 'center',
-    includeFontPadding: false,
+  leafVeil: {
+    position: 'absolute',
+    borderRadius: 999,
+    backgroundColor: '#FCFDFC',
   },
-  emeraldAccentBar: {
-    width: 56,
-    height: 3.5,
-    borderRadius: 2,
-    backgroundColor: '#10B981',
-    marginTop: 10,
-    marginBottom: 8,
-  },
-  taglineWrapper: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 4,
+  wordmarkMask: {
+    position: 'absolute',
+    top: -2,
+    backgroundColor: '#FCFDFC',
   },
   taglineText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#2F7D16',
-    opacity: 0.75,
-    letterSpacing: 2.2,
+    marginTop: 14,
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#4B5563',
+    letterSpacing: 0.8,
     textAlign: 'center',
+  },
+  loaderWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loaderTrack: {
+    width: 72,
+    height: 3.5,
+    borderRadius: 2,
+    backgroundColor: '#EAF4E3',
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loaderThumb: {
+    width: 28,
+    height: 3.5,
+    borderRadius: 2,
+    backgroundColor: '#2F7D16',
   },
 });

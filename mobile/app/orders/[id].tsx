@@ -1,3 +1,5 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getLocalDateString } from '../../src/utils/date';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
@@ -22,7 +24,7 @@ import {
   XCircle,
 } from 'lucide-react-native';
 import Svg, { Circle } from 'react-native-svg';
-import { getAuthToken } from '../../src/services/apiClient';
+import { apiClient, getAuthToken } from '../../src/services/apiClient';
 import { getCandidateApiUrls } from '../../src/config/api';
 import { useCartStore } from '../../src/store/cartStore';
 import { useAuthStore } from '../../src/store/useAuthStore';
@@ -76,7 +78,7 @@ function parseOrderItems(items: any[] = []): OrderItemSummary[] {
 
     return {
       id: String(item.productId || item.product?.id || item.id || `item-${idx}`),
-      name: item.product?.name || meta?.name || item.name || 'NutriFlexs Fuel Item',
+      name: item.product?.name || meta?.name || item.name || 'NutriBooth Fuel Item',
       quantity,
       protein: Math.round(unitProtein * quantity * 10) / 10,
       calories: Math.round(unitCalories * quantity),
@@ -316,7 +318,7 @@ export default function OrderTrackerScreen() {
         }
       } catch {
         if (!orderLoadedRef.current) {
-          setError('Unable to reach NutriFlexs servers. Please check your connection.');
+          setError('Unable to reach NutriBooth servers. Please check your connection.');
         }
       } finally {
         setIsLoading(false);
@@ -494,6 +496,61 @@ export default function OrderTrackerScreen() {
     syncedFlag === '1' ||
     Boolean(order?.id && lastSyncedOrderId === order.id) ||
     Boolean((order as any)?.diarySynced);
+  const [portionMultiplier, setPortionMultiplier] = useState(1);
+  const [loggedToTrack, setLoggedToTrack] = useState(false);
+  const [loggingToTrack, setLoggingToTrack] = useState(false);
+  const [trackMessage, setTrackMessage] = useState<string | null>(null);
+  const orderItems = order?.items || [];
+
+  useEffect(() => {
+    let active = true;
+    setLoggedToTrack(false);
+    AsyncStorage.getItem(`@nutribooth/order_logged_${orderId}`).then(value => {
+      if (active) setLoggedToTrack(value === '1');
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [orderId]);
+
+  const handleConfirmMealToTrack = useCallback(async () => {
+    if (loggedToTrack || loggingToTrack || orderItems.length === 0) return;
+    setLoggingToTrack(true);
+    setTrackMessage(null);
+    try {
+      const today = getLocalDateString();
+      for (const [index, item] of orderItems.entries()) {
+        const qty = Math.max(1, Number(item.quantity ?? 1)) * portionMultiplier;
+        const name = item.product?.name || item.name || 'NutriBooth Meal';
+        const calories = Math.round(Number(item.product?.calories ?? item.calories ?? 0) * qty);
+        const protein = Math.round(Number(item.product?.protein ?? item.protein ?? item.proteinGrams ?? 0) * qty);
+        const carbs = Math.round(Number(item.product?.carbs ?? 0) * qty);
+        const fat = Math.round(Number(item.product?.fat ?? 0) * qty);
+        await apiClient.post(
+          '/api/mobile/nutrition/food-log',
+          {
+            foodName: name,
+            mealType: 'LUNCH',
+            quantity: qty,
+            unit: 'serving',
+            calories,
+            protein,
+            carbs,
+            fat,
+            date: today,
+            clientLogId: `order_${orderId}_${item.id || index}`,
+          },
+          { suppressNetworkAlert: true }
+        );
+      }
+      await AsyncStorage.setItem(`@nutribooth/order_logged_${orderId}`, '1');
+      setLoggedToTrack(true);
+      setTrackMessage('Confirmed and added to NutriBooth Track.');
+    } catch (err: any) {
+      setTrackMessage(err?.message || 'Could not log meal right now.');
+    } finally {
+      setLoggingToTrack(false);
+    }
+  }, [loggedToTrack, loggingToTrack, orderItems, orderId, portionMultiplier]);
+
   const qrPayload = `NUTRIFLEX:${displayPin}|${order?.id || orderId}`;
 
   return (
@@ -669,7 +726,61 @@ export default function OrderTrackerScreen() {
                 />
               </View>
 
-              {isDiarySynced && (
+              {!isDiarySynced && !loggedToTrack && statusUpper !== 'CANCELLED' && orderItems.length > 0 && (
+              <View style={styles.confirmTrackInner}>
+                <Text style={styles.confirmTrackTitle}>
+                  Confirm Consumed Meal to Track
+                </Text>
+                <Text style={styles.confirmTrackSub}>
+                  Choose portion consumed before adding to your daily log:
+                </Text>
+                <View style={styles.portionRow}>
+                  {[0.5, 1, 1.5, 2].map((mult) => {
+                    const active = portionMultiplier === mult;
+                    return (
+                      <TouchableOpacity
+                        key={mult}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                        onPress={() => setPortionMultiplier(mult)}
+                        style={[
+                          styles.portionChip,
+                          active && styles.portionChipActive,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.portionChipText,
+                            active && styles.portionChipTextActive,
+                          ]}
+                        >
+                          {mult}x
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  accessibilityRole="button"
+                    disabled={loggingToTrack}
+                  onPress={handleConfirmMealToTrack}
+                  style={styles.confirmLogBtn}
+                >
+                  {loggingToTrack ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.confirmLogBtnText}>
+                      Confirm &amp; Log to Track
+                    </Text>
+                  )}
+                </TouchableOpacity>
+                {trackMessage ? (
+                  <Text style={styles.confirmTrackSub}>{trackMessage}</Text>
+                ) : null}
+              </View>
+              )}
+              {(isDiarySynced || loggedToTrack) && (
                 <View style={styles.autoLogBadge}>
                   <CheckCircle2 size={16} color="#2F7D16" />
                   <Text style={styles.autoLogBadgeText}>
@@ -806,7 +917,7 @@ export default function OrderTrackerScreen() {
                 ))
               ) : (
                 <View style={styles.summaryItemRow}>
-                  <Text style={styles.summaryItemName}>NutriFlexs Fuel Order</Text>
+                  <Text style={styles.summaryItemName}>NutriBooth Fuel Order</Text>
                   <Text style={styles.summaryItemMacro}>
                     {computedProtein}g P • {computedCalories} kcal
                   </Text>
@@ -824,7 +935,7 @@ export default function OrderTrackerScreen() {
 
               <TouchableOpacity
                 activeOpacity={0.8}
-                onPress={() => router.push('/(track)')}
+                onPress={() => router.push('/(tabs)/track')}
                 style={styles.diaryLinkBtn}
               >
                 <Sparkles size={16} color="#2F7D16" />
@@ -872,6 +983,57 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#FCFDFC',
+  },
+  confirmTrackInner: {
+    backgroundColor: '#EFF5EA',
+    borderRadius: 12,
+    padding: 12,
+    gap: 8,
+  },
+  confirmTrackTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#18251E',
+  },
+  confirmTrackSub: {
+    fontSize: 12,
+    color: '#718272',
+  },
+  portionRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  portionChip: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#E1E8DC',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+  },
+  portionChipActive: {
+    backgroundColor: '#174A33',
+    borderColor: '#174A33',
+  },
+  portionChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#18251E',
+  },
+  portionChipTextActive: {
+    color: '#FFFFFF',
+  },
+  confirmLogBtn: {
+    backgroundColor: '#174A33',
+    borderRadius: 999,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  confirmLogBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   header: {
     flexDirection: 'row',

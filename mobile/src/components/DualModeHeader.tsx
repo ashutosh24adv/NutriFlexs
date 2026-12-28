@@ -36,7 +36,7 @@ export interface DualModeHeaderProps {
 
 /**
  * DualModeHeader
- * Unified top header for NutriFlexs in #2F7D16 (Forest Green) and #FCFDFC (Off-white) theme:
+ * Unified top header for NutriBooth in #2F7D16 (Forest Green) and #FCFDFC (Off-white) theme:
  * 1. Top row: Live Pickup Kiosk selector bound to cartStore.kioskName on top-left, user avatar initials on top-right.
  * 2. Segmented pill switcher below: "Order Food" (Ready in 5 min) and "Track Health" ({remainingCalories} kcal left).
  * 3. Dynamically syncs remainingCalories across diaryStore.todayCalories, useAuthStore, and /api/mobile/nutrition/summary.

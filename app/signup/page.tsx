@@ -279,7 +279,7 @@ function SignupForm() {
           href="/"
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-nutri-secondary hover:text-nutri-green transition-colors cursor-pointer"
         >
-          <ArrowLeft className="w-3.5 h-3.5" /> Back to NutriFlexs
+          <ArrowLeft className="w-3.5 h-3.5" /> Back to NutriBooth
         </Link>
       </div>
 
@@ -305,7 +305,7 @@ function SignupForm() {
                 Your Healthier Journey Starts Here.
               </h2>
               <p className="text-xs sm:text-sm text-nutri-muted leading-relaxed">
-                Discover healthy food, track every meal and make smarter nutrition choices with NutriFlexs. Two essential modes, one unified account.
+                Discover healthy food, track every meal and make smarter nutrition choices with NutriBooth. Two essential modes, one unified account.
               </p>
             </div>
           </div>
@@ -671,7 +671,7 @@ export default function SignupPage() {
         <Suspense
           fallback={
             <div className="text-xs font-bold text-nutri-green p-8 animate-pulse">
-              Loading NutriFlexs Registration...
+              Loading NutriBooth Registration...
             </div>
           }
         >
