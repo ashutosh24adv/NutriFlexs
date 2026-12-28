@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Sparkles } from 'lucide-react-native';
+import { Coins } from 'lucide-react-native';
 import { useThemeColors } from '../../theme/colors';
 
 export interface FuelPointsBadgeProps {
@@ -46,7 +46,7 @@ export const FuelPointsBadge: React.FC<FuelPointsBadgeProps> = React.memo(
         ]}
       >
         <View style={styles.iconWrap}>
-          <Sparkles size={13} color={themeColors.rewardsGold} strokeWidth={2.4} />
+          <Coins size={14} color={themeColors.rewardsGold} strokeWidth={2.3} />
         </View>
         <Text style={[styles.text, { color: themeColors.text.primary }]}>{label}</Text>
       </TouchableOpacity>

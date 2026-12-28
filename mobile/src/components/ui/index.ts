@@ -1,3 +1,4 @@
+export { ActivityChart, type ActivityChartProps } from './ActivityChart';
 export { AppButton, type AppButtonProps, type AppButtonVariant, type AppButtonSize } from './AppButton';
 export { AppCard, type AppCardProps } from './AppCard';
 export { AppHeader, type AppHeaderProps } from './AppHeader';

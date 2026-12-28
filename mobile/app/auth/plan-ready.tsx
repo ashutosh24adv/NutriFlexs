@@ -66,10 +66,10 @@ export default function PlanReadyScreen() {
   const goalPace = params.goalPace || 'Moderate';
   const redirectTarget =
     params.redirect === 'order'
-      ? '/(order)'
+      ? '/(tabs)/kitchen'
       : params.redirect === 'cart'
       ? '/cart'
-      : '/(track)';
+      : '/(tabs)';
 
   // Calculate science-backed daily targets aligned with lib/nutrition-baseline.ts
   const targets = useMemo(() => {
@@ -231,7 +231,7 @@ export default function PlanReadyScreen() {
       }
     } catch {}
 
-    const target = redirectTarget || '/(track)';
+    const target = redirectTarget || '/(tabs)';
     router.replace(target as any);
   };
 

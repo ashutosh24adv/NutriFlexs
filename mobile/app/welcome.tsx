@@ -38,7 +38,7 @@ export default function WelcomeScreen() {
       authActions.setLastMode('order');
     } catch {}
 
-    router.replace('/(order)');
+    router.replace('/(tabs)/kitchen' as any);
   };
 
   const handleTrackMode = async () => {
@@ -47,7 +47,7 @@ export default function WelcomeScreen() {
     } catch {}
 
     if (isLoggedIn) {
-      router.replace('/(track)');
+      router.replace('/(tabs)' as any);
     } else {
       router.push('/auth/signup?redirect=track' as any);
     }

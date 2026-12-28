@@ -8,10 +8,11 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import Svg, { Circle } from 'react-native-svg';
 import {
   Activity,
   ChevronRight,
-  Flame,
+  Footprints,
   Package,
   Sparkles,
   Utensils,
@@ -23,13 +24,20 @@ import { useHealthSync } from '../../src/hooks/useHealthSync';
 import { apiClient } from '../../src/services/apiClient';
 import { useThemeColors } from '../../src/theme/colors';
 import { ModuleCard } from '../../src/components/ui/ModuleCard';
-import { ProgressBar } from '../../src/components/ui/ProgressBar';
 
 function getGreeting(): string {
   const hour = new Date().getHours();
   if (hour < 12) return 'Good morning';
   if (hour < 17) return 'Good afternoon';
   return 'Good evening';
+}
+
+function formatCurrentDate(): string {
+  return new Date().toLocaleDateString('en-IN', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+  });
 }
 
 interface ActiveOrderSummary {
@@ -104,7 +112,15 @@ export default function UnifiedHomeScreen() {
   const firstName = user?.name?.trim().split(/\s+/)[0] || 'Athlete';
   const caloriesEaten = Math.round(diary.todayCalories || 0);
   const calorieGoal = Math.round(user?.dailyCalorieGoal || 2200);
-  const calorieProgress = calorieGoal > 0 ? Math.min(100, Math.round((caloriesEaten / calorieGoal) * 100)) : 0;
+  const caloriesRemaining = Math.max(0, calorieGoal - caloriesEaten);
+  const calorieRatio = calorieGoal > 0 ? Math.min(1, caloriesEaten / calorieGoal) : 0;
+
+  // Calorie progress ring geometry
+  const ringSize = 96;
+  const strokeWidth = 8;
+  const radius = (ringSize - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const strokeDashoffset = circumference * (1 - calorieRatio);
 
   const proteinEaten = Math.round(diary.todayProtein || 0);
   const proteinGoal = Math.round(user?.proteinGoal || 120);
@@ -115,6 +131,12 @@ export default function UnifiedHomeScreen() {
 
   const steps = hasPermissions ? (telemetry?.steps ?? 0) : null;
   const burnedCalories = hasPermissions ? (activeCalories ?? telemetry?.activeCalories ?? 0) : null;
+
+  const macroRows = [
+    { label: 'Protein', eaten: proteinEaten, goal: proteinGoal },
+    { label: 'Carbs', eaten: carbsEaten, goal: carbsGoal },
+    { label: 'Fat', eaten: fatEaten, goal: fatGoal },
+  ];
 
   return (
     <ScrollView
@@ -130,13 +152,13 @@ export default function UnifiedHomeScreen() {
         />
       }
     >
-      {/* Greeting */}
+      {/* Greeting + Current Date */}
       <View style={styles.greetingBlock}>
+        <Text style={[styles.dateText, { color: themeColors.text.secondary }]}>
+          {formatCurrentDate()}
+        </Text>
         <Text style={[styles.greetingText, { color: themeColors.text.primary }]}>
           {getGreeting()}, {firstName}
-        </Text>
-        <Text style={[styles.taglineSub, { color: themeColors.text.secondary }]}>
-          Eat Smart. Live Strong.
         </Text>
       </View>
 
@@ -148,159 +170,128 @@ export default function UnifiedHomeScreen() {
           style={[
             styles.activeOrderCard,
             {
-              backgroundColor: themeColors.primary,
+              backgroundColor: themeColors.surface,
+              borderColor: themeColors.primary,
             },
           ]}
         >
           <View style={styles.activeOrderLeft}>
-            <Package size={18} color="#FFFFFF" />
+            <Package size={18} color={themeColors.primary} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.activeOrderTitle}>
+              <Text style={[styles.activeOrderTitle, { color: themeColors.text.primary }]}>
                 Active Order • {activeOrder.status}
               </Text>
-              <Text style={styles.activeOrderSub} numberOfLines={1}>
+              <Text
+                style={[styles.activeOrderSub, { color: themeColors.text.secondary }]}
+                numberOfLines={1}
+              >
                 {activeOrder.outletName || 'NutriBooth Express Kiosk'}
               </Text>
             </View>
           </View>
-          <ChevronRight size={18} color="#FFFFFF" />
+          <ChevronRight size={18} color={themeColors.primary} />
         </TouchableOpacity>
       ) : null}
 
-      {/* Daily Nutrition Overview */}
-      <View
-        style={[
-          styles.overviewCard,
-          {
-            backgroundColor: themeColors.surface,
-            borderColor: themeColors.border,
-          },
-        ]}
-      >
-        <View style={styles.cardHeaderRow}>
-          <View style={styles.cardTitleWrap}>
-            <Flame size={16} color={themeColors.primary} />
-            <Text style={[styles.cardTitle, { color: themeColors.text.primary }]}>
-              Daily Nutrition
-            </Text>
-          </View>
+      {/* Forest-Green Daily Nutrition Overview Card */}
+      <View style={styles.heroCard}>
+        <View style={styles.heroTopRow}>
+          <Text style={styles.heroLabel}>DAILY NUTRITION</Text>
           <TouchableOpacity onPress={() => router.push('/(tabs)/track' as any)}>
-            <Text style={[styles.linkText, { color: themeColors.primary }]}>
-              Open Track
-            </Text>
+            <Text style={styles.heroAction}>Open Track →</Text>
           </TouchableOpacity>
         </View>
 
-        <View style={styles.calorieRow}>
-          <Text style={[styles.calorieValue, { color: themeColors.text.primary }]}>
-            {caloriesEaten.toLocaleString('en-IN')}
-          </Text>
-          <Text style={[styles.calorieTarget, { color: themeColors.text.secondary }]}>
-            / {calorieGoal.toLocaleString('en-IN')} kcal
-          </Text>
-        </View>
-
-        <ProgressBar
-          progress={calorieProgress}
-          height={7}
-          color={themeColors.primary}
-          trackColor={themeColors.brandGreenLight}
-        />
-
-        <View style={styles.macrosRow}>
-          <View style={styles.macroCol}>
-            <Text style={[styles.macroLabel, { color: themeColors.text.secondary }]}>
-              Protein
-            </Text>
-            <Text style={[styles.macroValue, { color: themeColors.text.primary }]}>
-              {proteinEaten}/{proteinGoal}g
-            </Text>
-          </View>
-          <View style={styles.macroCol}>
-            <Text style={[styles.macroLabel, { color: themeColors.text.secondary }]}>
-              Carbs
-            </Text>
-            <Text style={[styles.macroValue, { color: themeColors.text.primary }]}>
-              {carbsEaten}/{carbsGoal}g
-            </Text>
-          </View>
-          <View style={styles.macroCol}>
-            <Text style={[styles.macroLabel, { color: themeColors.text.secondary }]}>
-              Fat
-            </Text>
-            <Text style={[styles.macroValue, { color: themeColors.text.primary }]}>
-              {fatEaten}/{fatGoal}g
-            </Text>
-          </View>
-        </View>
-      </View>
-
-      {/* Activity Overview */}
-      <View
-        style={[
-          styles.overviewCard,
-          {
-            backgroundColor: themeColors.surface,
-            borderColor: themeColors.border,
-          },
-        ]}
-      >
-        <View style={styles.cardHeaderRow}>
-          <View style={styles.cardTitleWrap}>
-            <Activity size={16} color={themeColors.primary} />
-            <Text style={[styles.cardTitle, { color: themeColors.text.primary }]}>
-              Today&apos;s Activity
-            </Text>
-          </View>
-          <TouchableOpacity onPress={() => router.push('/(tabs)/active' as any)}>
-            <Text style={[styles.linkText, { color: themeColors.primary }]}>
-              Open Active
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {steps !== null || burnedCalories !== null ? (
-          <View style={styles.activityStatsRow}>
-            <View style={styles.activityStat}>
-              <Text style={[styles.statNum, { color: themeColors.text.primary }]}>
-                {(steps ?? 0).toLocaleString('en-IN')}
+        <View style={styles.heroBodyRow}>
+          {/* Calorie Progress Ring */}
+          <View style={styles.ringWrap}>
+            <Svg width={ringSize} height={ringSize}>
+              <Circle
+                cx={ringSize / 2}
+                cy={ringSize / 2}
+                r={radius}
+                stroke="rgba(255,255,255,0.18)"
+                strokeWidth={strokeWidth}
+                fill="none"
+              />
+              <Circle
+                cx={ringSize / 2}
+                cy={ringSize / 2}
+                r={radius}
+                stroke="#A6D86E"
+                strokeWidth={strokeWidth}
+                strokeDasharray={circumference}
+                strokeDashoffset={strokeDashoffset}
+                strokeLinecap="round"
+                rotation="-90"
+                origin={`${ringSize / 2}, ${ringSize / 2}`}
+                fill="none"
+              />
+            </Svg>
+            <View style={styles.ringCenter}>
+              <Text style={styles.ringValue}>
+                {caloriesRemaining.toLocaleString('en-IN')}
               </Text>
-              <Text style={[styles.statLabel, { color: themeColors.text.secondary }]}>
-                Steps synced
-              </Text>
-            </View>
-            <View style={styles.activityStat}>
-              <Text style={[styles.statNum, { color: themeColors.text.primary }]}>
-                {Math.round(burnedCalories ?? 0).toLocaleString('en-IN')} kcal
-              </Text>
-              <Text style={[styles.statLabel, { color: themeColors.text.secondary }]}>
-                Active burn
-              </Text>
+              <Text style={styles.ringUnit}>kcal left</Text>
             </View>
           </View>
-        ) : (
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => router.push('/health-connections')}
-          >
-            <Text style={[styles.connectPrompt, { color: themeColors.text.secondary }]}>
-              {hasPermissions
-                ? 'No synced activity recorded yet today. Pull to refresh.'
-                : 'Connect Android Health Connect to sync real steps and workouts.'}
+
+          {/* Macros & Eaten Summary */}
+          <View style={styles.heroStatsCol}>
+            <Text style={styles.eatenSummary}>
+              {caloriesEaten.toLocaleString('en-IN')} / {calorieGoal.toLocaleString('en-IN')} kcal eaten
             </Text>
-          </TouchableOpacity>
-        )}
+
+            {macroRows.map((m) => {
+              const pct = m.goal > 0 ? Math.min(100, Math.round((m.eaten / m.goal) * 100)) : 0;
+              return (
+                <View key={m.label} style={styles.heroMacroItem}>
+                  <View style={styles.heroMacroHeader}>
+                    <Text style={styles.heroMacroLabel}>{m.label}</Text>
+                    <Text style={styles.heroMacroVal}>
+                      {m.eaten}/{m.goal}g
+                    </Text>
+                  </View>
+                  <View style={styles.heroMacroTrack}>
+                    <View style={[styles.heroMacroFill, { width: `${pct}%` }]} />
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* Step Count Strip from Health Connect */}
+        <TouchableOpacity
+          activeOpacity={0.82}
+          onPress={() =>
+            router.push(steps !== null ? ('/(tabs)/active' as any) : '/health-connections')
+          }
+          style={styles.stepsStrip}
+        >
+          <View style={styles.stepsLeft}>
+            <Footprints size={15} color="#A6D86E" />
+            <Text style={styles.stepsText}>
+              {steps !== null
+                ? `${steps.toLocaleString('en-IN')} steps today • ${Math.round(
+                    burnedCalories ?? 0
+                  ).toLocaleString('en-IN')} kcal active`
+                : 'Connect Health Connect to sync daily steps'}
+            </Text>
+          </View>
+          <ChevronRight size={15} color="rgba(255,255,255,0.75)" />
+        </TouchableOpacity>
       </View>
 
-      {/* Three Core NutriBooth Modules */}
+      {/* Three Prominent Module Cards */}
       <Text style={[styles.sectionHeading, { color: themeColors.text.primary }]}>
-        NutriBooth Modules
+        Explore NutriBooth
       </Text>
 
       <View style={styles.modulesList}>
         <ModuleCard
           title="NutriBooth Kitchen"
-          subtitle="Fresh high-protein meals, bowls & 5-min kiosk pickup"
+          subtitle="High-protein meals, bowls & 5-min kiosk pickup"
           metric="Order"
           icon={<UtensilsCrossed size={20} color={themeColors.primary} />}
           onPress={() => router.push('/(tabs)/kitchen' as any)}
@@ -364,18 +355,20 @@ const styles = StyleSheet.create({
   greetingBlock: {
     gap: 2,
   },
+  dateText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    letterSpacing: 0.2,
+  },
   greetingText: {
     fontSize: 22,
     fontWeight: '800',
     letterSpacing: -0.3,
   },
-  taglineSub: {
-    fontSize: 13,
-    fontWeight: '500',
-  },
   activeOrderCard: {
     borderRadius: 16,
-    padding: 14,
+    borderWidth: 1,
+    padding: 13,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -390,84 +383,117 @@ const styles = StyleSheet.create({
   activeOrderTitle: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#FFFFFF',
   },
   activeOrderSub: {
     fontSize: 12,
-    color: 'rgba(255,255,255,0.86)',
     marginTop: 1,
   },
-  overviewCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
-    gap: 10,
+  heroCard: {
+    backgroundColor: '#174A33',
+    borderRadius: 20,
+    padding: 18,
+    gap: 14,
   },
-  cardHeaderRow: {
+  heroTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  cardTitleWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
+  heroLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#A6D86E',
+    letterSpacing: 0.8,
   },
-  cardTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  linkText: {
+  heroAction: {
     fontSize: 12.5,
     fontWeight: '700',
+    color: '#FFFFFF',
   },
-  calorieRow: {
+  heroBodyRow: {
     flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 5,
+    alignItems: 'center',
+    gap: 16,
   },
-  calorieValue: {
-    fontSize: 26,
-    fontWeight: '800',
-    letterSpacing: -0.4,
+  ringWrap: {
+    width: 96,
+    height: 96,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  calorieTarget: {
-    fontSize: 13.5,
-    fontWeight: '600',
+  ringCenter: {
+    position: 'absolute',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  macrosRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingTop: 4,
-  },
-  macroCol: {
-    gap: 2,
-  },
-  macroLabel: {
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
-  macroValue: {
-    fontSize: 13.5,
-    fontWeight: '700',
-  },
-  activityStatsRow: {
-    flexDirection: 'row',
-    gap: 24,
-  },
-  activityStat: {
-    gap: 2,
-  },
-  statNum: {
+  ringValue: {
     fontSize: 18,
     fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: -0.3,
   },
-  statLabel: {
+  ringUnit: {
+    fontSize: 10.5,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.8)',
+  },
+  heroStatsCol: {
+    flex: 1,
+    gap: 7,
+  },
+  eatenSummary: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.9)',
+    marginBottom: 2,
+  },
+  heroMacroItem: {
+    gap: 3,
+  },
+  heroMacroHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  heroMacroLabel: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.82)',
+  },
+  heroMacroVal: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  heroMacroTrack: {
+    height: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    overflow: 'hidden',
+  },
+  heroMacroFill: {
+    height: 5,
+    borderRadius: 999,
+    backgroundColor: '#A6D86E',
+  },
+  stepsStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  stepsLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  stepsText: {
     fontSize: 12,
-  },
-  connectPrompt: {
-    fontSize: 13,
-    lineHeight: 18,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   sectionHeading: {
     fontSize: 16,

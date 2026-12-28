@@ -133,13 +133,13 @@ export default function LoginScreen() {
       }
       await triggerHaptic('success');
 
-      // Navigate to destination (supporting redirect=cart, order, or default track)
+      // Navigate to unified NutriBooth tabs (supporting redirect=cart, order, or default Home)
       const destination =
         redirectParam === 'order'
-          ? '/(order)'
+          ? '/(tabs)/kitchen'
           : redirectParam === 'cart'
           ? '/cart'
-          : '/(track)';
+          : '/(tabs)';
 
       // Dismiss stack so Android Back button never loops back into login/onboarding
       try {

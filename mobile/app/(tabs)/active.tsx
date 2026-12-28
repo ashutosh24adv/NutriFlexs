@@ -3,19 +3,23 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Sparkles } from 'lucide-react-native';
 import { useThemeColors } from '../../src/theme/colors';
+import { useHealthSync } from '../../src/hooks/useHealthSync';
+import { ActivityChart } from '../../src/components/ui/ActivityChart';
 import ActivityScreen from '../(track)/activity';
 
 /**
  * NutriBooth Active module wrapper:
- * Reuses ActivityScreen (Health Connect, steps, workouts) and integrates
- * contextual fitness coaching.
+ * Displays 7-day real Health Connect chart, reuses ActivityScreen (Health Connect,
+ * steps, workouts), and integrates contextual fitness coaching.
  */
 export default function ActiveTabScreen() {
   const router = useRouter();
   const themeColors = useThemeColors();
+  const { history7Days, hasPermissions } = useHealthSync();
 
   return (
     <View style={[styles.container, { backgroundColor: themeColors.canvas }]}>
+      <ActivityChart history7Days={history7Days} hasPermissions={hasPermissions} />
       <ActivityScreen />
 
       <TouchableOpacity
