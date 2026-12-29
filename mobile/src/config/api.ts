@@ -1,9 +1,9 @@
 /**
  * NutriFlexs Mobile API Configuration
  *
- * Defaults to live Vercel cloud deployment: https://nutri-flexs.vercel.app
+ * Defaults to live production deployment: https://nutribooth.in
  * Ensures https:// protocol and no trailing slash.
- * Guards against the common typo "nutriflexs.vercel.app" (missing hyphen).
+ * Guards against the legacy Vercel hostnames ("nutri-flexs.vercel.app" and typo "nutriflexs.vercel.app").
  * With fallbacks to local LAN Wi-Fi and USB reverse proxy for local testing.
  */
 
@@ -11,26 +11,29 @@ declare const __DEV__: boolean | undefined;
 
 export const IS_DEV_ENV = typeof __DEV__ !== 'undefined' && __DEV__;
 
-export const PROD_API_URL = 'https://nutri-flexs.vercel.app';
+export const PROD_API_URL = 'https://nutribooth.in';
 export const LOCAL_LAN_URL = IS_DEV_ENV ? 'http://10.91.111.142:3000' : '';
 export const LOCAL_USB_URL = IS_DEV_ENV ? 'http://localhost:3000' : '';
 
 /**
  * Normalizes and sanitizes any API URL string:
  * - Trims whitespace
- * - Corrects "nutriflexs.vercel.app" (missing hyphen) -> "nutri-flexs.vercel.app"
+ * - Redirects legacy/typo Vercel hostnames ("nutriflexs.vercel.app", "nutri-flexs.vercel.app") -> "nutribooth.in"
  * - Ensures valid protocol (defaults to https://; cleartext http:// is allowed ONLY in __DEV__)
  * - Removes any trailing slashes
  */
 export function normalizeApiUrl(rawUrl?: string | null): string {
+  if (process.env.EXPO_PUBLIC_LOCAL_QA === '1') return 'http://localhost:3000';
   let url = (rawUrl || '').trim();
   if (!url) {
     return PROD_API_URL;
   }
 
-  // Auto-correct common typo: nutriflexs.vercel.app -> nutri-flexs.vercel.app
+  // Auto-correct legacy/typo Vercel hostnames to the canonical production origin
   if (url.includes('nutriflexs.vercel.app')) {
-    url = url.replace('nutriflexs.vercel.app', 'nutri-flexs.vercel.app');
+    url = url.replace('nutriflexs.vercel.app', 'nutribooth.in');
+  } else if (url.includes('nutri-flexs.vercel.app')) {
+    url = url.replace('nutri-flexs.vercel.app', 'nutribooth.in');
   }
 
   // Prepend protocol if omitted
@@ -68,11 +71,11 @@ export function getCandidateApiUrls(path = ''): string[] {
 
 /**
  * Cleanly resolved base API URL for all mobile network requests.
- * Evaluates process.env.EXPO_PUBLIC_API_URL || "https://nutri-flexs.vercel.app" (strictly with zero trailing slash).
+ * Evaluates process.env.EXPO_PUBLIC_API_URL || "https://nutribooth.in" (strictly with zero trailing slash).
  */
 const rawBaseUrl = (process.env.EXPO_PUBLIC_API_URL && process.env.EXPO_PUBLIC_API_URL.trim().length > 0)
   ? process.env.EXPO_PUBLIC_API_URL.trim()
-  : 'https://nutri-flexs.vercel.app';
+  : 'https://nutribooth.in';
 
 export const API_BASE_URL: string = normalizeApiUrl(rawBaseUrl).replace(/\/+$/, '');
 

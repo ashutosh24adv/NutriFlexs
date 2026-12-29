@@ -37,6 +37,7 @@ export async function POST(req: NextRequest) {
     // 1. Extract & validate required fields
     const name = (body.name || "").trim();
     const rawEmailOrPhone = (body.emailOrPhone || body.email || body.phone || "").trim();
+    if (!AUTH_SECRET) return NextResponse.json({ success: false, error: "Registration unavailable" }, { status: 503 });
     const password = body.password || "";
     const sex = (body.sex || "").trim();
 
@@ -78,9 +79,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!password || password.length < 6) {
+    if (!password || password.length < 8) {
       return NextResponse.json(
-        { success: false, error: "Password must be at least 6 characters" },
+        { success: false, error: "Password must be at least 8 characters" },
         { status: 400 }
       );
     }
@@ -92,21 +93,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!dateOfBirth) {
+    if (!dateOfBirth || dateOfBirth >= new Date() || Date.now() - dateOfBirth.getTime() > 120 * 365.25 * 86400000) {
       return NextResponse.json(
         { success: false, error: "Valid date of birth is required" },
         { status: 400 }
       );
     }
 
-    if (!heightCm || isNaN(heightCm) || heightCm <= 0) {
+    if (!heightCm || isNaN(heightCm) || heightCm < 50 || heightCm > 260) {
       return NextResponse.json(
         { success: false, error: "Valid height in cm is required" },
         { status: 400 }
       );
     }
 
-    if (!weightKg || isNaN(weightKg) || weightKg <= 0) {
+    if (!weightKg || isNaN(weightKg) || weightKg < 10 || weightKg > 500) {
       return NextResponse.json(
         { success: false, error: "Valid weight in kg is required" },
         { status: 400 }
@@ -294,7 +295,7 @@ export async function POST(req: NextRequest) {
         tokenVersion: stampMobileTokenVersion(user as { tokenVersion?: number | null }),
       },
       secret: AUTH_SECRET,
-      maxAge: 30 * 24 * 60 * 60, // 30 days
+      maxAge: 7 * 24 * 60 * 60, // 7 days
     });
 
     const nameParts = (user.name || "Nutri Member").trim().split(" ");
@@ -328,7 +329,7 @@ export async function POST(req: NextRequest) {
       name: user.name,
       email: user.email,
       phone: user.phone || null,
-      membershipTier: "PRO",
+      membershipTier: "MEMBER",
       homeKiosk: null,
       selectedGymId: user.selectedGymId || null,
       selectedOutletId: user.selectedOutletId || null,
@@ -366,7 +367,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error("[Mobile Auth Register Error]:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to register account" },
+      { success: false, error: "Failed to register account" },
       { status: 500 }
     );
   }

@@ -1,3 +1,4 @@
+import { getUserActiveSubscription } from "@/services/subscription-entitlement.service";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma, withDbRetry } from "@/lib/prisma";
 import { getMobileAuthUser } from "@/lib/mobile-auth";
@@ -148,7 +149,7 @@ export async function GET(req: NextRequest) {
         name: user.name || "Nutri Member",
         phone: user.phone || null,
         email: user.email,
-        membershipTier: "PRO",
+        membershipTier: (await getUserActiveSubscription(user.id))?.plan.planType || "MEMBER",
         homeKiosk: user.selectedOutlet?.name ?? null,
         selectedGymId: user.selectedGymId || null,
         selectedOutletId: user.selectedOutletId || null,

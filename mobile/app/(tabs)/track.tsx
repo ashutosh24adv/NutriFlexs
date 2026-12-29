@@ -18,8 +18,9 @@ export default function TrackTabScreen() {
       <TrackTodayScreen />
 
       <TouchableOpacity
+        accessibilityRole="button"
         activeOpacity={0.88}
-        onPress={() => router.push('/(track)/coach')}
+        onPress={() => router.push('/coach')}
         accessibilityLabel="Open NutriBooth Nutrition AI Coach"
         style={[
           styles.coachPill,
@@ -28,8 +29,8 @@ export default function TrackTabScreen() {
           },
         ]}
       >
-        <Sparkles size={15} color="#A6D86E" />
-        <Text style={styles.coachPillText}>Nutrition AI</Text>
+        <Sparkles size={15} color={themeColors.text.inverse} />
+        <Text style={[styles.coachPillText, { color: themeColors.text.inverse }]}>Nutrition AI</Text>
       </TouchableOpacity>
     </View>
   );
@@ -43,6 +44,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 16,
     bottom: 16,
+    zIndex: 20,
+    minHeight: 48,
+    justifyContent: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,

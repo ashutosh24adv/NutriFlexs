@@ -101,7 +101,7 @@ export function areDevTestCodesEnabled(): boolean {
  */
 export function generateSecureAccessCode(role: Role): string {
   const roleSlug =
-    role === Role.KITCHEN ? "KTCH" : role === Role.TRAINER ? "TRNR" : "ADMN";
+    role === Role.KITCHEN ? "KTCH" : role === Role.TRAINER ? "TRNR" : role === Role.DIETITIAN ? "DIET" : "ADMN";
   const part1 = randomBytes(2).toString("hex").toUpperCase();
   const part2 = randomBytes(2).toString("hex").toUpperCase();
   return `NF-${roleSlug}-${part1}-${part2}`;

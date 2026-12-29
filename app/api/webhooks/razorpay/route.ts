@@ -1,3 +1,4 @@
+import { recordWalletChange } from "@/lib/wallet-ledger";
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -15,17 +16,6 @@ import { awardPurchaseFuelPoints } from "@/services/rewards.service";
 export const dynamic = "force-dynamic";
 
 type WebhookPurpose = "ORDER" | "SUBSCRIPTION" | "WALLET_TOPUP" | "CONSULTATION";
-
-const MAX_MEMORY_EVENT_CACHE = 2000;
-const processedMemoryEvents = new Set<string>();
-
-function rememberMemoryEvent(eventId: string): void {
-  if (processedMemoryEvents.size >= MAX_MEMORY_EVENT_CACHE) {
-    const oldest = processedMemoryEvents.values().next().value;
-    if (oldest) processedMemoryEvents.delete(oldest);
-  }
-  processedMemoryEvents.add(eventId);
-}
 
 function normalizePurpose(raw: unknown): WebhookPurpose | null {
   if (typeof raw !== "string") return null;
@@ -58,51 +48,6 @@ function resolveServerWalletUsed(
     }
   }
   return 0;
-}
-
-async function isWebhookEventAlreadyProcessed(eventId: string): Promise<boolean> {
-  const webhookModel = (prisma as any).webhookEvent;
-  if (webhookModel && typeof webhookModel.findUnique === "function") {
-    try {
-      const existing = await webhookModel.findUnique({
-        where: { eventId },
-        select: { id: true },
-      });
-      if (existing) return true;
-    } catch (err: any) {
-      if (err?.code !== "P2021") {
-        console.warn("[Webhook] WebhookEvent lookup warning:", err?.message);
-      }
-    }
-  }
-  return processedMemoryEvents.has(eventId);
-}
-
-async function recordWebhookEventProcessed(
-  eventId: string,
-  eventType: string,
-  payloadHash: string
-): Promise<void> {
-  rememberMemoryEvent(eventId);
-  const webhookModel = (prisma as any).webhookEvent;
-  if (webhookModel && typeof webhookModel.create === "function") {
-    try {
-      await webhookModel.create({
-        data: {
-          id: crypto.randomUUID(),
-          provider: "RAZORPAY",
-          eventId,
-          eventType,
-          payloadHash,
-          status: "PROCESSED",
-        },
-      });
-    } catch (err: any) {
-      if (err?.code !== "P2002" && err?.code !== "P2021") {
-        console.warn("[Webhook] WebhookEvent insert warning:", err?.message);
-      }
-    }
-  }
 }
 
 async function inferPurposeFromOrderId(razorpayOrderId: string): Promise<WebhookPurpose | null> {
@@ -199,6 +144,7 @@ async function handleOrderCaptured(payment: any, orderEntity?: any): Promise<voi
       }
 
       const deferCouponUsage =
+        existingPayment.method === "RAZORPAY_DEFERRED_COUPON" ||
         payment?.notes?.deferCouponUsage === "true" ||
         payment?.notes?.deferCouponUsage === true ||
         orderEntity?.notes?.deferCouponUsage === "true" ||
@@ -252,6 +198,12 @@ async function handleOrderCaptured(payment: any, orderEntity?: any): Promise<voi
         if (walletDebit.count === 0) {
           throw new Error("Insufficient wallet balance during webhook order reconciliation");
         }
+        await recordWalletChange(tx, {
+          userId: existingPayment.order.userId,
+          type: "ORDER_DEBIT",
+          referenceId: existingPayment.orderId,
+          amount: walletUsed,
+        });
       }
 
       return { transitioned: true };
@@ -468,6 +420,12 @@ async function handleWalletTopupCaptured(payment: any): Promise<void> {
           where: { id: userId },
           data: { passBalance: { increment: topupAmount } },
         });
+        await recordWalletChange(tx, {
+          userId: userId,
+          type: "TOPUP",
+          referenceId: razorpayPaymentId,
+          amount: topupAmount,
+        });
       })
     );
   } catch (err: any) {
@@ -515,9 +473,13 @@ async function handleConsultationCaptured(payment: any): Promise<void> {
   await prisma.consultation.updateMany({
     where: {
       id: consultation.id,
-      paymentStatus: { not: PaymentStatus.PAID },
+      status: ConsultationStatus.PENDING,
+      paymentStatus: PaymentStatus.PENDING,
+      OR: [{ razorpayOrderId: null }, { razorpayOrderId: payment.order_id }],
     },
     data: {
+      razorpayOrderId: payment.order_id,
+      razorpayPaymentId: payment.id,
       paymentStatus: PaymentStatus.PAID,
       status: ConsultationStatus.CONFIRMED,
     },
@@ -640,17 +602,17 @@ async function handlePaymentFailed(event: any): Promise<void> {
 
 async function handleRefundProcessed(event: any): Promise<void> {
   const refund = event?.payload?.refund?.entity;
-  if (!refund) return;
+  if (!refund || !refund.id || !Number.isSafeInteger(refund.amount) || refund.amount <= 0) return;
 
   const razorpayPaymentId = typeof refund.payment_id === "string" ? refund.payment_id : "";
   if (!razorpayPaymentId) return;
 
   const existingOrderPayment = await prisma.payment.findFirst({
     where: { razorpayPaymentId },
-    select: { id: true, orderId: true, status: true },
+    select: { id: true, orderId: true, status: true, amount: true },
   });
 
-  if (existingOrderPayment && existingOrderPayment.status === PaymentStatus.PAID) {
+  if (existingOrderPayment && existingOrderPayment.status === PaymentStatus.PAID && refund.amount === Math.round(existingOrderPayment.amount * 100)) {
     await prisma.$transaction(async (tx) => {
       const pClaim = await tx.payment.updateMany({
         where: { id: existingOrderPayment.id, status: PaymentStatus.PAID },
@@ -667,10 +629,10 @@ async function handleRefundProcessed(event: any): Promise<void> {
 
   const subPayment = await prisma.subscriptionPayment.findFirst({
     where: { razorpayPaymentId },
-    select: { id: true, subscriptionId: true, status: true },
+    select: { id: true, subscriptionId: true, status: true, amount: true },
   });
 
-  if (subPayment && subPayment.status === PaymentStatus.PAID) {
+  if (subPayment && subPayment.status === PaymentStatus.PAID && refund.amount === Math.round(subPayment.amount * 100)) {
     await prisma.$transaction(async (tx) => {
       const sClaim = await tx.subscriptionPayment.updateMany({
         where: { id: subPayment.id, status: PaymentStatus.PAID },
@@ -693,13 +655,33 @@ async function handleRefundProcessed(event: any): Promise<void> {
     });
   }
 
+  const topup = await prisma.walletTransaction.findUnique({
+    where: { idempotencyKey: "TOPUP:" + razorpayPaymentId },
+  });
+  if (topup) {
+    if (refund.amount > Math.round(topup.amount * 100)) throw new Error("Invalid reversal amount");
+    const amount = refund.amount / 100;
+    await prisma.$transaction(async tx => {
+      const previous = await tx.walletTransaction.findUnique({
+        where: { idempotencyKey: "REVERSAL:" + refund.id },
+      });
+      if (previous) return;
+      const debit = await tx.user.updateMany({
+        where: { id: topup.userId, passBalance: { gte: amount } },
+        data: { passBalance: { decrement: amount } },
+      });
+      if (!debit.count) throw new Error("Wallet refund requires reconciliation");
+      await recordWalletChange(tx, { type: "REVERSAL", referenceId: refund.id, userId: topup.userId, amount });
+    });
+  }
+
   const consultationId =
     typeof refund.notes?.consultationId === "string"
       ? refund.notes.consultationId.trim()
       : "";
   if (consultationId) {
     await prisma.consultation.updateMany({
-      where: { id: consultationId, paymentStatus: PaymentStatus.PAID },
+      where: { id: consultationId, razorpayPaymentId, fee: Number(refund.amount) / 100, paymentStatus: PaymentStatus.PAID },
       data: { paymentStatus: PaymentStatus.REFUNDED },
     });
   }
@@ -746,11 +728,26 @@ export async function POST(request: NextRequest) {
       (typeof event.id === "string" && event.id.trim()) ||
       `${event.event}:${entityId}:${payloadHash.slice(0, 16)}`;
 
-    if (await isWebhookEventAlreadyProcessed(eventId)) {
+    // The unique insert elects a single handler. Reclaim abandoned work after five minutes.
+    const started = new Date();
+    try {
+      await prisma.webhookEvent.create({
+        data: { eventId, eventType: event.event, payloadHash, status: "PROCESSING", createdAt: started },
+      });
+    } catch (err) {
+      if ((err as { code?: string }).code !== "P2002") throw err;
+      const existing = await prisma.webhookEvent.findUnique({ where: { eventId } });
+      if (existing?.status === "PROCESSED") {
       return NextResponse.json(
         { success: true, deduplicated: true, message: "Webhook event already processed" },
         { status: 200 }
       );
+      }
+      const claimed = await prisma.webhookEvent.updateMany({
+        where: { eventId, payloadHash, status: "PROCESSING", createdAt: { lt: new Date(started.getTime() - 300000) } },
+        data: { createdAt: started },
+      });
+      if (!claimed.count) return NextResponse.json({ success: false }, { status: 503 });
     }
 
     switch (event.event) {
@@ -767,7 +764,11 @@ export async function POST(request: NextRequest) {
         break;
   }
 
-    await recordWebhookEventProcessed(eventId, event.event, payloadHash);
+    await prisma.webhookEvent.upsert({
+      where: { eventId },
+      create: { eventId, eventType: event.event, payloadHash, processedAt: new Date() },
+      update: { status: "PROCESSED", processedAt: new Date() },
+    });
 
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (error: unknown) {

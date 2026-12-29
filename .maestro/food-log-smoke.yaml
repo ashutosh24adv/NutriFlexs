@@ -1,36 +1,21 @@
-appId: com.nutriflexs.mobile
+appId: com.nutriflexs.app
 ---
+# Round 2 NutriBooth Track -> 466-Food Offline Search -> Portion -> Log Flow
 - launchApp:
     clearState: false
 
-# Switch to Track health tab
-- tapOn: "Track health"
-- assertVisible: "Today's Nutrition"
+- tapOn: "Track"
+- assertVisible: "Daily Calorie Budget"
 
-# Check macro summary cards & calorie ring
-- assertVisible: "Calories Left"
-- assertVisible: "Protein"
+- tapOn: "Log New Meal"
+- assertVisible: "466 foods"
 
-# Tap Add Food button in quick log row or meal card
-- tapOn: "Add Food"
-- assertVisible: "Search Food Database"
-
-# Search for common fitness meal
-- tapOn: "Search food or juice..."
-- inputText: "Grilled Chicken Salad"
-
-# Select search result
-- tapOn:
-    text: "Grilled Chicken Salad"
-    index: 0
-
-# Adjust serving and select meal category
-- assertVisible: "Serving Size"
-- tapOn: "Post-Workout"
-
-# Submit log entry
-- tapOn: "Log Meal"
-
-# Assert returned to Today view with updated totals
-- assertVisible: "Today's Nutrition"
-- assertVisible: "Grilled Chicken Salad"
+- tapOn: "Search foods"
+- inputText: "Dal"
+- hideKeyboard
+- assertVisible: "Dal Tadka"
+- tapOn: "Dal Tadka"
+- assertVisible: "Estimated nutrition"
+- assertVisible: "No extra tadka"
+- tapOn: "Log food"
+- assertVisible: "145 kcal"

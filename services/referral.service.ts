@@ -50,23 +50,23 @@ function deriveSubscriptionStatus(
   if (activeSub) {
     return {
       status: "ACTIVE",
-      passPlan: activeSub.plan?.name || "NutriFlexs Pass",
+      passPlan: activeSub.plan?.name || "NutriBooth Pass",
     };
   }
 
   // Otherwise inspect most recent subscription
   const latest = subscriptions[0];
   if (latest.status === SubscriptionStatus.CANCELLED) {
-    return { status: "CANCELLED", passPlan: latest.plan?.name || "NutriFlexs Pass" };
+    return { status: "CANCELLED", passPlan: latest.plan?.name || "NutriBooth Pass" };
   }
   if (
     latest.status === SubscriptionStatus.EXPIRED ||
     new Date(latest.endDate) <= now
   ) {
-    return { status: "EXPIRED", passPlan: latest.plan?.name || "NutriFlexs Pass" };
+    return { status: "EXPIRED", passPlan: latest.plan?.name || "NutriBooth Pass" };
   }
 
-  return { status: "PENDING", passPlan: latest.plan?.name || "NutriFlexs Pass" };
+  return { status: "PENDING", passPlan: latest.plan?.name || "NutriBooth Pass" };
 }
 
 /**
@@ -152,7 +152,7 @@ export async function getTrainerPortalData(
     return {
       id: ref.id,
       customerId: customer.id,
-      clientName: customer.name || "NutriFlexs Member",
+      clientName: customer.name || "NutriBooth Member",
       email: customer.email,
       phone: customer.phone || null,
       joinedOn: ref.createdAt.toISOString(),
@@ -331,7 +331,7 @@ export async function getTrainerReferralDetail(
   for (const sub of customer.subscriptions) {
     timeline.push({
       id: `sub-${sub.id}`,
-      title: `Pass ${sub.status.toLowerCase()}: ${sub.plan?.name || "NutriFlexs Pass"}`,
+      title: `Pass ${sub.status.toLowerCase()}: ${sub.plan?.name || "NutriBooth Pass"}`,
       date: sub.createdAt.toISOString(),
       type: "SUBSCRIPTION",
     });
@@ -371,7 +371,7 @@ export async function getTrainerReferralDetail(
       subscriptionStatus: subInfo.status,
       subscriptionHistory: customer.subscriptions.map((s) => ({
         id: s.id,
-        planName: s.plan?.name || "NutriFlexs Pass",
+        planName: s.plan?.name || "NutriBooth Pass",
         billingPeriod: s.billingPeriod,
         status: s.status,
         startDate: s.startDate.toISOString(),
@@ -505,7 +505,7 @@ export async function processTrainerReferralOnPaymentSuccess(
 }
 
 /**
- * Activates a pending signup referral when a customer purchases/renews a NutriFlexs Pass.
+ * Activates a pending signup referral when a customer purchases/renews a NutriBooth Pass.
  */
 export async function activateTrainerReferralOnSubscription(customerId: string) {
   await withDbRetry(() =>

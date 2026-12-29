@@ -37,6 +37,7 @@ export const ProfileAvatar: React.FC<ProfileAvatarProps> = React.memo(
 
     return (
       <TouchableOpacity
+        accessibilityRole="button"
         activeOpacity={0.8}
         onPress={handlePress}
         accessibilityLabel="Open Profile and Settings"

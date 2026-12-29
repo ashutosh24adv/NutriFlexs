@@ -41,7 +41,7 @@ export async function POST(
   } catch (error: any) {
     console.error("Error logging saved meal:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to log saved meal" },
+      { success: false, error: "Failed to log saved meal" },
       { status: 500 }
     );
   }

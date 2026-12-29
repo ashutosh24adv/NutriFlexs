@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        error: error.message || "Failed to validate pickup location",
+        error: "Failed to validate pickup location",
       },
       { status: 400 }
     );

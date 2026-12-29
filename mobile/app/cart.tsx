@@ -497,7 +497,7 @@ export default function CartScreen() {
       currency: 'INR',
       name: 'NutriBooth',
       description: 'NutriBooth Fresh Meal Order',
-      image: 'https://nutri-flexs.vercel.app/logo.png',
+      image: 'https://nutribooth.in/logo.png',
       prefill: {
         email: user?.email || '',
         contact: user?.phone || '',
@@ -537,8 +537,9 @@ export default function CartScreen() {
   return (
     <View style={styles.container}>
       {/* Top Header */}
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + 8, 16) }]}>
+      <View style={styles.header}>
         <TouchableOpacity
+          accessibilityRole="button"
           activeOpacity={0.7}
           onPress={() => router.back()}
           style={styles.backButton}
@@ -550,7 +551,15 @@ export default function CartScreen() {
         <Text style={styles.headerTitle}>Cart & Checkout</Text>
 
         {itemsList.length > 0 ? (
-          <TouchableOpacity onPress={clearCart} style={styles.clearBtn}>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Clear cart"
+            onPress={() => Alert.alert('Clear cart?', 'Remove all items from your cart?', [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Clear cart', style: 'destructive', onPress: clearCart },
+            ])}
+            style={styles.clearBtn}
+          >
             <Text style={styles.clearText}>Clear</Text>
           </TouchableOpacity>
         ) : (
@@ -559,11 +568,14 @@ export default function CartScreen() {
       </View>
 
       <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: 112 + insets.bottom }]}
       >
         {/* Interactive Pickup Kiosk Banner */}
         <TouchableOpacity
+          accessibilityRole="button"
           activeOpacity={0.85}
           onPress={() => setKioskModalVisible(true)}
           style={styles.kioskBanner}
@@ -597,6 +609,7 @@ export default function CartScreen() {
               </Text>
             </View>
             <TouchableOpacity
+              accessibilityRole="button"
               style={styles.authPromptBtn}
               onPress={() => router.push('/auth/login?redirect=cart')}
             >
@@ -613,6 +626,7 @@ export default function CartScreen() {
               Select your post-workout shake or high-protein meal to fuel up!
             </Text>
             <TouchableOpacity
+              accessibilityRole="button"
               activeOpacity={0.8}
               onPress={() => router.push('/(order)')}
               style={styles.browseMenuBtn}
@@ -664,19 +678,21 @@ export default function CartScreen() {
                   {/* Stepper - 1 + */}
                   <View style={styles.stepperContainer}>
                     <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`Decrease quantity of ${item.name}`}
                       activeOpacity={0.7}
                       onPress={() => decrement(item.id)}
                       style={styles.stepperBtn}
-                      hitSlop={{ top: 6, bottom: 6, left: 6, right: 4 }}
                     >
                       <Text style={styles.stepperSymbol}>−</Text>
                     </TouchableOpacity>
                     <Text style={styles.stepperNumber}>{item.quantity}</Text>
                     <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`Increase quantity of ${item.name}`}
                       activeOpacity={0.7}
                       onPress={() => increment(item.id)}
                       style={styles.stepperBtn}
-                      hitSlop={{ top: 6, bottom: 6, left: 4, right: 6 }}
                     >
                       <Text style={styles.stepperSymbol}>+</Text>
                     </TouchableOpacity>
@@ -721,6 +737,9 @@ export default function CartScreen() {
                   </Text>
                 </View>
                 <Switch
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: walletBalance > 0 ? useWallet : false, disabled: walletBalance <= 0 }}
+                  accessibilityLabel="Pay with wallet"
                   value={walletBalance > 0 ? useWallet : false}
                   onValueChange={walletBalance > 0 ? setUseWallet : undefined}
                   disabled={walletBalance <= 0}
@@ -742,24 +761,28 @@ export default function CartScreen() {
                         ✓ {appliedCoupon} (−₹{couponDiscount} applied)
                       </Text>
                     </View>
-                    <TouchableOpacity onPress={handleRemoveCoupon}>
+                    <TouchableOpacity accessibilityRole="button" onPress={handleRemoveCoupon}>
                       <Text style={styles.removeCodeText}>Remove</Text>
                     </TouchableOpacity>
                   </View>
                 ) : (
                   <View style={styles.codeInputRow}>
                     <TextInput
+                      accessibilityLabel="Coupon code"
                       value={couponInput}
                       onChangeText={(text) => {
                         setCouponInput(text);
                         setCouponMessage(null);
                       }}
                       placeholder="e.g. WELCOME10 or FIT50"
-                      placeholderTextColor="#9CA3AF"
+                      placeholderTextColor="#606D7B"
                       autoCapitalize="characters"
                       style={styles.codeInput}
                     />
                     <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: isValidatingCoupon }}
+                      accessibilityLabel="Apply coupon"
                       activeOpacity={0.8}
                       onPress={handleApplyCoupon}
                       disabled={isValidatingCoupon}
@@ -846,6 +869,8 @@ export default function CartScreen() {
       {itemsList.length > 0 && (
         <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 14) }]}>
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ disabled: isProcessingPayment }}
             activeOpacity={0.88}
             onPress={handleInitiateCheckout}
             disabled={isProcessingPayment}
@@ -904,6 +929,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FCFDFC',
   },
   header: {
+    paddingTop: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -940,7 +966,6 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 16,
-    paddingBottom: 110,
   },
   kioskBanner: {
     flexDirection: 'row',
@@ -1125,17 +1150,16 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   stepperContainer: {
-    width: 80,
-    height: 32,
+    minWidth: 116,
+    height: 48,
     backgroundColor: '#2F7D16',
     borderRadius: 8,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 6,
   },
   stepperBtn: {
-    paddingHorizontal: 4,
+    width: 48,
     height: '100%',
     justifyContent: 'center',
     alignItems: 'center',

@@ -35,7 +35,12 @@ export const ProgressBar: React.FC<ProgressBarProps> = React.memo(
     });
 
     return (
-      <View style={[styles.track, { height, backgroundColor: trackColor }, style]}>
+      <View
+        accessible
+        accessibilityRole="progressbar"
+        accessibilityValue={{ min: 0, max: 100, now: Math.round(clamped) }}
+        style={[styles.track, { height, backgroundColor: trackColor }, style]}
+      >
         <Animated.View style={[styles.fill, { width, backgroundColor: color }]} />
       </View>
     );

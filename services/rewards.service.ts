@@ -71,7 +71,7 @@ export async function ensureFuelPointsDefaults() {
           },
           {
             activityType: RewardActivityType.FOOD_PURCHASE,
-            label: "Purchase NutriFlexs Food",
+            label: "Purchase NutriBooth Food",
             description: "Earn 1 FuelPoint for every ₹10 spent on eligible paid orders.",
             points: 1,
             dailyLimit: null,
@@ -106,7 +106,7 @@ export async function ensureFuelPointsDefaults() {
             data: [
               {
                 name: "₹20 OFF",
-                description: "Instant ₹20 discount on eligible NutriFlexs meal orders.",
+                description: "Instant ₹20 discount on eligible NutriBooth meal orders.",
                 pointsRequired: 300,
                 discountAmount: 20,
                 minimumOrderValue: 100,
@@ -115,7 +115,7 @@ export async function ensureFuelPointsDefaults() {
               },
               {
                 name: "₹50 OFF",
-                description: "Instant ₹50 discount on eligible NutriFlexs meal orders.",
+                description: "Instant ₹50 discount on eligible NutriBooth meal orders.",
                 pointsRequired: 600,
                 discountAmount: 50,
                 minimumOrderValue: 250,

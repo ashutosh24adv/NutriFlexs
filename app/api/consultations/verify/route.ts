@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { customerSession } from "@/lib/customer-session";
 import { prisma } from "@/lib/prisma";
 import {
   markConsultationPaymentFailedOrCancelled,
@@ -31,7 +30,7 @@ async function resolveSessionUser(session: any) {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await getServerSession(authOptions);
+  const session = await customerSession(req);
   if (!session?.user) {
     return NextResponse.json(
       { success: false, error: "Authentication required." },

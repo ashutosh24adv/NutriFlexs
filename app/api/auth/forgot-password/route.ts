@@ -38,7 +38,10 @@ export async function POST(request: Request) {
     }
 
     const { email } = parsed.data;
+    // Keep fast misses and successful local deliveries on the same response floor.
+    const started = Date.now();
     await createPasswordResetToken(email);
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, 1000 - (Date.now() - started))));
 
     // Always return a generic response without leaking emailConfigured, emailNotice, or devToken
     return NextResponse.json({

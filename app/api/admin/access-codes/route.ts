@@ -66,7 +66,7 @@ export async function GET() {
   } catch (error: any) {
     console.error("Error fetching staff access codes:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to load access codes" },
+      { success: false, error: "Failed to load access codes" },
       { status: 500 }
     );
   }
@@ -174,7 +174,7 @@ export async function POST(request: Request) {
   } catch (error: any) {
     console.error("Error creating staff access code:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to create access code" },
+      { success: false, error: "Failed to create access code" },
       { status: 500 }
     );
   }
@@ -223,7 +223,7 @@ export async function PATCH(request: Request) {
   } catch (error: any) {
     console.error("Error updating staff access code:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to update access code" },
+      { success: false, error: "Failed to update access code" },
       { status: 500 }
     );
   }

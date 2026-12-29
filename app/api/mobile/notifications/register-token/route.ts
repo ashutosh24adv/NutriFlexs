@@ -6,7 +6,7 @@ import { getMobileAuthUser } from "@/lib/mobile-auth";
 export const dynamic = "force-dynamic";
 
 const registerTokenSchema = z.object({
-  expoPushToken: z.string().min(1, "Push token cannot be empty"),
+  expoPushToken: z.string().max(256).regex(/^(?:Expo|Exponent)PushToken\[[A-Za-z0-9_-]+\]$/),
 });
 
 /**
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error("[Notifications Register Token Error]:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to register push token" },
+      { success: false, error: "Failed to register push token" },
       { status: 500 }
     );
   }

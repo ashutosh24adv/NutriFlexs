@@ -107,6 +107,7 @@ export const MyCouponsSection: React.FC<MyCouponsSectionProps> = React.memo(
             const active = tab === t.key;
             return (
               <TouchableOpacity
+                accessibilityRole="button"
                 key={t.key}
                 activeOpacity={0.85}
                 onPress={() => setTab(t.key)}
@@ -167,6 +168,7 @@ export const MyCouponsSection: React.FC<MyCouponsSectionProps> = React.memo(
                   {isActive ? (
                     <View style={styles.actionsRow}>
                       <TouchableOpacity
+                        accessibilityRole="button"
                         activeOpacity={0.8}
                         onPress={() => handleCopy(item)}
                         style={styles.copyBtn}
@@ -182,6 +184,7 @@ export const MyCouponsSection: React.FC<MyCouponsSectionProps> = React.memo(
                       </TouchableOpacity>
 
                       <TouchableOpacity
+                        accessibilityRole="button"
                         activeOpacity={0.85}
                         onPress={() => handleApplyCheckout(item)}
                         style={styles.applyBtn}

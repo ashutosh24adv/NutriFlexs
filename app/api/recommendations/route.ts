@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { resolveAuthUser } from "@/lib/rewards-auth";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 import { safeErrorResponse } from "@/lib/api-security";
 import { getRecommendations } from "@/services/recommendation.service";
 import {
@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
     const userId = authUser?.id ?? null;
 
     const clientIp = getClientIp(request);
-    const rateLimit = checkRateLimit({
+    const rateLimit = await checkDistributedRateLimit({
       key: `personalized_fuel:${userId || clientIp}`,
       maxRequests: 60,
       windowMs: 60 * 1000,

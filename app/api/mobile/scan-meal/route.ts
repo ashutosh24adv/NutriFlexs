@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getMobileAuthUser } from "@/lib/mobile-auth";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 import { validateImageBuffer } from "@/lib/image-security";
 import { safeErrorResponse } from "@/lib/api-security";
 import {
@@ -60,20 +60,25 @@ export interface MealTotals {
   fats: number;
 }
 
-export interface RawScanMealResult {
-  mealTitle: string;
-  confidence: "HIGH" | "MEDIUM" | "LOW";
-  items: {
-    name: string;
-    portionLabel: string;
-    grams: number;
-    calories: number;
-    protein: number;
-    carbs: number;
-    fats: number;
-  }[];
-  totals: MealTotals;
-}
+const nutrient = z.number().finite().nonnegative();
+const nutrients = z.object({
+  calories: nutrient,
+  protein: nutrient,
+  carbs: nutrient,
+  fats: nutrient,
+});
+const scanResultSchema = z.object({
+  mealTitle: z.string().trim().min(1),
+  confidence: z.enum(["HIGH", "MEDIUM", "LOW"]),
+  items: z.array(nutrients.extend({
+    name: z.string().trim().min(1),
+    portionLabel: z.string().trim().min(1),
+    grams: z.number().finite().positive(),
+  })).min(1),
+  totals: nutrients,
+});
+
+export type RawScanMealResult = z.infer<typeof scanResultSchema>;
 
 const SYSTEM_INSTRUCTION = `You are NutriFlex AI, an elite clinical nutritionist and food-vision AI specializing in Indian home cooking and gym fitness nutrition.
 Your mission is to inspect the meal image and return an accurate, itemized macro breakdown.
@@ -90,6 +95,7 @@ Expertise Guidelines:
    - Healthy Snacks & Sides: Roasted chana, sprouts salad, cucumber raita, curd / dahi bowl.
 
 2. Structure:
+   - If no food can be identified, return an empty items array. Never invent a dish.
    - Identify every distinct dish or ingredient on the plate.
    - For each item, provide:
      * name: descriptive item name
@@ -99,215 +105,6 @@ Expertise Guidelines:
    - Sum up all item values into 'totals' (calories, protein, carbs, fats).
    - Confidence must be "HIGH" if clear, "MEDIUM" if partially obscured, or "LOW" if ambiguous.
    - Give a clean, appetizing mealTitle like "Grilled Chicken, Brown Rice & Dal Bowl" or "Paneer Bhurji with Multigrain Rotis".`;
-
-// Curated library of realistic Indian fitness meals for intelligent fallback
-const FALLBACK_MEALS: RawScanMealResult[] = [
-  {
-    mealTitle: "Grilled Herb Chicken Breast, Brown Rice & Tadka Dal",
-    confidence: "HIGH",
-    items: [
-      {
-        name: "Grilled Herb Chicken Breast",
-        portionLabel: "1 fillet (160g)",
-        grams: 160,
-        calories: 256,
-        protein: 44.8,
-        carbs: 0.0,
-        fats: 5.2,
-      },
-      {
-        name: "Steamed Brown Rice",
-        portionLabel: "1 bowl (130g)",
-        grams: 130,
-        calories: 145,
-        protein: 3.2,
-        carbs: 31.0,
-        fats: 1.1,
-      },
-      {
-        name: "Yellow Moong Tadka Dal",
-        portionLabel: "1 katori (120g)",
-        grams: 120,
-        calories: 112,
-        protein: 6.8,
-        carbs: 16.5,
-        fats: 2.2,
-      },
-      {
-        name: "Fresh Cucumber & Mint Salad",
-        portionLabel: "1 serving (80g)",
-        grams: 80,
-        calories: 24,
-        protein: 0.8,
-        carbs: 4.8,
-        fats: 0.2,
-      },
-    ],
-    totals: {
-      calories: 537,
-      protein: 55.6,
-      carbs: 52.3,
-      fats: 8.7,
-    },
-  },
-  {
-    mealTitle: "High-Protein Paneer Bhurji with Multigrain Phulka Rotis",
-    confidence: "HIGH",
-    items: [
-      {
-        name: "Low-Fat Paneer Bhurji",
-        portionLabel: "1 bowl (150g)",
-        grams: 150,
-        calories: 265,
-        protein: 22.5,
-        carbs: 6.8,
-        fats: 16.2,
-      },
-      {
-        name: "Multigrain Phulka Rotis",
-        portionLabel: "2 rotis (70g)",
-        grams: 70,
-        calories: 185,
-        protein: 6.2,
-        carbs: 34.0,
-        fats: 2.8,
-      },
-      {
-        name: "Probiotic Low-Fat Dahi",
-        portionLabel: "1 katori (100g)",
-        grams: 100,
-        calories: 62,
-        protein: 4.5,
-        carbs: 5.0,
-        fats: 2.5,
-      },
-    ],
-    totals: {
-      calories: 512,
-      protein: 33.2,
-      carbs: 45.8,
-      fats: 21.5,
-    },
-  },
-  {
-    mealTitle: "Boiled Egg Whites, Steel-Cut Oats & Whey Isolate Shake",
-    confidence: "HIGH",
-    items: [
-      {
-        name: "Hard Boiled Egg Whites",
-        portionLabel: "4 whites (135g)",
-        grams: 135,
-        calories: 70,
-        protein: 14.8,
-        carbs: 0.8,
-        fats: 0.4,
-      },
-      {
-        name: "Steel-Cut Oats with Cinnamon",
-        portionLabel: "1 bowl (150g)",
-        grams: 150,
-        calories: 195,
-        protein: 6.5,
-        carbs: 34.2,
-        fats: 3.5,
-      },
-      {
-        name: "Whey Protein Isolate Shake",
-        portionLabel: "1 scoop in water (250ml)",
-        grams: 250,
-        calories: 130,
-        protein: 27.0,
-        carbs: 2.2,
-        fats: 1.0,
-      },
-    ],
-    totals: {
-      calories: 395,
-      protein: 48.3,
-      carbs: 37.2,
-      fats: 4.9,
-    },
-  },
-  {
-    mealTitle: "Tandoori Tofu Tikka Bowl with Spiced Quinoa",
-    confidence: "HIGH",
-    items: [
-      {
-        name: "Tandoori Spiced Tofu Skewers",
-        portionLabel: "1 plate (150g)",
-        grams: 150,
-        calories: 210,
-        protein: 21.0,
-        carbs: 5.5,
-        fats: 11.0,
-      },
-      {
-        name: "Fluffy Spiced Quinoa",
-        portionLabel: "1 bowl (130g)",
-        grams: 130,
-        calories: 156,
-        protein: 5.7,
-        carbs: 27.8,
-        fats: 2.4,
-      },
-      {
-        name: "Steamed Broccoli & French Beans",
-        portionLabel: "1 cup (100g)",
-        grams: 100,
-        calories: 45,
-        protein: 3.8,
-        carbs: 8.2,
-        fats: 0.5,
-      },
-    ],
-    totals: {
-      calories: 411,
-      protein: 30.5,
-      carbs: 41.5,
-      fats: 13.9,
-    },
-  },
-  {
-    mealTitle: "Cold-Pressed Beet-Pomegranate Juice with Roasted Chana",
-    confidence: "HIGH",
-    items: [
-      {
-        name: "Cold-Pressed Beet, Apple & Pomegranate Juice",
-        portionLabel: "1 bottle (250ml)",
-        grams: 250,
-        calories: 115,
-        protein: 1.8,
-        carbs: 26.5,
-        fats: 0.2,
-      },
-      {
-        name: "Roasted Himalayan Chana (Spiced Chickpeas)",
-        portionLabel: "1 fistful (45g)",
-        grams: 45,
-        calories: 152,
-        protein: 8.5,
-        carbs: 24.2,
-        fats: 2.1,
-      },
-    ],
-    totals: {
-      calories: 267,
-      protein: 10.3,
-      carbs: 50.7,
-      fats: 2.3,
-    },
-  },
-];
-
-function getIntelligentFallback(seed: string): RawScanMealResult {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = (hash << 5) - hash + seed.charCodeAt(i);
-    hash |= 0;
-  }
-  const index = Math.abs(hash) % FALLBACK_MEALS.length;
-  return FALLBACK_MEALS[index];
-}
 
 /**
  * Calls Google Gemini REST API with cascade fallback across models:
@@ -398,7 +195,7 @@ async function callGeminiVision(
           "Content-Type": "application/json",
           "x-goog-api-key": apiKey,
         },
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(15000),
         body: JSON.stringify(payload),
       });
 
@@ -422,52 +219,12 @@ async function callGeminiVision(
         .replace(/```\s*$/, "")
         .trim();
 
-      const parsed = JSON.parse(cleanJson);
-
-      const items: RawScanMealResult["items"] = Array.isArray(parsed.items)
-        ? parsed.items.map((it: any) => ({
-            name: String(it.name || "Item"),
-            portionLabel: String(it.portionLabel || "1 portion"),
-            grams: Math.round(Number(it.grams) || 100),
-            calories: Math.round(Number(it.calories) || 0),
-            protein: Math.round((Number(it.protein) || 0) * 10) / 10,
-            carbs: Math.round((Number(it.carbs) || 0) * 10) / 10,
-            fats: Math.round((Number(it.fats) || 0) * 10) / 10,
-          }))
-        : [];
-
-      const totals: MealTotals = {
-        calories: parsed.totals?.calories
-          ? Math.round(Number(parsed.totals.calories))
-          : items.reduce((acc: number, i) => acc + i.calories, 0),
-        protein: parsed.totals?.protein
-          ? Math.round(Number(parsed.totals.protein) * 10) / 10
-          : Math.round(
-              items.reduce((acc: number, i) => acc + i.protein, 0) * 10
-            ) / 10,
-        carbs: parsed.totals?.carbs
-          ? Math.round(Number(parsed.totals.carbs) * 10) / 10
-          : Math.round(items.reduce((acc: number, i) => acc + i.carbs, 0) * 10) / 10,
-        fats: parsed.totals?.fats
-          ? Math.round(Number(parsed.totals.fats) * 10) / 10
-          : Math.round(items.reduce((acc: number, i) => acc + i.fats, 0) * 10) / 10,
-      };
-
-      const confidence = ["HIGH", "MEDIUM", "LOW"].includes(parsed.confidence)
-        ? (parsed.confidence as "HIGH" | "MEDIUM" | "LOW")
-        : "HIGH";
-
-      return {
-        model,
-        result: {
-          mealTitle: String(parsed.mealTitle || "Nutritious Indian Meal"),
-          confidence,
-          items,
-          totals,
-        },
-      };
-    } catch (err) {
-      console.warn(`[scan-meal] Error calling Gemini with ${model}:`, err);
+      const parsed = scanResultSchema.safeParse(JSON.parse(cleanJson));
+      if (parsed.success) {
+        return { model, result: parsed.data };
+      }
+    } catch {
+      console.warn(`[scan-meal] Could not analyze image with ${model}`);
     }
   }
 
@@ -495,7 +252,7 @@ export async function POST(request: NextRequest) {
 
     // 2. Rate limiting per authenticated user + IP
     const clientIp = getClientIp(request);
-    const rateLimit = checkRateLimit({
+    const rateLimit = await checkDistributedRateLimit({
       key: `mobile_scan_meal:${user.id}:${clientIp}`,
       maxRequests: 20,
       windowMs: 15 * 60 * 1000,
@@ -573,32 +330,23 @@ export async function POST(request: NextRequest) {
     const mimeType = imageValidation.mimeType;
     const normalizedBase64 = imageBuffer.toString("base64");
 
-    // 5. Attempt Gemini Vision AI scan if API key is present
-    const apiKey = process.env.GEMINI_API_KEY;
-    let rawResult: RawScanMealResult | null = null;
-    let source: "gemini" | "estimator_fallback" = "estimator_fallback";
-    let modelUsed: string | undefined;
-
-    if (apiKey) {
-      const geminiResponse = await callGeminiVision(
-        normalizedBase64,
-        mimeType,
-        apiKey
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    const scan = apiKey
+      ? await callGeminiVision(normalizedBase64, mimeType, apiKey)
+      : null;
+    if (!scan) {
+      return NextResponse.json(
+        {
+          success: false,
+          code: "SCAN_UNAVAILABLE",
+          error: "We couldn't analyze this photo. Your scan credit was saved. Try again later or log the meal manually.",
+        },
+        { status: apiKey ? 502 : 503 }
       );
-      if (geminiResponse) {
-        rawResult = geminiResponse.result;
-        modelUsed = geminiResponse.model;
-        source = "gemini";
-      }
     }
 
-    // 6. Intelligent fallback estimator if Gemini API key missing or failed
-    if (!rawResult) {
-      rawResult = getIntelligentFallback(normalizedBase64.substring(0, 100));
-      source = "estimator_fallback";
-    }
-
-    // 7. Record AI scan usage against user's active subscription quota
+    const { result: rawResult, model: modelUsed } = scan;
+    const source = "gemini";
     let scansRemaining = entitlements.aiScansRemaining;
     if (entitlements.subscriptionId) {
       const usageResult = await recordAiScanUsage(

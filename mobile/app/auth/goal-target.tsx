@@ -196,6 +196,8 @@ export default function GoalTargetScreen() {
   return (
     <View style={styles.container}>
       <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
         style={styles.container}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -203,6 +205,7 @@ export default function GoalTargetScreen() {
         {/* Navigation Bar */}
         <View style={styles.navBar}>
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.backButton}
             onPress={() => router.back()}
             activeOpacity={0.7}
@@ -252,6 +255,8 @@ export default function GoalTargetScreen() {
             </View>
             <View style={styles.unitToggleContainer}>
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ selected: weightUnit === 'kg' }}
                 style={[
                   styles.unitPill,
                   weightUnit === 'kg' && styles.unitPillActive,
@@ -268,6 +273,8 @@ export default function GoalTargetScreen() {
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ selected: weightUnit === 'lbs' }}
                 style={[
                   styles.unitPill,
                   weightUnit === 'lbs' && styles.unitPillActive,
@@ -288,12 +295,13 @@ export default function GoalTargetScreen() {
 
           <View style={styles.inputWrapper}>
             <TextInput
+              accessibilityLabel="Target weight"
               style={styles.bigInput}
               value={targetWeightInput}
               onChangeText={(val) => setTargetWeightInput(val.replace(/[^\d.]/g, '').slice(0, 5))}
               keyboardType="decimal-pad"
               placeholder="70"
-              placeholderTextColor="#9CA3AF"
+              placeholderTextColor="#606D7B"
             />
             <Text style={styles.bigInputSuffix}>{weightUnit}</Text>
           </View>
@@ -335,6 +343,8 @@ export default function GoalTargetScreen() {
               const isSelected = timelineDays === item.days;
               return (
                 <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
                   key={item.days}
                   style={[
                     styles.timelineCard,
@@ -401,6 +411,8 @@ export default function GoalTargetScreen() {
               const isSelected = pace === item.key;
               return (
                 <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
                   key={item.key}
                   style={[styles.paceRow, isSelected && styles.paceRowActive]}
                   onPress={() => {
@@ -498,6 +510,7 @@ export default function GoalTargetScreen() {
 
         {/* Continue Primary CTA */}
         <TouchableOpacity
+          accessibilityRole="button"
           style={styles.continueButton}
           onPress={handleContinue}
           activeOpacity={0.85}
@@ -734,7 +747,7 @@ const styles = StyleSheet.create({
   timelineDesc: {
     fontSize: 10,
     fontWeight: '500',
-    color: '#9CA3AF',
+    color: '#606D7B',
     marginTop: 3,
   },
   timelineDescActive: {

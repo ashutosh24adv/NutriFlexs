@@ -30,11 +30,12 @@ export default function NotFoundScreen() {
   return (
     <View style={styles.container}>
       <ActivityIndicator size="small" color={colors.primary} style={styles.spinner} />
-      <Text style={styles.title}>Redirecting you back to NutriFlexs</Text>
+      <Text style={styles.title}>Redirecting you back to NutriBooth</Text>
       <Text style={styles.subtitle}>
         The page you opened is unavailable or has moved.
       </Text>
       <TouchableOpacity
+        accessibilityRole="button"
         style={styles.button}
         onPress={() => router.replace(destination as any)}
         activeOpacity={0.85}

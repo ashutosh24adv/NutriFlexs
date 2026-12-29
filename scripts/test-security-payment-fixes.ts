@@ -39,6 +39,7 @@ interface DbState {
   coupons: Map<string, any>;
   orders: Map<string, any>;
   payments: Map<string, any>;
+  walletTransactions: Map<string, any>;
   rewardRedemptions: any[];
   subscriptionPlans: Map<string, any>;
   subscriptions: Map<string, any>;
@@ -58,6 +59,7 @@ function createInitialState(): DbState {
     coupons: new Map(),
     orders: new Map(),
     payments: new Map(),
+    walletTransactions: new Map(),
     rewardRedemptions: [],
     subscriptionPlans: new Map(),
     subscriptions: new Map(),
@@ -203,6 +205,15 @@ function matchCouponWhere(c: any, where: any): boolean {
 
 function buildPrismaMock() {
   const client: any = {
+    walletTransaction: {
+      create: async ({ data }: any) => {
+        if (dbState.walletTransactions.has(data.idempotencyKey)) {
+          throw Object.assign(new Error("Duplicate wallet entry"), { code: "P2002" });
+        }
+        dbState.walletTransactions.set(data.idempotencyKey, data);
+        return data;
+      },
+    },
     user: {
       findUnique: async ({ where }: any) => {
         if (where.id) return dbState.users.get(where.id) ?? null;
@@ -487,6 +498,7 @@ function buildPrismaMock() {
         const snapshotOrders = new Map(
           Array.from(dbState.orders.entries()).map(([k, v]) => [k, { ...v }])
         );
+        const snapshotLedger = new Map(dbState.walletTransactions);
         const snapshotPayments = new Map(
           Array.from(dbState.payments.entries()).map(([k, v]) => [k, { ...v }])
         );
@@ -502,6 +514,7 @@ function buildPrismaMock() {
           dbState.users = snapshotUsers;
           dbState.coupons = snapshotCoupons;
           dbState.orders = snapshotOrders;
+          dbState.walletTransactions = snapshotLedger;
           dbState.payments = snapshotPayments;
           dbState.subscriptions = snapshotSubs;
           dbState.subscriptionPayments = snapshotSubPays;
@@ -822,6 +835,16 @@ async function runTests() {
   ]);
   assert.equal(v1.status, 200);
   assert.equal(v2.status, 200);
+  assert.deepEqual([...dbState.walletTransactions.values()], [{
+    userId: "user-a",
+    type: "ORDER_DEBIT",
+    referenceType: "ORDER",
+    referenceId: orderId1,
+    amount: -100,
+    balanceBefore: 500,
+    balanceAfter: 400,
+    idempotencyKey: `ORDER_DEBIT:${orderId1}`,
+  }], "Concurrent verification must post exactly one debit");
   assert.equal(
     dbState.users.get("user-a").passBalance,
     400,
@@ -907,6 +930,7 @@ async function runTests() {
     /Insufficient wallet balance/i
   );
   assert.equal(dbState.users.get("user-a").passBalance, 400, "Balance must never go negative");
+  assert.equal(dbState.walletTransactions.size, 1, "Rejected payments must not post debits");
   assert.equal(dbState.orders.get("ord-overdraft").paymentStatus, "PENDING", "Order must roll back to PENDING");
 
   // =========================================================================
@@ -944,6 +968,16 @@ async function runTests() {
   const wcSuccess = wc1.status === 200 ? await wc1.json() : await wc2.json();
   assert.equal(wcSuccess.order.discount, 60, "wallet-checkout must enforce maxDiscount=60");
   assert.equal(wcSuccess.walletUsed, 240);
+  assert.deepEqual([...dbState.walletTransactions.values()], [{
+    userId: "user-b",
+    type: "ORDER_DEBIT",
+    referenceType: "ORDER",
+    referenceId: wcSuccess.orderId,
+    amount: -240,
+    balanceBefore: 1000,
+    balanceAfter: 760,
+    idempotencyKey: `ORDER_DEBIT:${wcSuccess.orderId}`,
+  }], "Only the successful checkout posts a debit");
   assert.equal(dbState.users.get("user-b").passBalance, 760);
   assert.equal(dbState.fuelPointCalls.includes(wcSuccess.orderId), true, "wallet-checkout must award FuelPoints");
 
@@ -965,8 +999,21 @@ async function runTests() {
   ]);
   const osFulfilled = osResults.filter((r) => r.status === "fulfilled");
   const osRejected = osResults.filter((r) => r.status === "rejected");
-  assert.equal(osFulfilled.length, 1, "Only 1 concurrent createOrder may claim single-use coupon");
-  assert.equal(osRejected.length, 1);
+  assert.equal(osFulfilled.length, 2);
+  assert.equal(osRejected.length, 0);
+  assert.equal(dbState.coupons.get("SINGLE50").usageCount, 0, "Unpaid orders do not burn coupons");
+  const captures = await Promise.allSettled(osFulfilled.map(async result => {
+    const { order, payment } = result.value;
+    const paymentId = "pay_" + order.id;
+    return paymentService.verifyAndCompletePayment({
+      orderId: order.id,
+      razorpayOrderId: payment.razorpayOrderId,
+      razorpayPaymentId: paymentId,
+      razorpaySignature: signRazorpay(payment.razorpayOrderId, paymentId),
+    });
+  }));
+  assert.equal(captures.filter(r => r.status === "fulfilled").length, 1);
+  assert.equal(dbState.coupons.get("SINGLE50").usageCount, 1);
 
   // =========================================================================
   // 4. Mobile Coupon Validation: Ownership & Rate Limit

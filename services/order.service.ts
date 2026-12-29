@@ -88,7 +88,6 @@ export async function createOrder(params: CreateOrderParams) {
 
   let discount = 0;
   let couponId: string | undefined = undefined;
-  let couponUsageLimit: number | null = null;
   let trainerId: string | undefined = undefined;
 
   // 3. Server-side coupon discount calculation with strict ownership, expiry & single-use checks
@@ -113,7 +112,6 @@ export async function createOrder(params: CreateOrderParams) {
       subtotal >= coupon.minOrderAmount
     ) {
       couponId = coupon.id;
-      couponUsageLimit = coupon.usageLimit;
       if (coupon.discountType === "PERCENTAGE") {
         const calculatedDiscount = (subtotal * coupon.discountValue) / 100;
         discount = coupon.maxDiscount
@@ -154,30 +152,13 @@ export async function createOrder(params: CreateOrderParams) {
   // 5. Create Razorpay Payment order
   const rzpOrder = await createRazorpayOrder(finalAmount, orderId, {
     purpose: "ORDER",
+    deferCouponUsage: "true",
     orderId,
     userId,
   });
 
-  // 6. Atomically increment coupon usage (enforcing usageLimit), create Order & Payment
+  // 6. Reserve no coupon uses until payment capture.
   const { order, payment } = await prisma.$transaction(async (tx) => {
-    if (couponId) {
-      const couponUpdated = await tx.coupon.updateMany({
-        where: {
-          id: couponId,
-          isActive: true,
-          OR: [
-            { usageLimit: null },
-            ...(couponUsageLimit !== null ? [{ usageCount: { lt: couponUsageLimit } }] : []),
-          ],
-        },
-        data: { usageCount: { increment: 1 } },
-      });
-
-      if (couponUpdated.count === 0) {
-        throw new Error("Coupon usage limit reached or coupon is no longer active.");
-      }
-    }
-
     const createdOrder = await tx.order.create({
       data: {
         id: orderId,
@@ -212,20 +193,13 @@ export async function createOrder(params: CreateOrderParams) {
       },
     });
 
-    if (couponId) {
-      await tx.rewardRedemption.updateMany({
-        where: { couponId, userId, status: "ACTIVE" },
-        data: { status: "USED", usedAt: new Date(), orderId: createdOrder.id },
-      });
-    }
-
     const createdPayment = await tx.payment.create({
       data: {
         orderId: createdOrder.id,
         razorpayOrderId: rzpOrder.id,
         amount: finalAmount,
         status: PaymentStatus.PENDING,
-        method: "RAZORPAY",
+        method: couponId ? "RAZORPAY_DEFERRED_COUPON" : "RAZORPAY",
       },
     });
 

@@ -5,10 +5,13 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
+  KeyboardAvoidingView,
+  Platform,
   StyleSheet,
   ActivityIndicator,
   Alert,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import {
   Mail,
@@ -30,6 +33,7 @@ import {
 
 export default function LoginScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const searchParams = useLocalSearchParams<{ redirect?: string }>();
   const redirectParam = searchParams.redirect || 'track';
 
@@ -153,7 +157,7 @@ export default function LoginScreen() {
         name: rawUser.name || 'Nutri Member',
         email: rawUser.email || (isEmail ? emailOrPhone.trim().toLowerCase() : `${emailOrPhone.trim()}@nutriflex.fit`),
         phone: rawUser.phone || (!isEmail ? emailOrPhone.trim() : ''),
-        membershipTier: rawUser.membershipTier || 'PRO',
+        membershipTier: rawUser.membershipTier || 'MEMBER',
         homeKiosk: rawUser.homeKiosk || undefined,
         passBalance: rawUser.passBalance ?? 0,
         memberCode: rawUser.memberCode,
@@ -205,8 +209,13 @@ export default function LoginScreen() {
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={insets.top}
+    >
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         style={styles.container}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -214,6 +223,7 @@ export default function LoginScreen() {
         {/* Navigation Bar */}
         <View style={styles.navBar}>
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.backButton}
             onPress={() => {
               if (typeof (router as any).canGoBack === 'function' && (router as any).canGoBack()) {
@@ -233,7 +243,7 @@ export default function LoginScreen() {
         <View style={styles.header}>
           <View style={styles.brandRow}>
             <View style={styles.brandDot} />
-            <Text style={styles.brandWordmark}>NUTRIFLEXS</Text>
+            <Text style={styles.brandWordmark}>NUTRIBOOTH</Text>
           </View>
           <Text style={styles.title}>Welcome Back</Text>
           <Text style={styles.subtitle}>
@@ -245,7 +255,7 @@ export default function LoginScreen() {
         {errorMessage && (
           <View style={styles.errorBanner}>
             <AlertCircle size={18} color="#EF4444" />
-            <Text style={styles.errorText}>{errorMessage}</Text>
+            <Text accessibilityLiveRegion="polite" style={styles.errorText}>{errorMessage}</Text>
           </View>
         )}
 
@@ -263,11 +273,12 @@ export default function LoginScreen() {
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Email or Phone</Text>
             <View style={styles.inputWrapper}>
-              <Mail size={18} color="#9CA3AF" style={styles.inputIcon} />
+              <Mail size={18} color="#606D7B" style={styles.inputIcon} />
               <TextInput
+                accessibilityLabel="Email or phone number"
                 style={styles.input}
-                placeholder="member@nutriflex.fit or mobile number"
-                placeholderTextColor="#9CA3AF"
+                placeholder="member@example.com or mobile number"
+                placeholderTextColor="#606D7B"
                 value={emailOrPhone}
                 onChangeText={setEmailOrPhone}
                 keyboardType="email-address"
@@ -281,17 +292,24 @@ export default function LoginScreen() {
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Password</Text>
             <View style={styles.inputWrapper}>
-              <Lock size={18} color="#9CA3AF" style={styles.inputIcon} />
+              <Lock size={18} color="#606D7B" style={styles.inputIcon} />
               <TextInput
+                accessibilityLabel="Password"
                 style={[styles.input, { paddingRight: 44 }]}
                 placeholder="Enter your password"
-                placeholderTextColor="#9CA3AF"
+                placeholderTextColor="#606D7B"
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry={!showPassword}
+                returnKeyType="done"
+                onSubmitEditing={() => {
+                  if (!loading) void handleLogin();
+                }}
                 autoCapitalize="none"
               />
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? "Hide password" : "Show password"}
                 style={styles.eyeButton}
                 onPress={() => setShowPassword(!showPassword)}
                 hitSlop={10}
@@ -308,6 +326,8 @@ export default function LoginScreen() {
           {/* Remember me row */}
           <View style={styles.rememberRow}>
             <TouchableOpacity
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: rememberMe }}
               style={styles.checkboxTouch}
               onPress={() => {
                 triggerHaptic('selection');
@@ -327,6 +347,8 @@ export default function LoginScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ disabled: forgotLoading }}
               onPress={handleForgotPassword}
               disabled={forgotLoading}
             >
@@ -337,8 +359,25 @@ export default function LoginScreen() {
           </View>
         </View>
 
+        {/* Footer: Don't have an account? Sign Up */}
+        <View style={styles.footerRow}>
+          <Text style={styles.footerText}>Don't have an account? </Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            onPress={() => {
+              triggerHaptic('selection');
+              router.push(`/auth/signup?redirect=${redirectParam}`);
+            }}
+          >
+            <Text style={styles.signupLink}>Sign Up</Text>
+          </TouchableOpacity>
+        </View>
+      <View style={{ paddingHorizontal: 0, paddingTop: 8, paddingBottom: Math.max(12, insets.bottom) }}>
         {/* Primary CTA: Sign In */}
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityState={{ disabled: loading, busy: loading }}
+          accessibilityLabel="Sign in"
           style={[styles.submitButton, loading && styles.submitButtonDisabled]}
           onPress={handleLogin}
           disabled={loading}
@@ -353,21 +392,9 @@ export default function LoginScreen() {
             </View>
           )}
         </TouchableOpacity>
-
-        {/* Footer: Don't have an account? Sign Up */}
-        <View style={styles.footerRow}>
-          <Text style={styles.footerText}>Don't have an account? </Text>
-          <TouchableOpacity
-            onPress={() => {
-              triggerHaptic('selection');
-              router.push(`/auth/signup?redirect=${redirectParam}`);
-            }}
-          >
-            <Text style={styles.signupLink}>Sign Up</Text>
-          </TouchableOpacity>
-        </View>
+      </View>
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -379,7 +406,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 12,
-    paddingBottom: 48,
+    paddingBottom: 16,
   },
   navBar: {
     flexDirection: 'row',
@@ -414,7 +441,7 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   brandWordmark: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
     letterSpacing: 1.2,
     color: '#2F7D16',
@@ -547,7 +574,7 @@ const styles = StyleSheet.create({
   submitButton: {
     backgroundColor: '#2F7D16',
     borderRadius: 12,
-    height: 52,
+    minHeight: 52,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#2F7D16',
@@ -555,7 +582,6 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 8,
     elevation: 3,
-    marginBottom: 16,
   },
   submitButtonDisabled: {
     opacity: 0.7,

@@ -438,7 +438,7 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = React.memo(({
   }, [value, quietZone]);
 
   return (
-    <Svg width={size} height={size} viewBox={`0 0 ${totalModules} ${totalModules}`}>
+    <Svg accessible accessibilityRole="image" accessibilityLabel="Order pickup QR code" width={size} height={size} viewBox={`0 0 ${totalModules} ${totalModules}`}>
       <Rect x={0} y={0} width={totalModules} height={totalModules} fill={bgColor} />
       {runs.map((run, idx) => (
         <Rect

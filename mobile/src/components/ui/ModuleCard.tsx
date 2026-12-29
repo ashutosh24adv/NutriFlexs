@@ -21,6 +21,7 @@ export const ModuleCard: React.FC<ModuleCardProps> = React.memo(
 
     return (
       <TouchableOpacity
+        accessibilityRole="button"
         activeOpacity={0.82}
         onPress={onPress}
         accessibilityLabel={`${title}: ${subtitle}`}

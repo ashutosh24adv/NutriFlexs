@@ -326,6 +326,13 @@ export async function apiRequest<T = any>(
       : undefined;
 
   let response: any = null;
+  if (sentAuthHeader) {
+    const trusted = new Set(getCandidateApiUrls('/').map(url => new URL(url).origin));
+    if (candidateUrls.some(url => !trusted.has(new URL(url).origin))) {
+      throw new Error('Untrusted API origin');
+    }
+  }
+
   let activeUrl = candidateUrls[0] || endpoint;
   let lastNetErr: any = null;
 

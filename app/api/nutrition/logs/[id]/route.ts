@@ -38,7 +38,7 @@ export async function PUT(
   } catch (error: any) {
     console.error("Error updating food log entry:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to update food log entry" },
+      { success: false, error: "Failed to update food log entry" },
       { status: 400 }
     );
   }
@@ -66,7 +66,7 @@ export async function DELETE(
   } catch (error: any) {
     console.error("Error deleting food log entry:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to delete food log entry" },
+      { success: false, error: "Failed to delete food log entry" },
       { status: 400 }
     );
   }

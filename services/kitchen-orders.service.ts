@@ -1,3 +1,5 @@
+import { fetchRazorpayPayment, refundRazorpayPayment } from "@/lib/razorpay";
+import { recordWalletChange } from "@/lib/wallet-ledger";
 import { prisma, withDbRetry } from "@/lib/prisma";
 import { OrderStatus, KitchenMovementType, PaymentStatus } from "@prisma/client";
 import { syncCompletedOrderToNutritionDiary } from "@/services/nutrition.service";
@@ -236,6 +238,11 @@ export async function updateKitchenOrderStatusWithInventory(params: {
     const shouldMarkRefunded =
       newStatus === OrderStatus.CANCELLED && order.paymentStatus === PaymentStatus.PAID;
 
+    // A gateway payment stays PAID until a signed refund.processed event arrives.
+    const gatewayPaymentId = shouldMarkRefunded ? order.payment?.razorpayPaymentId : null;
+    if (shouldMarkRefunded && !gatewayPaymentId && /RAZORPAY|ONLINE|PARTIAL_WALLET/.test(normalizedMethod)) {
+      throw new Error("Missing payment reference. Reconcile payment before cancellation.");
+    }
     let walletRefundAmount = 0;
     if (shouldMarkRefunded) {
       if (order.paymentMethod === "WALLET" || order.payment?.method === "WALLET") {
@@ -265,7 +272,7 @@ export async function updateKitchenOrderStatusWithInventory(params: {
       },
       data: {
         status: newStatus,
-        ...(shouldMarkRefunded ? { paymentStatus: PaymentStatus.REFUNDED } : {}),
+        ...(shouldMarkRefunded && !gatewayPaymentId ? { paymentStatus: PaymentStatus.REFUNDED } : {}),
       },
     });
 
@@ -435,7 +442,7 @@ export async function updateKitchenOrderStatusWithInventory(params: {
 
     // 3. Refund Payment & Wallet passBalance atomically if cancelling a PAID order
     if (shouldMarkRefunded) {
-      await tx.payment.updateMany({
+      if (!gatewayPaymentId) await tx.payment.updateMany({
         where: { orderId: order.id, status: PaymentStatus.PAID },
         data: { status: PaymentStatus.REFUNDED },
       });
@@ -446,6 +453,12 @@ export async function updateKitchenOrderStatusWithInventory(params: {
           data: {
             passBalance: { increment: walletRefundAmount },
           },
+        });
+        await recordWalletChange(tx, {
+          userId: order.userId,
+          type: "REFUND",
+          referenceId: order.id,
+          amount: walletRefundAmount,
         });
       }
     }
@@ -465,6 +478,7 @@ export async function updateKitchenOrderStatusWithInventory(params: {
       order: updatedOrder,
       previousStatus: prevStatus,
       newStatus,
+      gatewayPaymentId,
       walletRefunded: walletRefundAmount,
     };
   }, { maxWait: 15000, timeout: 30000 });
@@ -477,5 +491,16 @@ export async function updateKitchenOrderStatusWithInventory(params: {
     }
   }
 
+  // A repeated cancellation can retry a failed provider request without replaying wallet credits.
+  if (newStatus === OrderStatus.CANCELLED) {
+    const paymentId = "payment" in txResult.order && txResult.order.paymentStatus === PaymentStatus.PAID
+      ? txResult.order.payment?.razorpayPaymentId : txResult.gatewayPaymentId;
+    if (paymentId) {
+      const payment = await fetchRazorpayPayment(paymentId);
+      if (payment.status === "captured" && payment.amount > (payment.amount_refunded || 0)) {
+        await refundRazorpayPayment(paymentId, { receipt: orderId, notes: { orderId } });
+      }
+    }
+  }
   return txResult;
 }

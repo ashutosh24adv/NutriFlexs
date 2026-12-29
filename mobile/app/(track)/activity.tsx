@@ -12,9 +12,11 @@ import {
 } from 'react-native';
 import * as Linking from 'expo-linking';
 import { Ionicons } from '@expo/vector-icons';
+import { colors } from '../../src/theme/colors';
 import { typography } from '../../src/theme/typography';
 import { spacing } from '../../src/theme/spacing';
 import { radii } from '../../src/theme/radii';
+import { ActivityChart } from '../../src/components/ui/ActivityChart';
 import { useHealthSync } from '../../src/hooks/useHealthSync';
 import { HealthTelemetry } from '../../src/services/healthSync';
 
@@ -33,6 +35,7 @@ function formatRelativeSyncTime(timestamp?: string | number | Date): string {
 export default function TrackActivityScreen() {
   const {
     telemetry,
+    history7Days,
     hasPermissions,
     syncHistory,
     isSyncing: hookIsSyncing,
@@ -132,6 +135,7 @@ export default function TrackActivityScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
+        <ActivityChart history7Days={history7Days} hasPermissions={hasPermissions} />
         {/* Header */}
         <View style={styles.header}>
           <View style={styles.headerTitleRow}>
@@ -152,9 +156,9 @@ export default function TrackActivityScreen() {
           <View style={styles.toastBanner}>
             <View style={styles.toastBannerLeft}>
               <Ionicons name="checkmark-circle" size={16} color="#059669" style={{ marginRight: 8 }} />
-              <Text style={styles.toastText}>{toastMessage}</Text>
+              <Text accessibilityLiveRegion="polite" style={styles.toastText}>{toastMessage}</Text>
             </View>
-            <TouchableOpacity onPress={() => setToastMessage(null)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Dismiss message" onPress={() => setToastMessage(null)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
               <Text style={styles.toastDismiss}>✕</Text>
             </TouchableOpacity>
           </View>
@@ -168,6 +172,9 @@ export default function TrackActivityScreen() {
               <Text style={styles.sectionTitle}>Today's Activity</Text>
             </View>
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ disabled: isSyncActive }}
+              accessibilityLabel="Sync activity"
               activeOpacity={0.8}
               onPress={handleManualSync}
               disabled={isSyncActive}
@@ -187,6 +194,7 @@ export default function TrackActivityScreen() {
           <View style={styles.telemetryGrid}>
             {/* Steps Tile */}
             <TouchableOpacity
+              accessibilityRole="button"
               activeOpacity={0.8}
               onPress={() => {
                 if (!hasPermissions) handleConnectPlatform();
@@ -213,6 +221,7 @@ export default function TrackActivityScreen() {
 
             {/* Active Calories Burned Tile */}
             <TouchableOpacity
+              accessibilityRole="button"
               activeOpacity={0.8}
               onPress={() => {
                 if (!hasPermissions) handleConnectPlatform();
@@ -235,6 +244,7 @@ export default function TrackActivityScreen() {
 
             {/* Heart Rate Tile (Avg & Resting) */}
             <TouchableOpacity
+              accessibilityRole="button"
               activeOpacity={0.8}
               onPress={() => {
                 if (!hasPermissions) handleConnectPlatform();
@@ -261,6 +271,7 @@ export default function TrackActivityScreen() {
 
             {/* Distance Tile */}
             <TouchableOpacity
+              accessibilityRole="button"
               activeOpacity={0.8}
               onPress={() => {
                 if (!hasPermissions) handleConnectPlatform();
@@ -339,6 +350,8 @@ export default function TrackActivityScreen() {
             <View style={styles.platformActionRow}>
               {!hasPermissions ? (
                 <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: isConnecting }}
                   activeOpacity={0.85}
                   onPress={handleConnectPlatform}
                   disabled={isConnecting}
@@ -361,6 +374,7 @@ export default function TrackActivityScreen() {
               )}
 
               <TouchableOpacity
+                accessibilityRole="button"
                 activeOpacity={0.8}
                 onPress={handleOpenSettings}
                 style={styles.openSettingsBtn}
@@ -382,6 +396,9 @@ export default function TrackActivityScreen() {
                   <View style={styles.platformTitleRow}>
                     <Text style={styles.platformName}>Samsung Health</Text>
                     <Switch
+                      accessibilityRole="switch"
+                      accessibilityState={{ checked: hasPermissions }}
+                      accessibilityLabel="Health sync"
                       value={hasPermissions}
                       onValueChange={() => {
                         if (!hasPermissions) {
@@ -391,7 +408,7 @@ export default function TrackActivityScreen() {
                         }
                       }}
                       trackColor={{ false: '#E5E7E2', true: '#C6DED4' }}
-                      thumbColor={hasPermissions ? '#2F7D16' : '#9CA3AF'}
+                      thumbColor={hasPermissions ? '#2F7D16' : '#606D7B'}
                     />
                   </View>
                   <Text style={styles.platformDesc}>
@@ -403,10 +420,11 @@ export default function TrackActivityScreen() {
               <View style={styles.platformActionRow}>
                 <View style={[styles.leftTextContainer, { flex: 1, paddingRight: 8, minWidth: 140 }]}>
                   <Text style={styles.packageHint} numberOfLines={1} ellipsizeMode="tail">
-                    com.sec.android.app.shealth
+                    Samsung Health
                   </Text>
                 </View>
                 <TouchableOpacity
+                  accessibilityRole="button"
                   activeOpacity={0.8}
                   onPress={handleOpenSettings}
                   style={[styles.textActionLink, { flexShrink: 0 }]}
@@ -459,7 +477,7 @@ export default function TrackActivityScreen() {
             </View>
           ) : (
             <View style={styles.emptyWorkoutsCard}>
-              <Ionicons name="barbell-outline" size={22} color="#9CA3AF" style={{ marginBottom: 6 }} />
+              <Ionicons name="barbell-outline" size={22} color="#606D7B" style={{ marginBottom: 6 }} />
               <Text style={styles.emptyWorkoutsText}>
                 No workout sessions logged today yet.
               </Text>
@@ -495,7 +513,7 @@ export default function TrackActivityScreen() {
                     <View
                       style={[
                         styles.historyDot,
-                        isConfirmed ? styles.dotGreen : styles.dotAmber,
+                        isConfirmed ? styles.dotGreen : isFailed ? styles.dotError : styles.dotAmber,
                       ]}
                     />
                   </View>
@@ -504,8 +522,8 @@ export default function TrackActivityScreen() {
                       <Text style={styles.historyTimestamp}>
                         {new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </Text>
-                      <View style={styles.syncStatusPill}>
-                        <Text style={styles.syncStatusPillText}>
+                      <View style={[styles.syncStatusPill, isFailed && styles.syncStatusPillFailed]}>
+                        <Text style={[styles.syncStatusPillText, isFailed && styles.syncStatusPillTextFailed]}>
                           {isFailed ? 'Failed' : isConfirmed ? `Synced • ${relTime}` : relTime}
                         </Text>
                       </View>
@@ -517,7 +535,7 @@ export default function TrackActivityScreen() {
             })
           ) : (
             <View style={styles.emptyHistoryCard}>
-              <Ionicons name="cloud-upload-outline" size={20} color="#9CA3AF" style={{ marginBottom: 6 }} />
+              <Ionicons name="cloud-upload-outline" size={20} color="#606D7B" style={{ marginBottom: 6 }} />
               <Text style={styles.emptyHistoryText}>
                 No sync events yet. Tap 'Sync Now' to sync your activity data.
               </Text>
@@ -802,7 +820,7 @@ const styles = StyleSheet.create({
   packageHint: {
     fontSize: 10,
     fontFamily: typography.fontFamilies.mono,
-    color: '#9CA3AF',
+    color: '#606D7B',
   },
   textActionLink: {
     paddingVertical: 4,
@@ -951,6 +969,9 @@ const styles = StyleSheet.create({
   dotAmber: {
     backgroundColor: '#F59E0B',
   },
+  dotError: {
+    backgroundColor: colors.status.error,
+  },
   historyTopLine: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -967,10 +988,16 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: radii.pill,
   },
+  syncStatusPillFailed: {
+    backgroundColor: colors.status.errorBg,
+  },
   syncStatusPillText: {
     fontSize: 9,
     fontFamily: typography.fontFamilies.bold,
     color: '#2F7D16',
+  },
+  syncStatusPillTextFailed: {
+    color: colors.status.error,
   },
   historySummary: {
     fontSize: 11,
@@ -981,7 +1008,7 @@ const styles = StyleSheet.create({
   historyRowId: {
     fontSize: 9,
     fontFamily: typography.fontFamilies.mono,
-    color: '#9CA3AF',
+    color: '#606D7B',
     marginTop: 1,
   },
   emptyHistoryCard: {

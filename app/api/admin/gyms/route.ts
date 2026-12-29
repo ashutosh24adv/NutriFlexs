@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error("Admin create gym error:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to create partner gym" },
+      { success: false, error: "Failed to create partner gym" },
       { status: 500 }
     );
   }

@@ -11,6 +11,7 @@ import { useRouter } from 'expo-router';
 import { Zap, ChevronRight } from 'lucide-react-native';
 import { useAuthStore } from '../../store/useAuthStore';
 import { fetchRewardsBalance } from '../../services/rewardsService';
+import { colors } from '../../theme/colors';
 
 interface FuelPointsBannerProps {
   refreshKey?: number | string;
@@ -44,6 +45,7 @@ export const FuelPointsBanner: React.FC<FuelPointsBannerProps> = React.memo(
 
     return (
       <TouchableOpacity
+        accessibilityRole="button"
         activeOpacity={0.85}
         onPress={() => router.push('/rewards')}
         style={[styles.card, style]}
@@ -84,10 +86,10 @@ export const FuelPointsBanner: React.FC<FuelPointsBannerProps> = React.memo(
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#F3F7EE',
+    backgroundColor: colors.surface,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#E5E7E2',
+    borderColor: colors.border,
     paddingVertical: 11,
     paddingHorizontal: 14,
     flexDirection: 'row',

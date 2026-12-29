@@ -101,7 +101,7 @@ export async function PATCH(
   } catch (error: any) {
     console.error("[API Admin Dietary PATCH] Error:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to update product dietary classification" },
+      { success: false, error: "Failed to update product dietary classification" },
       { status: 500 }
     );
   }

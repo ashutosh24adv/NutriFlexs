@@ -12,7 +12,8 @@ export interface WaterTrackerProps {
   currentMl?: number;
   goalMl?: number;
   onLogWater?: (amountMl: number) => void;
-  onAddWater?: (amountMl: number) => void;
+  onAddWater?: (amountMl: number) => void | Promise<void>;
+  onSetGoal?: () => void;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -21,17 +22,19 @@ export interface WaterTrackerProps {
  * Specification:
  * - Compact height card (~90-110px).
  * - Header: Soft blue droplet icon circle + "Water Intake" title + "Daily Hydration" subtitle + Percentage badge pill.
- * - Middle: "0 / 3,000 ml" bold readout + "3,000 ml left" muted + continuous 6px rounded progress bar (#E0F2FE track, #0284C7 fill).
+ * - Middle: "0 / 3,000 ml" bold readout + "3,000 ml left" muted + continuous 6px rounded progress bar (#E0F2FE track, #0369A1 fill).
  * - Bottom: Two clean 1-tap quick add buttons side by side: "+ 250 ml (Glass)" & "+ 500 ml (Bottle)".
  * - Strictly preserves all props and standalone backend persistence logic.
  */
 export const WaterTracker: React.FC<WaterTrackerProps> = ({
   currentMl = 0,
-  goalMl = 3000,
+  goalMl = 0,
   onLogWater,
   onAddWater,
+  onSetGoal,
   style,
 }) => {
+  const [saving, setSaving] = useState(false);
   const [consumedMl, setConsumedMl] = useState(currentMl);
 
   useEffect(() => {
@@ -39,12 +42,18 @@ export const WaterTracker: React.FC<WaterTrackerProps> = ({
   }, [currentMl]);
 
   const handleAdd = async (amount: number) => {
-    const nextVal = consumedMl + amount;
+    if (saving) return;
+    const nextVal = Math.max(0, consumedMl + amount);
     setConsumedMl(nextVal);
 
     // If a parent handler is provided, delegate to it and DO NOT send a duplicate HTTP request
     if (onAddWater) {
-      onAddWater(amount);
+      setSaving(true);
+      try {
+        await onAddWater(amount);
+      } finally {
+        setSaving(false);
+      }
       return;
     }
     if (onLogWater) {
@@ -79,8 +88,8 @@ export const WaterTracker: React.FC<WaterTrackerProps> = ({
     }
   };
 
-  const progressPercent = goalMl > 0 ? Math.min(100, Math.max(0, (consumedMl / goalMl) * 100)) : 0;
-  const displayPercent = goalMl > 0 ? Math.round((consumedMl / goalMl) * 100) : 0;
+  const hasGoal = Number.isFinite(goalMl) && goalMl > 0;
+  const progressPercent = hasGoal ? (consumedMl / goalMl) * 100 : 0;
   const remainingMl = Math.max(0, goalMl - consumedMl);
 
   return (
@@ -89,7 +98,7 @@ export const WaterTracker: React.FC<WaterTrackerProps> = ({
       <View style={styles.headerRow}>
         <View style={styles.headerLeft}>
           <View style={styles.iconCircle}>
-            <Ionicons name="water" size={15} color="#0284C7" />
+            <Ionicons name="water" size={15} color="#0369A1" />
           </View>
           <View style={styles.titleContainer}>
             <Text style={styles.cardTitle}>Water Intake</Text>
@@ -97,52 +106,74 @@ export const WaterTracker: React.FC<WaterTrackerProps> = ({
           </View>
         </View>
 
-        <View style={styles.percentBadge}>
-          <Text style={styles.percentText}>{displayPercent}%</Text>
-        </View>
+        {hasGoal ? (
+          <View style={styles.percentBadge}>
+            <Text style={styles.percentText}>{Math.round(progressPercent)}%</Text>
+          </View>
+        ) : onSetGoal ? (
+          <TouchableOpacity accessibilityRole="button" onPress={onSetGoal} hitSlop={10}>
+            <Text style={styles.quickAddText}>Set daily goal</Text>
+          </TouchableOpacity>
+        ) : (
+          <Text style={styles.remainingText}>No daily goal set</Text>
+        )}
       </View>
 
-      {/* Middle Readout Row */}
       <View style={styles.readoutRow}>
-        <View style={styles.readoutLeft}>
-          <Text style={styles.currentText}>{consumedMl.toLocaleString()}</Text>
-          <Text style={styles.goalText}> / {goalMl.toLocaleString()} ml</Text>
-        </View>
-        <Text style={styles.remainingText}>
-          {remainingMl > 0
-            ? `${remainingMl.toLocaleString()} ml left`
-            : 'Goal achieved! 🎉'}
+        <Text accessibilityLiveRegion="polite" style={styles.currentText}>
+          {consumedMl.toLocaleString()}
+          <Text style={styles.goalText}>{hasGoal ? ` / ${goalMl.toLocaleString()} ml` : ' ml'}</Text>
         </Text>
+        {hasGoal && (
+          <Text style={styles.remainingText}>
+            {remainingMl > 0 ? `${remainingMl.toLocaleString()} ml left` : 'Goal achieved! 🎉'}
+          </Text>
+        )}
       </View>
 
-      {/* Smooth Animated Progress Bar */}
-      <ProgressBar
-        progress={progressPercent}
-        height={6}
-        color="#0284C7"
-        trackColor="#E0F2FE"
-        style={{ marginBottom: 10 }}
-      />
+      {hasGoal && (
+        <ProgressBar
+          progress={progressPercent}
+          height={6}
+          color="#0369A1"
+          trackColor="#E0F2FE"
+          style={{ marginBottom: 10 }}
+        />
+      )}
 
-      {/* Bottom 1-Tap Quick Add Row */}
       <View style={styles.quickAddRow}>
+        {consumedMl >= 250 && (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Remove 250 millilitres of water"
+            disabled={saving}
+            onPress={() => handleAdd(-250)}
+            style={styles.quickAddBtn}
+          >
+            <Text style={styles.quickAddText}>− 250 ml</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity
+          accessibilityRole="button"
+          disabled={saving}
           activeOpacity={0.7}
           onPress={() => handleAdd(250)}
           style={styles.quickAddBtn}
         >
-          <Ionicons name="water-outline" size={14} color="#0284C7" style={styles.btnIcon} />
+          <Ionicons name="water-outline" size={14} color="#0369A1" style={styles.btnIcon} />
           <Text style={styles.quickAddText}>
             + 250 ml <Text style={styles.quickAddSubtext}>(Glass)</Text>
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
+          accessibilityRole="button"
+          disabled={saving}
           activeOpacity={0.7}
           onPress={() => handleAdd(500)}
           style={styles.quickAddBtn}
         >
-          <Ionicons name="water" size={14} color="#0284C7" style={styles.btnIcon} />
+          <Ionicons name="water" size={14} color="#0369A1" style={styles.btnIcon} />
           <Text style={styles.quickAddText}>
             + 500 ml <Text style={styles.quickAddSubtext}>(Bottle)</Text>
           </Text>
@@ -212,7 +243,7 @@ const styles = StyleSheet.create({
   percentText: {
     fontSize: 11,
     fontWeight: typography.weights.bold,
-    color: '#0284C7',
+    color: '#0369A1',
   },
   readoutRow: {
     flexDirection: 'row',
@@ -249,7 +280,7 @@ const styles = StyleSheet.create({
   },
   progressBarFill: {
     height: '100%',
-    backgroundColor: '#0284C7',
+    backgroundColor: '#0369A1',
     borderRadius: 3,
   },
   quickAddRow: {
@@ -265,8 +296,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#BAE6FD',
     borderRadius: 10,
+    minHeight: 48,
     paddingVertical: 7,
-    paddingHorizontal: 8,
+    paddingHorizontal: 4,
   },
   btnIcon: {
     marginRight: 5,
@@ -274,7 +306,8 @@ const styles = StyleSheet.create({
   quickAddText: {
     fontSize: 12,
     fontWeight: typography.weights.semiBold,
-    color: '#0284C7',
+    color: '#0369A1',
+    flexShrink: 1,
     letterSpacing: -0.1,
   },
   quickAddSubtext: {

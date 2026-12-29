@@ -1,3 +1,4 @@
+import { recordWalletChange } from "@/lib/wallet-ledger";
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
@@ -259,6 +260,7 @@ export async function POST(req: NextRequest) {
           status: OrderStatus.CONFIRMED,
           paymentStatus: PaymentStatus.PAID,
           paymentMethod: "WALLET",
+          walletUsed,
           subtotal: subtotal || finalAmount,
           discount,
           totalAmount: finalAmount,
@@ -286,6 +288,15 @@ export async function POST(req: NextRequest) {
           payment: true,
         },
       });
+
+      if (walletUsed > 0) {
+        await recordWalletChange(tx, {
+          userId: authUser.id,
+          type: "ORDER_DEBIT",
+          referenceId: order.id,
+          amount: walletUsed,
+        });
+      }
 
       if (couponId) {
         await tx.rewardRedemption.updateMany({

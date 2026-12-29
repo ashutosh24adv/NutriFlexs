@@ -604,7 +604,7 @@ function SignupForm() {
                     id="reg-password"
                     type={showPassword ? "text" : "password"}
                     required
-                    minLength={6}
+                    minLength={8}
                     autoComplete="new-password"
                     placeholder="••••••••••••"
                     value={password}
@@ -622,7 +622,7 @@ function SignupForm() {
                   </button>
                 </div>
                 <p className="text-[10px] text-nutri-secondary mt-1">
-                  Must be at least 6 characters long.
+                  Must be at least 8 characters long.
                 </p>
               </div>
 

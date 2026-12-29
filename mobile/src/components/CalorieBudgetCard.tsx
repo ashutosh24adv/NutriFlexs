@@ -40,6 +40,7 @@ export const CalorieBudgetCard: React.FC<CalorieBudgetCardProps> = ({
   const finalActiveBurned = activeBurned ?? burnCalories ?? 0;
   const finalTarget = targetCalories ?? target ?? 0;
   const hasTarget = finalTarget > 0;
+  const overBudget = hasTarget && finalConsumed > finalTarget + finalActiveBurned;
   const finalRemaining =
     remainingProp !== undefined
       ? (hasTarget ? remainingProp : 0)
@@ -58,6 +59,8 @@ export const CalorieBudgetCard: React.FC<CalorieBudgetCardProps> = ({
 
   return (
     <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !onPress }}
       activeOpacity={onPress ? 0.85 : 1}
       onPress={onPress}
       disabled={!onPress}
@@ -75,8 +78,8 @@ export const CalorieBudgetCard: React.FC<CalorieBudgetCardProps> = ({
               <Text style={styles.streakText}>🔥 {streakDays}d streak</Text>
             </View>
           )}
-          <View style={styles.onTrackPill}>
-            <Text style={styles.onTrackText}>
+          <View style={[styles.onTrackPill, overBudget && { backgroundColor: '#FDE9E5' }]}>
+            <Text style={[styles.onTrackText, overBudget && { color: '#962E1D' }]}>
               {!hasTarget
                 ? 'Set Goals'
                 : finalConsumed === 0
@@ -110,7 +113,7 @@ export const CalorieBudgetCard: React.FC<CalorieBudgetCardProps> = ({
               strokeWidth={strokeWidth}
               fill="none"
             />
-            {/* Progress Arc (#2F7D16 NutriFlexs Green) */}
+            {/* Progress Arc (#2F7D16 NutriBooth Green) */}
             <Circle
               cx={center}
               cy={center}
@@ -247,7 +250,7 @@ const styles = StyleSheet.create({
   },
   flankUnit: {
     fontSize: 11,
-    color: '#9CA3AF',
+    color: '#606D7B',
     fontWeight: typography.weights.medium,
     marginTop: 2,
   },

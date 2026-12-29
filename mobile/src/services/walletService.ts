@@ -171,9 +171,9 @@ export async function executeRazorpayWalletRecharge(
     order_id: orderData.razorpayOrderId,
     amount: orderData.amount, // in paise
     currency: orderData.currency || 'INR',
-    name: 'NutriFlexs',
-    description: `NutriFlexs Wallet Top-Up (₹${amount})`,
-    image: 'https://nutri-flexs.vercel.app/logo.png',
+    name: 'NutriBooth',
+    description: `NutriBooth Wallet Top-Up (₹${amount})`,
+    image: 'https://nutribooth.in/logo.png',
     prefill: {
       email: user?.email || '',
       contact: user?.phone || '',

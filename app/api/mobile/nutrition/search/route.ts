@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * GET /api/mobile/nutrition/search?q=paneer&category=SABZI&dietType=VEG&limit=25
- * Searches 3,000+ Indian and gym food database with scoring & ranking.
+ * Searches the food catalog with scoring & ranking.
  */
 export async function GET(req: NextRequest) {
   try {

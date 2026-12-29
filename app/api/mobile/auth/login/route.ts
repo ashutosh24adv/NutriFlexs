@@ -1,3 +1,4 @@
+import { getUserActiveSubscription } from "@/services/subscription-entitlement.service";
 import { NextRequest, NextResponse } from "next/server";
 import { encode } from "next-auth/jwt";
 import { prisma, withDbRetry } from "@/lib/prisma";
@@ -123,7 +124,7 @@ export async function POST(req: NextRequest) {
         tokenVersion: stampMobileTokenVersion(user as { tokenVersion?: number | null }),
       },
       secret: AUTH_SECRET,
-      maxAge: 30 * 24 * 60 * 60, // 30 days
+      maxAge: 7 * 24 * 60 * 60, // 7 days
     });
 
     const nameParts = (user.name || "Nutri Member").trim().split(" ");
@@ -233,7 +234,7 @@ export async function POST(req: NextRequest) {
         name: user.name,
         email: user.email,
         phone: user.phone || null,
-        membershipTier: "PRO",
+        membershipTier: (await getUserActiveSubscription(user.id))?.plan.planType || "MEMBER",
         homeKiosk: user.selectedOutlet?.name ?? null,
         selectedGymId: user.selectedGymId || null,
         selectedOutletId: user.selectedOutletId || null,
@@ -264,7 +265,7 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error("[Mobile Auth Login Error]:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to authenticate" },
+      { success: false, error: "Failed to authenticate" },
       { status: 500 }
     );
   }

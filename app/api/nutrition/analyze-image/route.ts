@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { resolveAuthUser } from "@/lib/rewards-auth";
 import { validateImageBuffer } from "@/lib/image-security";
 import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 import { safeErrorResponse } from "@/lib/api-security";
@@ -320,45 +319,15 @@ export async function POST(req: NextRequest) {
 
   try {
     // 2. Authentication & Entitlements
-    const session = await getServerSession(authOptions);
-    let user: any = null;
-    let isGuest = true;
-    let userEntitlements: any = null;
-
+    const user = await resolveAuthUser(req);
+    if (!user?.id) {
+      return NextResponse.json(
+        { success: false, error: "Sign in to scan a meal." },
+        { status: 401 }
+      );
+    }
+    const userEntitlements = await assertCanScanMeal(user.id);
     const isProd = process.env.NODE_ENV === "production";
-
-    if (session?.user?.email) {
-      user = await prisma.user.findUnique({
-        where: { email: session.user.email.toLowerCase().trim() },
-      });
-
-      if (user) {
-        isGuest = false;
-        userEntitlements = await assertCanScanMeal(user.id);
-      }
-    }
-
-    if (isGuest) {
-      const guestLimit = await checkDistributedRateLimit({
-        key: `ai_meal_scan_guest:${clientIp}`,
-        maxRequests: 5,
-        windowMs: 15 * 60 * 1000,
-      });
-      if (!guestLimit.allowed) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: "Guest scan quota exceeded. Sign in or wait before scanning another meal.",
-          },
-          {
-            status: 429,
-            headers: {
-              "Retry-After": Math.ceil(guestLimit.resetMs / 1000).toString(),
-            },
-          }
-        );
-      }
-    }
 
     // 3. Extract and validate image buffer
     let imageBuffer: Buffer | null = null;
@@ -783,13 +752,13 @@ Return ONLY a valid JSON object without markdown fences, conforming to this exac
 
     // 9. Quota tracking for active subscribers
     let scanQuotaInfo = {
-      isGuest,
+      isGuest: false,
       scansUsed: 0,
-      scansRemaining: isGuest ? 5 : 30,
-      allowance: isGuest ? 5 : 30,
+      scansRemaining: 30,
+      allowance: 30,
     };
 
-    if (user && userEntitlements?.subscriptionId) {
+    if (userEntitlements?.subscriptionId) {
       try {
         const usageResult = await recordAiScanUsage(user.id, userEntitlements.subscriptionId, {
           foodName: parsedGemini.data.mealTitle,
@@ -820,7 +789,7 @@ Return ONLY a valid JSON object without markdown fences, conforming to this exac
       scanMetadata: {
         fileType: validation.mimeType,
         sizeKb: Math.round(validation.sizeBytes / 1024),
-        isGuest,
+        isGuest: false,
         scansRemaining: scanQuotaInfo.scansRemaining,
       },
     });

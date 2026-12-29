@@ -1,4 +1,3 @@
-// Auto-generated 3,000+ Indian & Gym Food Catalog
 import catalogData from './indianFoodCatalog.json';
 
 export interface PortionUnit {
@@ -15,7 +14,8 @@ export interface FoodCatalogItem {
   dietType: 'VEG' | 'EGGETARIAN' | 'NON_VEG' | 'JAIN' | 'VEGAN';
   isHighProtein: boolean;
   isVerified: boolean;
-  verifiedSource?: string;
+  source: 'catalog-estimate' | 'database-estimate';
+  sugar?: number;
   caloriesPer100g: number;
   protein: number;
   carbohydrates: number;

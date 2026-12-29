@@ -110,8 +110,9 @@ export default function WalletScreen() {
   return (
     <View style={styles.container}>
       {/* Top Header */}
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + 8, 16) }]}>
+      <View style={styles.header}>
         <TouchableOpacity
+          accessibilityRole="button"
           activeOpacity={0.7}
           onPress={() => router.back()}
           style={styles.backButton}
@@ -125,6 +126,8 @@ export default function WalletScreen() {
       </View>
 
       <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
@@ -166,6 +169,8 @@ export default function WalletScreen() {
               const isSelected = selectedAmount === amt && !customAmountText;
               return (
                 <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
                   key={amt}
                   activeOpacity={0.8}
                   onPress={() => handleSelectQuickAmount(amt)}
@@ -191,10 +196,11 @@ export default function WalletScreen() {
           <View style={styles.customInputContainer}>
             <Text style={styles.rupeePrefix}>₹</Text>
             <TextInput
+              accessibilityLabel="Top-up amount in rupees"
               value={customAmountText}
               onChangeText={handleCustomAmountChange}
               placeholder="Or enter custom amount"
-              placeholderTextColor="#9CA3AF"
+              placeholderTextColor="#606D7B"
               keyboardType="number-pad"
               style={styles.customInput}
             />
@@ -202,6 +208,8 @@ export default function WalletScreen() {
 
           {/* Top-Up CTA */}
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ disabled: isProcessing }}
             activeOpacity={0.88}
             onPress={handleInitiateTopUp}
             disabled={isProcessing}
@@ -305,6 +313,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FCFDFC',
   },
   header: {
+    paddingTop: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

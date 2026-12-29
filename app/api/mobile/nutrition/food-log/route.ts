@@ -248,29 +248,30 @@ export async function POST(req: NextRequest) {
       foodVariantId: resolvedFoodVariantId,
       productId: resolvedProductId,
     };
-    const newLog = await withDbRetry(async () => {
+    const { log: newLog, deduplicated } = await withDbRetry(async () => {
       try {
-        return await prisma.foodLog.create({ data: logData });
+        const log = await prisma.foodLog.create({ data: logData });
+        return { log, deduplicated: false };
       } catch (error) {
         // A retry after a lost response must return the original user's entry.
         if (clientLogId && (error as { code?: string }).code === "P2002") {
           const existing = await prisma.foodLog.findUnique({
             where: { userId_clientLogId: { userId, clientLogId } },
           });
-          if (existing) return existing;
+          if (existing) return { log: existing, deduplicated: true };
         }
         throw error;
       }
     });
 
-    const rewardResult = await evaluateMealLoggingReward(userId, dateKey).catch(() => ({
-      awarded: false,
-      points: 0,
-    }));
+    const rewardResult = deduplicated
+      ? null
+      : await evaluateMealLoggingReward(userId, dateKey).catch(() => null);
 
     return NextResponse.json({
       success: true,
-      fuelPointsEarned: rewardResult.awarded ? rewardResult.points : 0,
+      deduplicated,
+      fuelPointsEarned: rewardResult?.awarded ? rewardResult.points : 0,
       log: {
         id: newLog.id,
         clientLogId: newLog.clientLogId,

@@ -54,7 +54,7 @@ export async function GET() {
   } catch (error: any) {
     console.error("GET /api/subscriptions/entitlements error:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to load entitlements" },
+      { success: false, error: "Failed to load entitlements" },
       { status: 500 }
     );
   }

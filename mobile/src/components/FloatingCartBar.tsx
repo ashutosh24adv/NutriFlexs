@@ -49,6 +49,7 @@ export const FloatingCartBar: React.FC<FloatingCartBarProps> = ({
       pointerEvents="box-none"
     >
       <TouchableOpacity
+        accessibilityRole="button"
         activeOpacity={0.9}
         onPress={handlePress}
         style={styles.cartBar}

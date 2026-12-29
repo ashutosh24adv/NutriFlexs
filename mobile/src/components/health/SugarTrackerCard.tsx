@@ -247,6 +247,9 @@ export const SugarTrackerCard: React.FC<SugarTrackerCardProps> = ({
             <Text style={styles.cardSubtitle}>Total &amp; Added Limits</Text>
           </View>
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showInfo }}
+            accessibilityLabel="Sugar goal information"
             activeOpacity={0.7}
             onPress={() => setShowInfo((prev) => !prev)}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -257,6 +260,7 @@ export const SugarTrackerCard: React.FC<SugarTrackerCardProps> = ({
         </View>
 
         <TouchableOpacity
+          accessibilityRole="button"
           activeOpacity={0.75}
           onPress={openEditModal}
           style={styles.editPill}
@@ -274,7 +278,7 @@ export const SugarTrackerCard: React.FC<SugarTrackerCardProps> = ({
             nutrients. WHO recommends keeping added sugars under{' '}
             <Text style={{ fontWeight: '700' }}>{addedSugarTarget}g/day</Text>.
           </Text>
-          <TouchableOpacity onPress={() => setShowInfo(false)}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close sugar information" onPress={() => setShowInfo(false)}>
             <X size={14} color={colors.text.muted} />
           </TouchableOpacity>
         </View>
@@ -296,6 +300,7 @@ export const SugarTrackerCard: React.FC<SugarTrackerCardProps> = ({
                 style={[
                   styles.pctText,
                   isTotalExceeded ? styles.pctTextError : styles.pctTextAmber,
+                  !hasAnySugarData && { color: '#475569' },
                 ]}
               >
                 {hasAnySugarData ? `${totalPct}%` : 'N/A'}
@@ -330,6 +335,7 @@ export const SugarTrackerCard: React.FC<SugarTrackerCardProps> = ({
                 style={[
                   styles.pctText,
                   isAddedExceeded ? styles.pctTextError : styles.pctTextCoral,
+                  !hasAnySugarData && { color: '#475569' },
                 ]}
               >
                 {hasAnySugarData ? `${addedPct}%` : 'N/A'}
@@ -394,6 +400,7 @@ export const SugarTrackerCard: React.FC<SugarTrackerCardProps> = ({
             style={{ marginRight: 6 }}
           />
           <Text
+            accessibilityLiveRegion="polite"
             style={[
               styles.feedbackText,
               feedback.isError && styles.feedbackTextError,
@@ -401,7 +408,7 @@ export const SugarTrackerCard: React.FC<SugarTrackerCardProps> = ({
           >
             {feedback.text}
           </Text>
-          <TouchableOpacity onPress={() => setFeedback(null)}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Dismiss message" onPress={() => setFeedback(null)}>
             <X size={13} color={feedback.isError ? colors.status.error : colors.primary} />
           </TouchableOpacity>
         </View>
@@ -419,6 +426,8 @@ export const SugarTrackerCard: React.FC<SugarTrackerCardProps> = ({
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Edit Daily Sugar Limits</Text>
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Close sugar goals"
                 onPress={() => setEditModalVisible(false)}
                 hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
@@ -433,13 +442,14 @@ export const SugarTrackerCard: React.FC<SugarTrackerCardProps> = ({
             {modalError && (
               <View style={styles.modalErrorBox}>
                 <AlertTriangle size={14} color={colors.status.error} style={{ marginRight: 6 }} />
-                <Text style={styles.modalErrorText}>{modalError}</Text>
+                <Text accessibilityLiveRegion="polite" style={styles.modalErrorText}>{modalError}</Text>
               </View>
             )}
 
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Total Sugar Limit (g / day)</Text>
               <TextInput
+                accessibilityLabel="Total sugar in grams"
                 style={styles.input}
                 value={draftTotal}
                 onChangeText={(val) => setDraftTotal(val.slice(0, 5))}
@@ -451,6 +461,7 @@ export const SugarTrackerCard: React.FC<SugarTrackerCardProps> = ({
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Added Sugar Limit (g / day)</Text>
               <TextInput
+                accessibilityLabel="Added sugar in grams"
                 style={styles.input}
                 value={draftAdded}
                 onChangeText={(val) => setDraftAdded(val.slice(0, 5))}

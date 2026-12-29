@@ -148,7 +148,7 @@ export const CustomFoodForm: React.FC<CustomFoodFormProps> = ({
         </Text>
         <RNTextInput
           placeholder="Food name (e.g. Homemade Paneer Wrap)"
-          placeholderTextColor="#9CA3AF"
+          placeholderTextColor="#606D7B"
           value={name}
           onChangeText={(t: string) => {
             setName(t);
@@ -159,7 +159,7 @@ export const CustomFoodForm: React.FC<CustomFoodFormProps> = ({
         />
         <RNTextInput
           placeholder="Serving size (e.g. 1 bowl, 200g)"
-          placeholderTextColor="#9CA3AF"
+          placeholderTextColor="#606D7B"
           value={serving}
           onChangeText={setServing}
           style={styles.inputBox}
@@ -174,7 +174,7 @@ export const CustomFoodForm: React.FC<CustomFoodFormProps> = ({
             <Text style={styles.fieldLabel}>Calories (kcal)</Text>
             <RNTextInput
               placeholder="Auto or enter"
-              placeholderTextColor="#9CA3AF"
+              placeholderTextColor="#606D7B"
               keyboardType="numeric"
               value={calories}
               onChangeText={setCalories}
@@ -187,7 +187,7 @@ export const CustomFoodForm: React.FC<CustomFoodFormProps> = ({
             </Text>
             <RNTextInput
               placeholder="0"
-              placeholderTextColor="#9CA3AF"
+              placeholderTextColor="#606D7B"
               keyboardType="decimal-pad"
               value={protein}
               onChangeText={setProtein}
@@ -203,7 +203,7 @@ export const CustomFoodForm: React.FC<CustomFoodFormProps> = ({
             </Text>
             <RNTextInput
               placeholder="0"
-              placeholderTextColor="#9CA3AF"
+              placeholderTextColor="#606D7B"
               keyboardType="decimal-pad"
               value={carbs}
               onChangeText={setCarbs}
@@ -214,7 +214,7 @@ export const CustomFoodForm: React.FC<CustomFoodFormProps> = ({
             <Text style={[styles.fieldLabel, { color: '#EA580C' }]}>Fat (g)</Text>
             <RNTextInput
               placeholder="0"
-              placeholderTextColor="#9CA3AF"
+              placeholderTextColor="#606D7B"
               keyboardType="decimal-pad"
               value={fat}
               onChangeText={setFat}
@@ -230,7 +230,7 @@ export const CustomFoodForm: React.FC<CustomFoodFormProps> = ({
             </Text>
             <RNTextInput
               placeholder="0"
-              placeholderTextColor="#9CA3AF"
+              placeholderTextColor="#606D7B"
               keyboardType="decimal-pad"
               value={fiber}
               onChangeText={setFiber}
@@ -241,7 +241,7 @@ export const CustomFoodForm: React.FC<CustomFoodFormProps> = ({
             <Text style={styles.fieldLabel}>Sugar (g, optional)</Text>
             <RNTextInput
               placeholder="0"
-              placeholderTextColor="#9CA3AF"
+              placeholderTextColor="#606D7B"
               keyboardType="decimal-pad"
               value={sugar}
               onChangeText={setSugar}
@@ -405,7 +405,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   submitBtnMuted: {
-    backgroundColor: '#9CA3AF',
+    backgroundColor: '#606D7B',
   },
   submitBtnText: {
     fontSize: 15,

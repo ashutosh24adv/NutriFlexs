@@ -99,79 +99,52 @@ export async function POST(req: NextRequest) {
     const authUser = await resolveAuthUser(req);
     const userId = authUser?.id;
 
-    // 1. Authenticated User Flow (Full Database Context & Message Persistence)
-    if (userId) {
-      const [conv, context] = await Promise.all([
-        getOrCreateUserConversation(userId, conversationId),
-        getAICoachContext(userId),
-      ]);
-
-      // Save incoming user message
-      await saveAIMessage(conv.id, "user", message);
-
-      // Format past messages for context window
-      const history = (conv.messages || []).slice(-10).map((m: any) => ({
-        role: m.role as "user" | "assistant" | "system",
-        content: m.content,
-      }));
-
-      history.push({ role: "user", content: message });
-
-      // Generate AI response with context
-      const aiResponse = await generateAICoachChatResponse({
-        messages: history,
-        context,
-      });
-
-      // Save assistant message to database
-      const savedMsg = await saveAIMessage(
-        conv.id,
-        "assistant",
-        aiResponse.text,
-        aiResponse.metadata
-      );
-
-      return NextResponse.json({
-        success: true,
-        conversationId: conv.id,
-        message: savedMsg,
-        todaySummary: context.todaySummary,
-      });
-    }
-
-    // 2. Guest User Flow (Instant AI guidance without DB persistence, stricter rate limit)
-    const guestLimit = await checkDistributedRateLimit({
-      key: `ai-coach-guest:${clientIp}`,
-      maxRequests: 10,
-      windowMs: 5 * 60 * 1000,
-    });
-    if (!guestLimit.allowed) {
+    if (!userId) {
       return NextResponse.json(
-        { success: false, error: "Guest AI Coach limit reached. Sign in or wait a moment." },
-        {
-          status: 429,
-          headers: { "Retry-After": Math.ceil(guestLimit.resetMs / 1000).toString() },
-        }
+        { success: false, error: "Sign in to use the AI Coach." },
+        { status: 401 }
       );
     }
 
-    const guestContext = await getAICoachContext(null);
-    const guestResponse = await generateAICoachChatResponse({
-      messages: [{ role: "user", content: message }],
-      context: guestContext,
+    const [conv, context] = await Promise.all([
+      getOrCreateUserConversation(userId, conversationId),
+      getAICoachContext(userId),
+    ]);
+
+    // Save incoming user message
+    await saveAIMessage(conv.id, "user", message);
+
+    // Format past messages for context window
+    const history = (conv.messages || []).slice(-10).map((m: any) => ({
+      role: m.role as "user" | "assistant" | "system",
+      content: m.content,
+    }));
+
+    history.push({ role: "user", content: message });
+
+    // Generate AI response with context
+    const crisis = /\b(?:kill myself|suicidal|end my life|hurt myself|self[- ]harm)\b/i.test(message);
+    const aiResponse = crisis ? {
+      text: "I'm sorry you're going through this. If you may hurt yourself now, contact local emergency services immediately. Reach out to someone you trust who can stay with you.",
+      metadata: { safety: "crisis" },
+    } : await generateAICoachChatResponse({
+      messages: history,
+      context,
     });
+
+    // Save assistant message to database
+    const savedMsg = await saveAIMessage(
+      conv.id,
+      "assistant",
+      aiResponse.text,
+      aiResponse.metadata
+    );
 
     return NextResponse.json({
       success: true,
-      conversationId: "guest",
-      message: {
-        id: "guest-" + Date.now(),
-        role: "assistant",
-        content: guestResponse.text,
-        metadata: guestResponse.metadata,
-        createdAt: new Date().toISOString(),
-      },
-      todaySummary: guestContext.todaySummary,
+      conversationId: conv.id,
+      message: savedMsg,
+      todaySummary: context.todaySummary,
     });
   } catch (error: unknown) {
     return safeErrorResponse(

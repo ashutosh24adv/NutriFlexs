@@ -1,3 +1,5 @@
+> Historical snapshot. For the December 2026 NutriBooth recheck, see QA-FIX-TRACKER.md in the repository root.
+
 # NutriFlexs Security Audit Report
 
 **Assessment Date:** 2026-11-30  

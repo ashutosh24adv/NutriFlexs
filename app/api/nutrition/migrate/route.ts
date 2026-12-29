@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { migrateGuestNutritionData } from "@/services/nutrition.service";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 import { safeErrorResponse } from "@/lib/api-security";
 import { z } from "zod";
 
@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
   const clientIp = getClientIp(req);
 
   // Rate limit: Max 5 migration attempts per IP per 10 minutes
-  const rateLimit = checkRateLimit({
+  const rateLimit = await checkDistributedRateLimit({
     key: `nutrition_migrate:${clientIp}`,
     maxRequests: 5,
     windowMs: 10 * 60 * 1000,

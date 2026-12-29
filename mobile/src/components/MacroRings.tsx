@@ -267,7 +267,7 @@ const styles = StyleSheet.create({
     fontWeight: typography.weights.bold,
   },
   macroDivider: {
-    color: '#9CA3AF',
+    color: '#606D7B',
     marginHorizontal: 1,
   },
   macroTarget: {

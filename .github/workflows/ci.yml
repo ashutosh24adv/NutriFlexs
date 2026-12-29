@@ -30,6 +30,9 @@ jobs:
       - name: Generate Prisma Client
         run: npx prisma generate
 
+      - name: Validate bundled food catalog
+        run: node scripts/generate_indian_food_catalog.js --check
+
       - name: Typecheck @nutriflexs/shared
         run: npx tsc --project packages/shared/tsconfig.json --noEmit
 

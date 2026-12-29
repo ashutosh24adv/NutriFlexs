@@ -29,6 +29,11 @@ extensions.configure(com.facebook.react.ReactSettingsExtension) { ex ->
     ex.autolinkLibrariesFromCommand(expoAutolinking.rnConfigCommand)
   }
 }
+// Keep the development launcher out of QA and production native dependency graphs.
+// Explicit debug tasks still include it for local development.
+if (!gradle.startParameter.taskNames.any { it.toLowerCase().contains('debug') }) {
+  expoAutolinking.exclude = ['expo-dev-client', 'expo-dev-launcher', 'expo-dev-menu', 'expo-dev-menu-interface']
+}
 expoAutolinking.useExpoModules()
 
 rootProject.name = 'NutriFlexs'

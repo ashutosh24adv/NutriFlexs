@@ -546,41 +546,13 @@ export const authActions = {
       console.warn('[useAuthStore hydrate storage read error]:', storageErr);
     }
 
-    if (token) {
-      if (!user) {
-        // Recover user from JWT payload if user object in AsyncStorage had cold-start read delay
-        let fallbackEmail = '';
-        let fallbackName = 'Nutri Athlete';
-        let fallbackId = 'usr_' + Date.now();
-        try {
-          const parts = token.split('.');
-          if (parts.length >= 2) {
-            const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-            let decodedStr = '';
-            if (typeof atob === 'function') {
-              decodedStr = atob(base64);
-            } else if (typeof Buffer !== 'undefined') {
-              decodedStr = Buffer.from(base64, 'base64').toString('utf8');
-            }
-            if (decodedStr) {
-              const payload = JSON.parse(decodedStr);
-              if (payload.email) fallbackEmail = payload.email;
-              if (payload.name) fallbackName = payload.name;
-              if (payload.id || payload.sub) fallbackId = payload.id || payload.sub;
-            }
-          }
-        } catch {}
-
-        user = {
-          id: fallbackId,
-          name: fallbackName,
-          email: fallbackEmail || 'athlete@nutriflex.fit',
-          avatarInitials: computeAvatarInitials(fallbackName),
-          passBalance: 0,
-          isGuest: false,
-        };
-      }
-
+    if (token && !user) {
+      // NextAuth encrypts mobile tokens. Recover identity only from the authenticated endpoint.
+      const result = await fetchMeWithCandidates(token).catch(() => null);
+      if (result?.status === 401) await clearPersistedSession();
+      if (result?.data?.user) user = result.data.user;
+    }
+    if (token && user) {
       const mergedGoal = nutritionGoal || user.nutritionGoal || user.goals || null;
       const normalizedUser: UserProfile = {
         ...user,
@@ -1050,6 +1022,12 @@ export const authActions = {
   },
 
   signOut: async () => {
+    require('./diaryStore').diaryActions.clearInMemory();
+    if (state.token) {
+      const url = getCandidateApiUrls('/api/mobile/auth/logout')[0];
+      void fetch(url, { method: 'POST', headers: { Authorization: 'Bearer ' + state.token } })
+        .catch(() => undefined); // Local sign-out must also work offline.
+    }
     sessionMutationVersion += 1;
     shouldPersistSession = true;
 

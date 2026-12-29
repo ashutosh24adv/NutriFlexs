@@ -152,7 +152,7 @@ async function postMealToBackend(
     carbohydrates: item.carbs,
     fat: item.fat,
     fiber: item.fiber || 0,
-    sugar: item.sugar || 0,
+    sugar: item.sugar ?? null,
     tadkaLevel: item.tadkaLevel || null,
     gheeApplied: Boolean(item.gheeApplied),
     dateKey: item.dateKey,
@@ -382,10 +382,134 @@ export function startMealSyncLifecycle(): () => void {
   };
 }
 
+export interface MealUpdatePayload {
+  foodName?: string;
+  foodNameSnapshot?: string;
+  mealType?: string;
+  quantity?: number;
+  unit?: string;
+  servingUnitSnapshot?: string;
+  grams?: number | null;
+  gramsCalculated?: number | null;
+  calories?: number;
+  protein?: number;
+  carbohydrates?: number;
+  carbs?: number;
+  fat?: number;
+  totalSugar?: number | null;
+  addedSugar?: number | null;
+  hasSugarData?: boolean;
+  loggedAt?: string;
+  dateKey?: string;
+  recomputeFromRef?: boolean;
+  catalogId?: string | null;
+}
+
+/**
+ * Updates an existing food log on the backend via PATCH /api/mobile/nutrition/food-log/:id.
+ * Never fakes success on failure — surfaces offline state and server error honestly.
+ */
+export async function updateMealOnServer(
+  serverId: string,
+  patch: MealUpdatePayload
+): Promise<{ ok: boolean; entry?: any; offline?: boolean; error?: string }> {
+  if (!serverId) {
+    return { ok: false, offline: false, error: 'Missing server ID' };
+  }
+
+  const token = await getAuthToken();
+  if (!token) {
+    return { ok: false, offline: false, error: 'Authentication required' };
+  }
+
+  const payload: Record<string, any> = {
+    foodNameSnapshot: patch.foodNameSnapshot ?? patch.foodName,
+    mealType: typeof patch.mealType === 'string' ? patch.mealType.toUpperCase() : undefined,
+    quantity: patch.quantity,
+    unit: patch.unit,
+    servingUnitSnapshot: patch.servingUnitSnapshot,
+    gramsCalculated: patch.gramsCalculated ?? patch.grams,
+    calories: patch.calories,
+    protein: patch.protein,
+    carbohydrates: patch.carbohydrates ?? patch.carbs,
+    fat: patch.fat,
+    totalSugar: patch.totalSugar,
+    addedSugar: patch.addedSugar,
+    hasSugarData: patch.hasSugarData,
+    loggedAt: patch.loggedAt,
+    dateKey: patch.dateKey,
+    recomputeFromRef: patch.recomputeFromRef,
+    catalogId: patch.catalogId,
+  };
+
+  for (const key of Object.keys(payload)) {
+    if (payload[key] === undefined) {
+      delete payload[key];
+    }
+  }
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`,
+  };
+
+  const baseUrls = [API_BASE_URL.replace(/\/+$/, '')];
+  const localUsb = LOCAL_USB_URL.replace(/\/+$/, '');
+  if (localUsb && !baseUrls.includes(localUsb)) {
+    baseUrls.push(localUsb);
+  }
+
+  let lastErr = 'Unable to reach server';
+  let sawNetworkError = true;
+
+  for (const base of baseUrls) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 7000);
+    try {
+      const res = await fetch(
+        `${base}/api/mobile/nutrition/food-log/${encodeURIComponent(serverId)}`,
+        {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        }
+      );
+      clearTimeout(timeoutId);
+
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        return { ok: true, entry: data?.entry ?? data?.log ?? data };
+      }
+
+      sawNetworkError = false;
+      const errData = await res.json().catch(() => ({}));
+      lastErr = errData?.error || errData?.message || `HTTP ${res.status}`;
+
+      if (
+        res.status === 401 ||
+        (res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429)
+      ) {
+        return { ok: false, offline: false, error: lastErr };
+      }
+    } catch (err: any) {
+      clearTimeout(timeoutId);
+      lastErr = err?.message || 'Network unavailable';
+      if (!isNetworkFailureError(err)) {
+        sawNetworkError = false;
+      }
+    }
+  }
+
+  return { ok: false, offline: sawNetworkError, error: lastErr };
+}
+
 /**
  * Local-first meal save + automatic non-blocking sync trigger.
  */
 export async function enqueueOfflineMeal(params: {
+  clientLogId?: string;
+  loggedAt?: string;
   foodItemId?: string | null;
   foodName: string;
   mealType: string;
@@ -401,14 +525,20 @@ export async function enqueueOfflineMeal(params: {
   tadkaLevel?: string | null;
   gheeApplied?: boolean;
   dateKey?: string;
+  noteText?: string | null;
+  photoUri?: string | null;
+  mealGroupId?: string | null;
+  logSource?: string | null;
+  portionMetaJson?: string | null;
+  variantHint?: string | null;
 }): Promise<OfflineMealRecord> {
   const user = useAuthStore.getState?.()?.user;
   const userId = user?.id || 'guest';
-  const nowIso = new Date().toISOString();
+  const nowIso = params.loggedAt || new Date().toISOString();
   const dateKey = params.dateKey || getLocalDateString();
 
   const record: OfflineMealRecord = {
-    clientLogId: generateClientUuid(),
+    clientLogId: params.clientLogId || generateClientUuid(),
     serverId: null,
     userId,
     foodItemId: params.foodItemId || null,
@@ -422,17 +552,23 @@ export async function enqueueOfflineMeal(params: {
     carbs: Math.round(params.carbs * 10) / 10,
     fat: Math.round(params.fat * 10) / 10,
     fiber: Math.round((params.fiber || 0) * 10) / 10,
-    sugar: Math.round((params.sugar || 0) * 10) / 10,
+    sugar: params.sugar == null ? undefined : Math.round(params.sugar * 10) / 10,
     tadkaLevel: params.tadkaLevel || null,
     gheeApplied: Boolean(params.gheeApplied),
     dateKey,
     timezone: getDeviceTimezone(),
     loggedAt: nowIso,
-    createdAt: nowIso,
+    createdAt: new Date().toISOString(),
     syncStatus: 'pending',
     retryCount: 0,
     nextRetryAt: 0,
     lastError: null,
+    noteText: params.noteText ?? null,
+    photoUri: params.photoUri ?? null,
+    mealGroupId: params.mealGroupId ?? null,
+    logSource: params.logSource ?? null,
+    portionMetaJson: params.portionMetaJson ?? null,
+    variantHint: params.variantHint ?? null,
   };
 
   if (userId !== 'guest') {

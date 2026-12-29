@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { customerSession } from "@/lib/customer-session";
 import { prisma } from "@/lib/prisma";
 import { safeErrorResponse } from "@/lib/api-security";
 import { getSubscriptionPlans } from "@/services/subscription.service";
@@ -11,11 +10,11 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
   const startMs = Date.now();
   try {
     const [session, plans] = await Promise.all([
-      getServerSession(authOptions),
+      customerSession(req),
       getSubscriptionPlans(),
     ]);
 
@@ -56,7 +55,7 @@ export async function GET() {
       },
       {
         headers: {
-          "Cache-Control": userId
+          "Cache-Control": userId || req?.headers?.has("authorization")
             ? "private, no-store, max-age=0"
             : "public, s-maxage=120, stale-while-revalidate=300",
         },

@@ -65,7 +65,7 @@ export const StackedBarChart: React.FC<StackedBarChartProps> = ({
       <View style={styles.headerRow}>
         <View>
           <Text style={styles.title}>{title}</Text>
-          <Text style={styles.subtitle}>Stacked macro intake (Mon – Sun)</Text>
+          <Text style={styles.subtitle}>Macro intake over the last 7 days</Text>
         </View>
         <View style={styles.avgPill}>
           <Text style={styles.avgText}>
@@ -88,6 +88,9 @@ export const StackedBarChart: React.FC<StackedBarChartProps> = ({
 
           return (
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ selected: isSelected }}
+              accessibilityLabel={`${item.day}, ${item.calories} calories, ${item.protein} grams protein, ${item.carbs} grams carbs, ${item.fat} grams fat`}
               key={item.day}
               activeOpacity={0.7}
               onPress={() => onSelectDay?.(item.day)}
@@ -216,7 +219,7 @@ const styles = StyleSheet.create({
   calLabel: {
     fontSize: 9,
     fontWeight: typography.weights.medium,
-    color: '#9CA3AF',
+    color: '#606D7B',
     marginBottom: 4,
   },
   calLabelActive: {

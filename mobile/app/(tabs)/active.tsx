@@ -3,8 +3,6 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Sparkles } from 'lucide-react-native';
 import { useThemeColors } from '../../src/theme/colors';
-import { useHealthSync } from '../../src/hooks/useHealthSync';
-import { ActivityChart } from '../../src/components/ui/ActivityChart';
 import ActivityScreen from '../(track)/activity';
 
 /**
@@ -15,16 +13,15 @@ import ActivityScreen from '../(track)/activity';
 export default function ActiveTabScreen() {
   const router = useRouter();
   const themeColors = useThemeColors();
-  const { history7Days, hasPermissions } = useHealthSync();
 
   return (
     <View style={[styles.container, { backgroundColor: themeColors.canvas }]}>
-      <ActivityChart history7Days={history7Days} hasPermissions={hasPermissions} />
       <ActivityScreen />
 
       <TouchableOpacity
+        accessibilityRole="button"
         activeOpacity={0.88}
-        onPress={() => router.push('/(track)/coach')}
+        onPress={() => router.push('/coach')}
         accessibilityLabel="Open NutriBooth Fitness AI Coach"
         style={[
           styles.coachPill,
@@ -33,8 +30,8 @@ export default function ActiveTabScreen() {
           },
         ]}
       >
-        <Sparkles size={15} color="#A6D86E" />
-        <Text style={styles.coachPillText}>Fitness Coach</Text>
+        <Sparkles size={15} color={themeColors.text.inverse} />
+        <Text style={[styles.coachPillText, { color: themeColors.text.inverse }]}>Fitness Coach</Text>
       </TouchableOpacity>
     </View>
   );
@@ -48,6 +45,9 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 16,
     bottom: 16,
+    zIndex: 20,
+    minHeight: 48,
+    justifyContent: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,

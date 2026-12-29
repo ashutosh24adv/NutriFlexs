@@ -56,7 +56,7 @@ export async function GET(
     return NextResponse.json({ success: true, consultation });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to load consultation." },
+      { success: false, error: "Failed to load consultation." },
       { status: 403 }
     );
   }

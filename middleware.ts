@@ -4,10 +4,7 @@ import { getToken } from "next-auth/jwt";
 
 const authSecret =
   process.env.NEXTAUTH_SECRET ||
-  process.env.AUTH_SECRET ||
-  (process.env.NODE_ENV === "production"
-    ? undefined
-    : "nutriflexs_super_secret_auth_key_2026_jwt");
+  process.env.AUTH_SECRET;
 
 function sanitizeCallbackUrl(url: string | null): string {
   if (!url) return "/home";

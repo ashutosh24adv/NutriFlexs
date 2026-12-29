@@ -1,18 +1,18 @@
 /**
- * NutriFlexs Mobile Design System - Typography Tokens
- * Headings: Poppins (geometric & clean)
- * Body: Inter (legible system typography)
+ * NutriBooth Mobile Design System - Typography Tokens
+ * Headings use the system font
+ * Body uses the system font
  */
 export const typography = {
   fonts: {
-    heading: 'Poppins',
-    body: 'Inter',
+    heading: 'System',
+    body: 'System',
     mono: 'monospace',
   },
   fontFamilies: {
-    regular: 'Inter',
-    medium: 'Inter',
-    bold: 'Poppins',
+    regular: 'System',
+    medium: 'System',
+    bold: 'System',
     mono: 'monospace',
   },
   weights: {
@@ -25,7 +25,7 @@ export const typography = {
     extraBold: '800' as const,
   },
   sizes: {
-    xs: 11,
+    xs: 12,
     sm: 13,
     md: 15,
     lg: 17,

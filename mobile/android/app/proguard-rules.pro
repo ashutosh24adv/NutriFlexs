@@ -14,4 +14,6 @@
 # Add any project specific keep options here:
 -keep class com.razorpay.** { *; }
 -keep class dev.matinzd.healthconnect.** { *; }
+# Expo SQLite sends this enum and its value across the JS bridge.
+-keep enum expo.modules.sqlite.SQLAction { *; }
 

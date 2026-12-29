@@ -1,3 +1,4 @@
+import { recordWalletChange } from "@/lib/wallet-ledger";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma, withDbRetry } from "@/lib/prisma";
 import { getMobileAuthUser } from "@/lib/mobile-auth";
@@ -181,6 +182,12 @@ export async function POST(req: NextRequest) {
             },
           });
 
+          await recordWalletChange(tx, {
+            userId: authUser.id,
+            type: "TOPUP",
+            referenceId: razorpayPaymentId,
+            amount: topupAmount,
+          });
           return { user: creditedUser, replayed: false };
         })
       );

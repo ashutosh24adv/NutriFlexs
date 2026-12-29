@@ -1,7 +1,7 @@
 /**
  * Priority 6 Adversarial & Readiness Security Test Suite (100% Offline / Isolated Mocks)
  *
- * Tests all 12 required adversarial scenarios against real route handlers, services,
+ * Tests all 13 required adversarial scenarios against real route handlers, services,
  * and security helpers with in-memory stateful Prisma + Razorpay + Upstash + fetch mocks.
  * NEVER connects to live Neon DB, live Razorpay, live Upstash, or live Resend.
  */
@@ -15,6 +15,7 @@ const ROOT = path.resolve(__dirname, "..");
 
 // Non-demo test credentials (never production, never demo_* placeholders)
 (process.env as any).NODE_ENV = "test";
+process.env.TRUST_PROXY = "1"; // Test fixture simulates a trusted reverse proxy.
 process.env.RAZORPAY_KEY_ID = "rzp_test_adv_suite_2026";
 process.env.RAZORPAY_KEY_SECRET = "adv_rzp_key_secret_987654321";
 process.env.RAZORPAY_WEBHOOK_SECRET = "adv_rzp_webhook_secret_123456789";
@@ -79,6 +80,7 @@ interface MockState {
   orders: Map<string, any>;
   payments: Map<string, any>;
   webhookEvents: Map<string, any>;
+  walletTransactions: Map<string, any>;
   subscriptionPlans: Map<string, any>;
   subscriptions: Map<string, any>;
   subscriptionPayments: Map<string, any>;
@@ -114,6 +116,7 @@ function createInitialState(): MockState {
     orders: new Map(),
     payments: new Map(),
     webhookEvents: new Map(),
+    walletTransactions: new Map(),
     subscriptionPlans: new Map(),
     subscriptions: new Map(),
     subscriptionPayments: new Map(),
@@ -349,6 +352,11 @@ function matchesGenericWhere(item: any, where: any): boolean {
 }
 
 const mockPrisma: any = {
+  // withTxLock serializes transactions in place of the account row lock.
+  $queryRaw: async (sql: TemplateStringsArray, userId: string) => {
+    assert.match(sql.join("?"), /SELECT "id" FROM "User" WHERE "id" = \? FOR UPDATE/);
+    return db.users.has(userId) ? [{ id: userId }] : [];
+  },
   $transaction: async (fn: (tx: any) => Promise<any>) => {
     return withTxLock(async () => {
       const snap = {
@@ -361,6 +369,7 @@ const mockPrisma: any = {
           Array.from(db.subscriptionPayments.entries()).map(([k, v]) => [k, { ...v }])
         ),
         subscriptionAuditLogs: db.subscriptionAuditLogs.map((x) => ({ ...x })),
+        walletTransactions: new Map(db.walletTransactions),
         consultations: new Map(Array.from(db.consultations.entries()).map(([k, v]) => [k, { ...v }])),
         consultationMessages: db.consultationMessages.map((x) => ({ ...x })),
         passwordResetTokens: new Map(
@@ -377,6 +386,7 @@ const mockPrisma: any = {
         db.subscriptions = snap.subscriptions;
         db.subscriptionPayments = snap.subscriptionPayments;
         db.subscriptionAuditLogs = snap.subscriptionAuditLogs;
+        db.walletTransactions = snap.walletTransactions;
         db.consultations = snap.consultations;
         db.consultationMessages = snap.consultationMessages;
         db.passwordResetTokens = snap.passwordResetTokens;
@@ -581,7 +591,32 @@ const mockPrisma: any = {
       return { count };
     },
   },
+  walletTransaction: {
+    create: async ({ data }: any) => {
+      if (db.walletTransactions.has(data.idempotencyKey)) {
+        throw Object.assign(new Error("Duplicate wallet entry"), { code: "P2002" });
+      }
+      const entry = { id: nextId("wallet"), createdAt: new Date(), ...data };
+      db.walletTransactions.set(data.idempotencyKey, entry);
+      return entry;
+    },
+  },
   webhookEvent: {
+    updateMany: async ({ where, data }: any) => {
+      const row = db.webhookEvents.get(where.eventId);
+      if (!row || row.status !== where.status || row.payloadHash !== where.payloadHash ||
+          row.createdAt >= where.createdAt.lt) return { count: 0 };
+      Object.assign(row, data);
+      return { count: 1 };
+    },
+    upsert: async ({ where, create, update }: any) => {
+      const existing = db.webhookEvents.get(where.eventId);
+      const event = existing
+        ? { ...existing, ...update }
+        : { id: nextId("webhook"), status: "PROCESSED", ...create };
+      db.webhookEvents.set(where.eventId, event);
+      return event;
+    },
     findUnique: async ({ where }: any) => {
       return db.webhookEvents.get(where.eventId) ?? null;
     },
@@ -709,7 +744,11 @@ const mockPrisma: any = {
       return null;
     },
   },
+  dietitianAvailability: {
+    findMany: async () => [{ startTime: "09:00", endTime: "17:00", slotDurationMinutes: 30 }],
+  },
   consultation: {
+    findMany: async () => [],
     findFirst: async ({ where }: any) => {
       for (const c of db.consultations.values()) {
         if (matchesGenericWhere(c, where)) {
@@ -1092,7 +1131,7 @@ async function makeBearerHeaders(userId: string, overrides: Record<string, any> 
 }
 
 // ---------------------------------------------------------------------------
-// 4. Test Runner & 12 Adversarial Scenarios
+// 4. Test Runner & 13 Adversarial Scenarios
 // ---------------------------------------------------------------------------
 
 let passed = 0;
@@ -1107,8 +1146,17 @@ async function scenario(name: string, fn: () => Promise<void>) {
 }
 
 async function run() {
-  console.log("Running Priority 6 Adversarial & Readiness Security Suite (12 Scenarios)...\n");
+  console.log("Running Priority 6 Adversarial & Readiness Security Suite (13 Scenarios)...\n");
   installOfflineTransportMocks();
+
+  await scenario("Guest AI requests require sign-in before inference", async () => {
+    const coach = require("../app/api/ai-coach/chat/route");
+    const scanner = require("../app/api/nutrition/analyze-image/route");
+    const chat = jsonReq("http://localhost/api/ai-coach/chat", "POST", { message: "Hello" });
+    const scan = jsonReq("http://localhost/api/nutrition/analyze-image", "POST", {});
+    assert.equal((await coach.POST(chat)).status, 401);
+    assert.equal((await scanner.POST(scan)).status, 401);
+  });
 
   // =========================================================================
   // (1) Razorpay signature mismatch (orders, wallet, consultations, webhooks)
@@ -1175,7 +1223,7 @@ async function run() {
     const consBookRes = await consultationsRoute.POST(
       jsonReq("http://localhost/api/consultations", "POST", {
         dietitianId: "prof-approved",
-        scheduledDate: "2026-12-10T00:00:00.000Z",
+        scheduledDate: "2099-12-10T00:00:00.000Z",
         timeSlot: "10:00 AM - 10:30 AM",
         consultationType: "ONLINE",
         primaryConcern: "Fat loss nutrition plan",
@@ -1263,7 +1311,7 @@ async function run() {
       await consultationsRoute.POST(
         jsonReq("http://localhost/api/consultations", "POST", {
           dietitianId: "prof-approved",
-          scheduledDate: "2026-12-11T00:00:00.000Z",
+          scheduledDate: "2099-12-11T00:00:00.000Z",
           timeSlot: "10:00 AM - 10:30 AM",
           consultationType: "ONLINE",
           primaryConcern: "Meal plan one",
@@ -1275,7 +1323,7 @@ async function run() {
       await consultationsRoute.POST(
         jsonReq("http://localhost/api/consultations", "POST", {
           dietitianId: "prof-approved",
-          scheduledDate: "2026-12-12T00:00:00.000Z",
+          scheduledDate: "2099-12-12T00:00:00.000Z",
           timeSlot: "11:00 AM - 11:30 AM",
           consultationType: "ONLINE",
           primaryConcern: "Meal plan two",
@@ -1369,7 +1417,7 @@ async function run() {
       await consultationsRoute.POST(
         jsonReq("http://localhost/api/consultations", "POST", {
           dietitianId: "prof-approved",
-          scheduledDate: "2026-12-13T00:00:00.000Z",
+          scheduledDate: "2099-12-13T00:00:00.000Z",
           timeSlot: "10:00 AM - 10:30 AM",
           consultationType: "ONLINE",
           primaryConcern: "Macros check",
@@ -1522,7 +1570,7 @@ async function run() {
       await consultationsRoute.POST(
         jsonReq("http://localhost/api/consultations", "POST", {
           dietitianId: "prof-approved",
-          scheduledDate: "2026-12-14T00:00:00.000Z",
+          scheduledDate: "2099-12-14T00:00:00.000Z",
           timeSlot: "10:00 AM - 10:30 AM",
           consultationType: "ONLINE",
           primaryConcern: "Concurrent verify check",
@@ -1615,7 +1663,7 @@ async function run() {
       await consultationsRoute.POST(
         jsonReq("http://localhost/api/consultations", "POST", {
           dietitianId: "prof-approved",
-          scheduledDate: "2026-12-15T00:00:00.000Z",
+          scheduledDate: "2099-12-15T00:00:00.000Z",
           timeSlot: "10:00 AM - 10:30 AM",
           consultationType: "ONLINE",
           primaryConcern: "Webhook ordering test",
@@ -1638,6 +1686,16 @@ async function run() {
         })
       );
     };
+
+    const parallel = await Promise.all([
+      postWebhook("evt_parallel", { event: "test.noop" }),
+      postWebhook("evt_parallel", { event: "test.noop" }),
+    ]);
+    const outcomes = await Promise.all(parallel.map(async response => ({
+      status: response.status, ...(await response.json()),
+    })));
+    assert.equal(outcomes.filter(o => o.status === 200 && !o.deduplicated).length, 1);
+    assert.equal(outcomes.filter(o => o.status === 503 || o.deduplicated).length, 1);
 
     // 5a. Capture order via webhook
     const capRes1 = await postWebhook("evt_cap_ord_1", {
@@ -1867,11 +1925,23 @@ async function run() {
 
     // Also test concurrent wallet consultation booking when balance == fee (599)
     db.users.get("cust-1").passBalance = 599;
+    for (const [date, slot] of [
+      ["2000-01-01", "10:00 AM - 10:30 AM"],
+      ["2099-12-16", "3:00 AM - 3:30 AM"],
+      ["invalid", "10:00 AM - 10:30 AM"],
+    ]) {
+      await assert.rejects(dietitianService.bookConsultation({
+        customerId: "cust-1", dietitianId: "prof-approved",
+        scheduledDate: new Date(date), timeSlot: slot,
+        consultationType: "ONLINE", primaryConcern: "Invalid slot", paymentMethod: "WALLET",
+      }), /slot is unavailable/);
+    }
+
     const bookPromises = [
       dietitianService.bookConsultation({
         customerId: "cust-1",
         dietitianId: "prof-approved",
-        scheduledDate: new Date("2026-12-16T00:00:00.000Z"),
+        scheduledDate: new Date("2099-12-16T00:00:00.000Z"),
         timeSlot: "10:00 AM - 10:30 AM",
         consultationType: "ONLINE",
         primaryConcern: "Wallet booking race 1",
@@ -1880,7 +1950,7 @@ async function run() {
       dietitianService.bookConsultation({
         customerId: "cust-1",
         dietitianId: "prof-approved",
-        scheduledDate: new Date("2026-12-17T00:00:00.000Z"),
+        scheduledDate: new Date("2099-12-17T00:00:00.000Z"),
         timeSlot: "11:00 AM - 11:30 AM",
         consultationType: "ONLINE",
         primaryConcern: "Wallet booking race 2",
@@ -1901,8 +1971,8 @@ async function run() {
     const bookRes = await consultationsRoute.POST(
       jsonReq("http://localhost/api/consultations", "POST", {
         dietitianId: "prof-approved",
-        scheduledDate: "2026-12-18T00:00:00.000Z",
-        timeSlot: "02:00 PM - 02:30 PM",
+        scheduledDate: "2099-12-18T00:00:00.000Z",
+        timeSlot: "2:00 PM - 2:30 PM",
         consultationType: "ONLINE",
         primaryConcern: "Unpaid booking guard test",
         paymentMethod: "RAZORPAY",
@@ -1988,6 +2058,19 @@ async function run() {
       token: jwtResult,
     });
     assert.equal(sessionResult.user, undefined);
+
+    const originalLookup = mockPrisma.user.findUnique;
+    try {
+      mockPrisma.user.findUnique = async () => { throw new Error("Simulated database outage"); };
+      const failedToken = await authLib.authOptions.callbacks.jwt({ token: { id: "cust-1" } });
+      assert.equal(failedToken.revoked, true);
+      const failedSession = await authLib.authOptions.callbacks.session({
+        session: { user: { id: "cust-1" } }, token: failedToken,
+      });
+      assert.equal(failedSession.user, undefined);
+    } finally {
+      mockPrisma.user.findUnique = originalLookup;
+    }
 
     // Mobile isMobileTokenRevoked checks
     assert.equal(mobileAuthLib.isMobileTokenRevoked({ id: "cust-1", tokenVersion: 0 }, { tokenVersion: 1, isActive: true }), true);
@@ -2077,8 +2160,10 @@ async function run() {
     assert.equal(expiredRes.success, false);
     assert.match(expiredRes.error || "", /expired/i);
 
-    // 10f. Fallback in-memory token store single-use concurrency when PasswordResetToken table is absent
+    // 10f. Fail closed on missing token storage, then enforce single use after recovery.
     db.includePasswordResetDelegate = false;
+    await assert.rejects(passwordResetLib.createPasswordResetToken("cust2@nutriflexs.com"), { code: "P2021" });
+    db.includePasswordResetDelegate = true;
     const memT1 = await passwordResetLib.createPasswordResetToken("cust2@nutriflexs.com");
     const [mr1, mr2] = await Promise.all([
       passwordResetLib.verifyAndResetPassword({ token: memT1.devToken, newPassword: "MemPassword!1" }),
@@ -2288,7 +2373,7 @@ async function run() {
     assert.equal((await trainerRoute.GET(new Request("http://localhost/api/trainer"))).status, 200);
   });
 
-  console.log(`\n✅ ALL ${passed}/12 ADVERSARIAL SECURITY SCENARIOS PASSED!`);
+  console.log(`\n✅ ALL ${passed}/13 ADVERSARIAL SECURITY SCENARIOS PASSED!`);
 }
 
 run().catch((err) => {

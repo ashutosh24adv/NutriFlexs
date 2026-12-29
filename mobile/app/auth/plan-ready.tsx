@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -6,7 +6,6 @@ import {
   ScrollView,
   StyleSheet,
   Switch,
-  ActivityIndicator,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -17,7 +16,6 @@ import {
   RotateCcw,
   Sparkles,
   ChevronLeft,
-  ShieldCheck,
 } from 'lucide-react-native';
 import {
   calculateDailyTargets,
@@ -25,15 +23,7 @@ import {
   mobileApiRequest,
 } from './_authHelpers';
 import { useAuthStore } from '../../src/store/useAuthStore';
-
-// Optional Reanimated loader with fallback to frame animation
-let Reanimated: any = null;
-try {
-  // @ts-ignore
-  Reanimated = typeof require !== 'undefined' ? require('react-native-reanimated') : null;
-} catch {
-  // Graceful fallback
-}
+import { AppButton } from '../../src/components/ui/AppButton';
 
 export default function PlanReadyScreen() {
   const router = useRouter();
@@ -133,87 +123,14 @@ export default function PlanReadyScreen() {
   const [calorieRollover, setCalorieRollover] = useState(true);
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
 
-  // Hold-to-personalize state (1.5s = 1500ms)
-  const [holdProgress, setHoldProgress] = useState(0); // 0.0 to 1.0
-  const [isHolding, setIsHolding] = useState(false);
-  const [isCompleted, setIsCompleted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [showTapHint, setShowTapHint] = useState(false);
-
-  const holdStartTimeRef = useRef<number>(0);
-  const holdCompletedRef = useRef<boolean>(false);
-  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const animFrameRef = useRef<any>(null);
-
-  // Clean up animation on unmount
-  useEffect(() => {
-    return () => {
-      if (animFrameRef.current) {
-        cancelAnimationFrame(animFrameRef.current);
-      }
-      if (hintTimerRef.current) {
-        clearTimeout(hintTimerRef.current);
-      }
-    };
-  }, []);
-
-  const triggerTapHint = () => {
-    setShowTapHint(true);
-    if (hintTimerRef.current) {
-      clearTimeout(hintTimerRef.current);
-    }
-    hintTimerRef.current = setTimeout(() => {
-      setShowTapHint(false);
-    }, 2800);
-  };
-
-  const startHold = () => {
-    if (isCompleted || isSubmitting) return;
-    holdCompletedRef.current = false;
-    setShowTapHint(false);
-    setIsHolding(true);
-    triggerHaptic('light');
-    holdStartTimeRef.current = Date.now();
-
-    const HOLD_DURATION_MS = 1500;
-
-    const tick = () => {
-      const elapsed = Date.now() - holdStartTimeRef.current;
-      const progress = Math.min(1.0, elapsed / HOLD_DURATION_MS);
-      setHoldProgress(progress);
-
-      if (progress >= 1.0) {
-        holdCompletedRef.current = true;
-        completePersonalization();
-      } else {
-        animFrameRef.current = requestAnimationFrame(tick);
-      }
-    };
-
-    animFrameRef.current = requestAnimationFrame(tick);
-  };
-
-  const cancelHold = () => {
-    if (isCompleted || isSubmitting) return;
-    const heldMs = Date.now() - holdStartTimeRef.current;
-    setIsHolding(false);
-    if (animFrameRef.current) {
-      cancelAnimationFrame(animFrameRef.current);
-    }
-    setHoldProgress(0);
-    if (!holdCompletedRef.current && heldMs < 1500) {
-      triggerTapHint();
-    }
-  };
+  const submittingRef = useRef(false);
 
   const completePersonalization = async () => {
-    setIsCompleted(true);
-    setIsHolding(false);
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setIsSubmitting(true);
-    setShowTapHint(false);
-
-    await triggerHaptic('selection');
-    await triggerHaptic('success');
+    void triggerHaptic('selection');
 
     const finalizedTargets = {
       onboardingCompleted: true,
@@ -283,6 +200,7 @@ export default function PlanReadyScreen() {
         {/* Navigation Bar */}
         <View style={styles.navBar}>
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.backButton}
             onPress={() => router.back()}
             activeOpacity={0.7}
@@ -387,6 +305,9 @@ export default function PlanReadyScreen() {
               </Text>
             </View>
             <Switch
+              accessibilityRole="switch"
+              accessibilityState={{ checked: calorieRollover }}
+              accessibilityLabel="Calorie rollover"
               value={calorieRollover}
               onValueChange={(val) => {
                 triggerHaptic('selection');
@@ -411,6 +332,9 @@ export default function PlanReadyScreen() {
               </Text>
             </View>
             <Switch
+              accessibilityRole="switch"
+              accessibilityState={{ checked: notificationsEnabled }}
+              accessibilityLabel="Meal and pickup notifications"
               value={notificationsEnabled}
               onValueChange={(val) => {
                 triggerHaptic('selection');
@@ -422,82 +346,14 @@ export default function PlanReadyScreen() {
           </View>
         </View>
 
-        {/* Hold-to-Personalize Interactive Ring Button */}
-        <View
-          style={[
-            styles.holdContainer,
-            { paddingBottom: Math.max(insets.bottom, 16) },
-          ]}
-        >
-          {showTapHint && !isCompleted && (
-            <View style={styles.tapHintPill}>
-              <Text style={styles.tapHintText}>
-                Keep holding for 1.5s to lock in your personalized plan
-              </Text>
-            </View>
-          )}
-          {React.createElement(
-            TouchableOpacity as any,
-            {
-              style: [
-                styles.holdButton,
-                isCompleted && styles.holdButtonCompleted,
-              ],
-              onPressIn: startHold,
-              onPressOut: cancelHold,
-              onPress: () => {
-                if (!isCompleted && !holdCompletedRef.current) {
-                  triggerHaptic('light');
-                  triggerTapHint();
-                }
-              },
-              activeOpacity: 0.9,
-              disabled: isCompleted || isSubmitting,
-            },
-            <>
-              {/* Animated filling background progress indicator */}
-              <View
-                style={[
-                  styles.holdProgressFill,
-                  { width: `${Math.round(holdProgress * 100)}%` },
-                  isCompleted && styles.holdProgressFillCompleted,
-                ]}
-              />
-
-              <View style={styles.holdContentRow}>
-                {isCompleted ? (
-                  <>
-                    <ShieldCheck size={20} color="#FFFFFF" />
-                    <Text style={styles.holdButtonText}>
-                      Plan Personalized & Locked!
-                    </Text>
-                  </>
-                ) : isHolding ? (
-                  <>
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                    <Text style={styles.holdButtonText}>
-                      Hold to Commit ({Math.round(holdProgress * 100)}%)
-                    </Text>
-                  </>
-                ) : (
-                  <>
-                    <View style={styles.ringIndicatorOuter}>
-                      <View style={styles.ringIndicatorInner} />
-                    </View>
-                    <Text style={styles.holdButtonText}>
-                      Hold to Personalize Plan
-                    </Text>
-                  </>
-                )}
-              </View>
-            </>
-          )}
-
-          <Text style={styles.holdHelperText}>
-            {isCompleted
-              ? 'Routing you to your daily tracker...'
-              : 'Press and hold for 1.5 seconds to personalize and activate your plan'}
-          </Text>
+        <View style={{ paddingBottom: Math.max(insets.bottom, 16) }}>
+          <AppButton
+            label="Activate My Plan"
+            size="lg"
+            fullWidth
+            loading={isSubmitting}
+            onPress={completePersonalization}
+          />
         </View>
       </ScrollView>
     </View>
@@ -702,7 +558,7 @@ const styles = StyleSheet.create({
   },
   macroSub: {
     fontSize: 10,
-    color: '#9CA3AF',
+    color: '#606D7B',
   },
   switchesCard: {
     backgroundColor: '#FFFFFF',
@@ -748,86 +604,5 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: '#F3F4F6',
     marginVertical: 12,
-  },
-  holdContainer: {
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  tapHintPill: {
-    backgroundColor: '#FEF3C7',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    marginBottom: 10,
-  },
-  tapHintText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#92400E',
-    textAlign: 'center',
-  },
-  holdButton: {
-    position: 'relative',
-    width: '100%',
-    height: 56,
-    backgroundColor: '#2F7D16',
-    borderRadius: 14,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#2F7D16',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.28,
-    shadowRadius: 8,
-    elevation: 3,
-  },
-  holdButtonCompleted: {
-    backgroundColor: '#16A34A',
-  },
-  holdProgressFill: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(255, 255, 255, 0.28)',
-  },
-  holdProgressFillCompleted: {
-    backgroundColor: '#16A34A',
-  },
-  holdContentRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    zIndex: 2,
-  },
-  ringIndicatorOuter: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ringIndicatorInner: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: '#FFFFFF',
-  },
-  holdButtonText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  holdHelperText: {
-    fontSize: 11,
-    color: '#6B7280',
-    textAlign: 'center',
-    marginTop: 8,
-    paddingHorizontal: 20,
   },
 });

@@ -45,7 +45,7 @@ export async function PUT(
   } catch (error: any) {
     console.error("Admin update gym error:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to update partner gym" },
+      { success: false, error: "Failed to update partner gym" },
       { status: 500 }
     );
   }
@@ -72,7 +72,7 @@ export async function DELETE(
   } catch (error: any) {
     console.error("Admin deactivate gym error:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to deactivate partner gym" },
+      { success: false, error: "Failed to deactivate partner gym" },
       { status: 500 }
     );
   }

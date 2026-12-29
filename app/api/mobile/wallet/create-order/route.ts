@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { checkDistributedRateLimit } from "@/lib/rate-limit";
 import { getMobileAuthUser } from "@/lib/mobile-auth";
 import { getRazorpayClient } from "@/lib/razorpay";
 import { safeErrorResponse } from "@/lib/api-security";
@@ -21,6 +22,11 @@ export async function POST(req: NextRequest) {
         { status: 401 }
       );
     }
+
+    const limit = await checkDistributedRateLimit({
+      key: "wallet-create:" + authUser.id, maxRequests: 10, windowMs: 60000,
+    });
+    if (!limit.allowed) return NextResponse.json({ success: false, error: "Try again shortly" }, { status: 429 });
 
     const body = await req.json().catch(() => ({}));
     let amountInINR = 0;

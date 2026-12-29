@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { customerSession } from "@/lib/customer-session";
 import { prisma } from "@/lib/prisma";
 import { createSubscriptionCheckout } from "@/services/subscription.service";
 import { z } from "zod";
@@ -13,10 +12,10 @@ const checkoutSchema = z.object({
 
 export async function POST(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
+    const session = await customerSession(req);
     if (!session?.user?.email) {
       return NextResponse.json(
-        { success: false, error: "Authentication required to purchase a NutriFlexs Pass" },
+        { success: false, error: "Authentication required to purchase a NutriBooth Pass" },
         { status: 401 }
       );
     }
@@ -53,7 +52,7 @@ export async function POST(req: Request) {
   } catch (error: any) {
     console.error("POST /api/subscriptions/checkout error:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to initialize subscription checkout" },
+      { success: false, error: "Failed to initialize subscription checkout" },
       { status: 500 }
     );
   }

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { customerSession } from "@/lib/customer-session";
 import { prisma } from "@/lib/prisma";
 import {
   getConsultationMessages,
@@ -52,7 +51,7 @@ export async function GET(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
-  const session = await getServerSession(authOptions);
+  const session = await customerSession(req);
   if (!session?.user) {
     return NextResponse.json(
       { success: false, error: "Authentication required to view messages." },
@@ -73,7 +72,7 @@ export async function GET(
     return NextResponse.json({ success: true, messages });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to load messages." },
+      { success: false, error: "Failed to load messages." },
       { status: 403 }
     );
   }
@@ -83,7 +82,7 @@ export async function POST(
   req: NextRequest,
   { params }: { params: { id: string } }
 ) {
-  const session = await getServerSession(authOptions);
+  const session = await customerSession(req);
   if (!session?.user) {
     return NextResponse.json(
       { success: false, error: "Authentication required to send messages." },
@@ -123,7 +122,7 @@ export async function POST(
     return NextResponse.json({ success: true, message });
   } catch (error: any) {
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to send message." },
+      { success: false, error: "Failed to send message." },
       { status: 403 }
     );
   }

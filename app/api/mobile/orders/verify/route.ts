@@ -1,3 +1,4 @@
+import { recordWalletChange } from "@/lib/wallet-ledger";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma, withDbRetry } from "@/lib/prisma";
 import { getMobileAuthUser } from "@/lib/mobile-auth";
@@ -270,6 +271,12 @@ export async function POST(req: NextRequest) {
             err.code = "INSUFFICIENT_BALANCE";
             throw err;
           }
+          await recordWalletChange(tx, {
+            userId: existingOrder.userId,
+            type: "ORDER_DEBIT",
+            referenceId: existingOrder.id,
+            amount: walletUsed,
+          });
         }
 
         const updatedUser = await tx.user.findUnique({

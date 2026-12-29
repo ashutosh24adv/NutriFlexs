@@ -44,7 +44,7 @@ export async function PUT(
   } catch (error: any) {
     console.error("Admin update kiosk error:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to update kiosk" },
+      { success: false, error: "Failed to update kiosk" },
       { status: 500 }
     );
   }

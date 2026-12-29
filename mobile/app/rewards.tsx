@@ -144,6 +144,7 @@ export default function RewardsScreen() {
 
   const historyButton = !isGuest ? (
     <TouchableOpacity
+      accessibilityRole="button"
       activeOpacity={0.75}
       onPress={() => router.push('/rewards-history')}
       style={styles.historyBtn}
@@ -267,6 +268,7 @@ export default function RewardsScreen() {
 
           {/* Section E: Subtle Link to Full Transaction History */}
           <TouchableOpacity
+            accessibilityRole="button"
             activeOpacity={0.8}
             onPress={() => router.push('/rewards-history')}
             style={styles.historyLinkRow}
@@ -292,6 +294,8 @@ export default function RewardsScreen() {
         <View style={styles.successOverlay}>
           <View style={styles.successCard}>
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss reward confirmation"
               onPress={() => setRedeemSuccess(null)}
               style={styles.successCloseBtn}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -320,6 +324,7 @@ export default function RewardsScreen() {
               ) : null}
             </View>
             <TouchableOpacity
+              accessibilityRole="button"
               activeOpacity={0.85}
               onPress={() => setRedeemSuccess(null)}
               style={styles.successDoneBtn}

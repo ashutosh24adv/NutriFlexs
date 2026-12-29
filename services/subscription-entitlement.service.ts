@@ -163,7 +163,7 @@ export async function assertCanScanMeal(userId: string) {
 
   if (!entitlements.hasActiveSubscription) {
     throw new EntitlementError(
-      "AI meal scanning requires an active NutriFlexs Nutrition Pass or All Access Pass. Free accounts can log meals manually.",
+      "AI meal scanning requires an active NutriBooth Nutrition Pass or All Access Pass. Free accounts can log meals manually.",
       403,
       "PLAN_REQUIRED"
     );
@@ -171,7 +171,7 @@ export async function assertCanScanMeal(userId: string) {
 
   if (entitlements.planType === SubscriptionPlanType.FOOD_PASS) {
     throw new EntitlementError(
-      "Your NutriFlexs Food Pass covers food ordering discounts. Upgrade to Nutrition Pass or All Access Pass to unlock AI photo meal scanning.",
+      "Your NutriBooth Food Pass covers food ordering discounts. Upgrade to Nutrition Pass or All Access Pass to unlock AI photo meal scanning.",
       403,
       "UPGRADE_REQUIRED"
     );

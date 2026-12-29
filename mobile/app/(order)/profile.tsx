@@ -210,6 +210,7 @@ export default function OrderProfileScreen() {
             </View>
 
             <TouchableOpacity
+              accessibilityRole="button"
               activeOpacity={0.85}
               onPress={() => router.push('/auth/login')}
               style={styles.signInBtn}
@@ -256,12 +257,12 @@ export default function OrderProfileScreen() {
           </View>
         )}
 
-        {/* NutriFlexs Wallet Card */}
+        {/* NutriBooth Wallet Card */}
         <View style={styles.walletCard}>
           <View style={styles.walletHeader}>
             <View style={styles.walletTitleRow}>
               <Wallet size={18} color="#2F7D16" />
-              <Text style={styles.walletTitle}>NUTRIFLEXS WALLET</Text>
+              <Text style={styles.walletTitle}>NUTRIBOOTH WALLET</Text>
             </View>
             <View style={isGuest ? styles.inactivePill : styles.activePill}>
               <Text style={isGuest ? styles.inactivePillText : styles.activePillText}>
@@ -286,6 +287,7 @@ export default function OrderProfileScreen() {
           <View style={styles.walletActionsRow}>
             {isGuest ? (
               <TouchableOpacity
+                accessibilityRole="button"
                 activeOpacity={0.8}
                 onPress={() => router.push('/auth/login')}
                 style={styles.topUpBtn}
@@ -296,6 +298,8 @@ export default function OrderProfileScreen() {
             ) : (
               <>
                 <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: isProcessingTopUp }}
                   activeOpacity={0.8}
                   onPress={() => handleTopUp(500)}
                   disabled={isProcessingTopUp}
@@ -310,6 +314,8 @@ export default function OrderProfileScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: isProcessingTopUp }}
                   activeOpacity={0.8}
                   onPress={() => handleTopUp(1000)}
                   disabled={isProcessingTopUp}
@@ -320,6 +326,7 @@ export default function OrderProfileScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
+                  accessibilityRole="button"
                   activeOpacity={0.8}
                   onPress={handleOpenWallet}
                   style={styles.manageWalletBtn}
@@ -373,6 +380,7 @@ export default function OrderProfileScreen() {
         <View style={styles.menuCard}>
           {/* Order History */}
           <TouchableOpacity
+            accessibilityRole="button"
             activeOpacity={0.7}
             onPress={() => router.push('/(order)/orders')}
             style={styles.menuRow}
@@ -391,6 +399,7 @@ export default function OrderProfileScreen() {
 
           {/* Health Diary Integration */}
           <TouchableOpacity
+            accessibilityRole="button"
             activeOpacity={0.7}
             onPress={() => router.push('/(track)')}
             style={styles.menuRow}
@@ -413,6 +422,7 @@ export default function OrderProfileScreen() {
 
           {/* FuelPoints Rewards */}
           <TouchableOpacity
+            accessibilityRole="button"
             activeOpacity={0.7}
             onPress={() => router.push('/rewards')}
             style={styles.menuRow}
@@ -448,6 +458,9 @@ export default function OrderProfileScreen() {
               </Text>
             </View>
             <Switch
+              accessibilityRole="switch"
+              accessibilityState={{ checked: orderUpdates }}
+              accessibilityLabel="Order updates"
               value={orderUpdates}
               onValueChange={handleToggleOrderUpdates}
               trackColor={{ false: '#D1D5DB', true: '#2F7D16' }}
@@ -465,6 +478,9 @@ export default function OrderProfileScreen() {
               </Text>
             </View>
             <Switch
+              accessibilityRole="switch"
+              accessibilityState={{ checked: mealWaterReminders }}
+              accessibilityLabel="Meal and water reminders"
               value={mealWaterReminders}
               onValueChange={handleToggleMealWaterReminders}
               trackColor={{ false: '#D1D5DB', true: '#2F7D16' }}
@@ -476,6 +492,7 @@ export default function OrderProfileScreen() {
         {/* Auth Action Button */}
         {isGuest ? (
           <TouchableOpacity
+            accessibilityRole="button"
             activeOpacity={0.85}
             onPress={() => router.push('/auth/login')}
             style={styles.bottomSignInButton}
@@ -485,6 +502,7 @@ export default function OrderProfileScreen() {
           </TouchableOpacity>
         ) : (
           <TouchableOpacity
+            accessibilityRole="button"
             activeOpacity={0.8}
             onPress={handleSignOut}
             style={styles.signOutButton}

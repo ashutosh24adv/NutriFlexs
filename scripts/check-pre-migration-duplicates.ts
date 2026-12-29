@@ -2,7 +2,7 @@
  * Read-only pre-migration diagnostic check for security & financial readiness DDL.
  *
  * Detects existing data anomalies before applying UNIQUE / CHECK constraints in
- * prisma/proposed_security_readiness.sql:
+ * the security_financial_integrity migration:
  *   1. Duplicate Payment.razorpayOrderId (non-null)
  *   2. Duplicate Payment.razorpayPaymentId (non-null)
  *   3. Duplicate WALLET_TOPUP logs in SubscriptionAuditLog
@@ -52,7 +52,7 @@ async function runDiagnostics() {
     const dupOrderIds = await prisma.$queryRaw<Array<{ value: string; cnt: bigint }>>`
       SELECT "razorpayOrderId" AS value, COUNT(*) AS cnt
       FROM "Payment"
-      WHERE "razorpayOrderId" IS NOT NULL AND TRIM("razorpayOrderId") <> ''
+      WHERE "razorpayOrderId" IS NOT NULL
       GROUP BY "razorpayOrderId"
       HAVING COUNT(*) > 1
       ORDER BY cnt DESC
@@ -63,7 +63,7 @@ async function runDiagnostics() {
     const dupPaymentIds = await prisma.$queryRaw<Array<{ value: string; cnt: bigint }>>`
       SELECT "razorpayPaymentId" AS value, COUNT(*) AS cnt
       FROM "Payment"
-      WHERE "razorpayPaymentId" IS NOT NULL AND TRIM("razorpayPaymentId") <> ''
+      WHERE "razorpayPaymentId" IS NOT NULL
       GROUP BY "razorpayPaymentId"
       HAVING COUNT(*) > 1
       ORDER BY cnt DESC
@@ -139,9 +139,7 @@ async function runDiagnostics() {
     const printSection = (title: string, items: unknown[], blocking = true) => {
       const statusLabel = items.length === 0 ? "PASS (0)" : blocking ? `FAIL (${items.length})` : `WARN (${items.length})`;
       console.log(`[${statusLabel}] ${title}`);
-      if (items.length > 0) {
-        console.log(JSON.stringify(items, null, 2));
-      }
+
     };
 
     printSection("1. Duplicate Payment.razorpayOrderId", report.duplicatePaymentRazorpayOrderIds, true);
@@ -163,7 +161,7 @@ async function runDiagnostics() {
     console.log(`Advisory duplicate User.name groups: ${report.duplicateUserNames.length}`);
 
     if (blockingIssues > 0) {
-      console.error("\nAction required: resolve blocking duplicates/negative balances before applying proposed_security_readiness.sql.");
+      console.error("\nAction required: resolve blocking duplicates/negative balances before applying the security_financial_integrity migration.");
       process.exitCode = 1;
     } else {
       console.log("\nAll blocking pre-migration checks passed cleanly.");

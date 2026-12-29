@@ -1,8 +1,8 @@
 /**
- * NutriFlexs Welcome Gateway Screen
+ * NutriBooth Welcome Gateway Screen
  *
  * Light Theme (#FCFDFC canvas, #2F7D16 forest green):
- * - Top Header: Clean NutriFlexs brand mark on left; crisp "Log In" & "Sign Up" pills on top-right.
+ * - Top Header: Clean NutriBooth brand mark on left; crisp "Log In" & "Sign Up" pills on top-right.
  * - Center Showcase: Header "What would you like to do today?"
  * - Two large visual cards:
  *   1. "Order Food": High-protein gym meal imagery + subtitle "Fresh meals ready in 5 mins" -> opens /(order)
@@ -65,6 +65,7 @@ export default function WelcomeScreen() {
         {!isLoggedIn ? (
           <View style={styles.authPillsRow}>
             <TouchableOpacity
+              accessibilityRole="button"
               style={styles.loginPill}
               onPress={() => router.push('/auth/login')}
               activeOpacity={0.7}
@@ -73,6 +74,7 @@ export default function WelcomeScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
+              accessibilityRole="button"
               style={styles.signupPill}
               onPress={() => router.push('/auth/signup')}
               activeOpacity={0.8}
@@ -100,6 +102,7 @@ export default function WelcomeScreen() {
         <View style={styles.cardsContainer}>
           {/* Card 1 — Order Food */}
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.visualCard}
             onPress={handleOrderMode}
             activeOpacity={0.92}
@@ -133,6 +136,7 @@ export default function WelcomeScreen() {
 
           {/* Card 2 — Track Calories */}
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.visualCard}
             onPress={handleTrackMode}
             activeOpacity={0.92}
@@ -167,15 +171,15 @@ export default function WelcomeScreen() {
                 <View style={styles.macroPillsRow}>
                   <View style={styles.macroPillEmerald}>
                     <Text style={styles.macroPillLabel}>P</Text>
-                    <Text style={styles.macroPillVal}>48g</Text>
+                    <Text style={styles.macroPillVal}>120g</Text>
                   </View>
                   <View style={styles.macroPillAmber}>
                     <Text style={styles.macroPillLabel}>C</Text>
-                    <Text style={styles.macroPillVal}>55g</Text>
+                    <Text style={styles.macroPillVal}>230g</Text>
                   </View>
                   <View style={styles.macroPillBlue}>
                     <Text style={styles.macroPillLabel}>F</Text>
-                    <Text style={styles.macroPillVal}>16g</Text>
+                    <Text style={styles.macroPillVal}>50g</Text>
                   </View>
                 </View>
               </View>
@@ -236,9 +240,10 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   loginPill: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
+    paddingHorizontal: 12,
+    minHeight: 48,
+    justifyContent: 'center',
+    borderRadius: 24,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#E5E7E2',
@@ -249,9 +254,10 @@ const styles = StyleSheet.create({
     color: '#2F7D16',
   },
   signupPill: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
+    paddingHorizontal: 12,
+    minHeight: 48,
+    justifyContent: 'center',
+    borderRadius: 24,
     backgroundColor: '#2F7D16',
   },
   signupPillText: {
@@ -328,7 +334,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   floatingTagText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     color: '#FFFFFF',
     letterSpacing: 0.3,
@@ -368,9 +374,9 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   macroPercentageText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
-    color: '#10B981', // Emerald percent indicator
+    color: '#08754F', // Emerald percent indicator
   },
   macroProgressBarContainer: {
     height: 4,
@@ -405,12 +411,12 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   macroPillLabel: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '800',
-    color: '#10B981',
+    color: '#08754F',
   },
   macroPillVal: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     color: '#FFFFFF',
   },

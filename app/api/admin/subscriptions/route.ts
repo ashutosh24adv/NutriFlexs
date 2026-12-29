@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { SubscriptionPlanType, SubscriptionStatus, PaymentStatus } from "@prisma/client";
-import { getAllPlansForAdmin } from "@/services/subscription.service";
+import { getAllPlansForAdmin, invalidateSubscriptionPlansCache } from "@/services/subscription.service";
 import { z } from "zod";
 
 function checkAdminAuth(session: any) {
@@ -92,7 +92,7 @@ export async function GET() {
   } catch (error: any) {
     console.error("GET /api/admin/subscriptions error:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to load subscription admin data" },
+      { success: false, error: "Failed to load subscription admin data" },
       { status: 500 }
     );
   }
@@ -154,6 +154,7 @@ export async function POST(req: Request) {
       where: { id },
       data: updateData,
     });
+    invalidateSubscriptionPlansCache();
 
     // Record audit log
     await prisma.subscriptionAuditLog.create({
@@ -178,7 +179,7 @@ export async function POST(req: Request) {
   } catch (error: any) {
     console.error("POST /api/admin/subscriptions error:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to update plan" },
+      { success: false, error: "Failed to update plan" },
       { status: 500 }
     );
   }

@@ -589,7 +589,6 @@ export async function cancelUserSubscription(userId: string, reason?: string) {
         autoRenew: false,
         cancelledAt: new Date(),
         cancellationReason: reason || "User requested cancellation",
-        status: SubscriptionStatus.CANCELLED,
       },
       include: { plan: true },
     });
@@ -613,7 +612,7 @@ export async function cancelUserSubscription(userId: string, reason?: string) {
 
   return {
     success: true,
-    message: "Subscription has been cancelled. Entitlements will cease or continue until the end date.",
+    message: "Auto-renewal is off. Your pass remains active until the end of the paid period.",
     subscription: updated,
   };
 }

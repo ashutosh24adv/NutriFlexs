@@ -1,3 +1,4 @@
+import { calculateBaselineGoals as computePersonalizedNutrition } from '@nutriflexs/shared/nutrition-baseline';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
@@ -47,7 +48,7 @@ import {
 } from 'lucide-react-native';
 
 const SEX_OPTIONS = ['Male', 'Female', 'Prefer not to say'] as const;
-const WORKOUT_OPTIONS = ['0-4 days/wk', '4-6 days/wk', '7+ days/wk'] as const;
+const WORKOUT_OPTIONS = ['0-3 days/wk', '4-6 days/wk', '7+ days/wk'] as const;
 const GOAL_OPTIONS = [
   'Lose weight',
   'Maintain weight',
@@ -393,71 +394,6 @@ export default function TrackProfileScreen() {
     );
   };
 
-  const computePersonalizedNutrition = (params: {
-    weightKg?: number;
-    heightCm?: number;
-    sex?: string;
-    workoutFrequency?: string;
-    primaryGoal?: string;
-    dateOfBirth?: string | Date | null;
-  }) => {
-    const weight = params.weightKg && params.weightKg > 0 ? params.weightKg : 70;
-    const height = params.heightCm && params.heightCm > 0 ? params.heightCm : 172;
-
-    let age = 25;
-    if (params.dateOfBirth) {
-      const dob = new Date(params.dateOfBirth);
-      if (!isNaN(dob.getTime())) {
-        const diffMs = Date.now() - dob.getTime();
-        const compAge = Math.floor(diffMs / (365.25 * 24 * 60 * 60 * 1000));
-        if (compAge >= 14 && compAge <= 100) age = compAge;
-      }
-    }
-
-    const isFemale = (params.sex || '').toLowerCase().includes('female');
-    const bmr = 10 * weight + 6.25 * height - 5 * age + (isFemale ? -161 : 5);
-
-    const freq = (params.workoutFrequency || '').toLowerCase();
-    let activityMultiplier = 1.4;
-    if (
-      freq.includes('7+') ||
-      freq.includes('daily') ||
-      freq.includes('every day') ||
-      freq.includes('athlete') ||
-      freq.includes('6-7')
-    ) {
-      activityMultiplier = 1.725;
-    } else if (freq.includes('4-6') || freq.includes('5') || freq.includes('active')) {
-      activityMultiplier = 1.55;
-    } else if (freq.includes('0-4') || freq.includes('1-3') || freq.includes('sedentary') || freq.includes('light')) {
-      activityMultiplier = 1.35;
-    }
-
-    let tdee = bmr * activityMultiplier;
-
-    const goal = (params.primaryGoal || '').toLowerCase();
-    if (goal.includes('lose') || goal.includes('loss') || goal.includes('cut')) {
-      tdee -= 400;
-    } else if (goal.includes('build') || goal.includes('muscle') || goal.includes('mass') || goal.includes('gain')) {
-      tdee += 300;
-    }
-
-    const dailyCalorieGoal = Math.max(1200, Math.min(4500, Math.round(tdee / 50) * 50));
-    const proteinGoal = Math.round(weight * 2.0);
-    const fatGoal = Math.round((dailyCalorieGoal * 0.25) / 9);
-    const carbCalories = Math.max(0, dailyCalorieGoal - proteinGoal * 4 - fatGoal * 9);
-    const carbohydrateGoal = Math.round(carbCalories / 4);
-    const waterGoalMl = Math.round((weight * 38) / 100) * 100;
-
-    return {
-      dailyCalorieGoal,
-      proteinGoal,
-      carbohydrateGoal,
-      fatGoal,
-      waterGoalMl,
-    };
-  };
-
   const handleSaveBaseline = async () => {
     const trimmedWeight = editWeight.trim();
     const trimmedHeight = editHeight.trim();
@@ -550,20 +486,20 @@ export default function TrackProfileScreen() {
     if (preset === 'hypertrophy') {
       setEditCalories('2400');
       setEditProtein('150');
-      setEditCarbs('270');
+      setEditCarbs('297');
       setEditFat('68');
       setEditWater('3500');
     } else if (preset === 'fatloss') {
       setEditCalories('1800');
       setEditProtein('135');
       setEditCarbs('180');
-      setEditFat('50');
+      setEditFat('60');
       setEditWater('3200');
     } else {
       setEditCalories('2000');
       setEditProtein('120');
-      setEditCarbs('250');
-      setEditFat('65');
+      setEditCarbs('245');
+      setEditFat('60');
       setEditWater('3000');
     }
   };
@@ -695,8 +631,8 @@ export default function TrackProfileScreen() {
         {/* Feedback / Notification Banner */}
         {feedbackNotice && (
           <View style={styles.toastBanner}>
-            <Text style={styles.toastText}>{feedbackNotice}</Text>
-            <TouchableOpacity onPress={() => setFeedbackNotice(null)}>
+            <Text accessibilityLiveRegion="polite" style={styles.toastText}>{feedbackNotice}</Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Dismiss message" onPress={() => setFeedbackNotice(null)}>
               <Text style={styles.toastDismiss}>✕</Text>
             </TouchableOpacity>
           </View>
@@ -789,12 +725,12 @@ export default function TrackProfileScreen() {
           </View>
         )}
 
-        {/* 2. NutriFlexs Wallet Card */}
+        {/* 2. NutriBooth Wallet Card */}
         <View style={styles.passCard}>
           <View style={styles.passHeader}>
             <View style={styles.passTitleRow}>
               <Wallet size={18} color="#2F7D16" />
-              <Text style={styles.passTitle}>NUTRIFLEXS WALLET</Text>
+              <Text style={styles.passTitle}>NUTRIBOOTH WALLET</Text>
             </View>
             <View style={isGuest ? styles.inactivePill : styles.activePill}>
               <Text style={isGuest ? styles.inactivePillText : styles.activePillText}>
@@ -812,6 +748,8 @@ export default function TrackProfileScreen() {
 
           <View style={styles.topUpRow}>
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ disabled: isProcessingTopUp }}
               activeOpacity={0.8}
               onPress={() => (isGuest ? router.push('/auth/login') : handleTopUp(500))}
               disabled={isProcessingTopUp}
@@ -827,6 +765,8 @@ export default function TrackProfileScreen() {
 
             {!isGuest && (
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ disabled: isProcessingTopUp }}
                 activeOpacity={0.8}
                 onPress={() => handleTopUp(1000)}
                 disabled={isProcessingTopUp}
@@ -839,6 +779,7 @@ export default function TrackProfileScreen() {
 
             {!isGuest && (
               <TouchableOpacity
+                accessibilityRole="button"
                 activeOpacity={0.8}
                 onPress={() => router.push('/wallet')}
                 style={[styles.topUpPill, { backgroundColor: '#F3F4F6', borderColor: '#E5E7E2' }]}
@@ -850,8 +791,8 @@ export default function TrackProfileScreen() {
 
           <Text style={styles.passDisclaimer}>
             {isGuest
-              ? 'Sign in to use wallet balance & enable 1-tap checkout at NutriFlexs kiosks.'
-              : 'Instant 1-tap checkout enabled at all NutriFlexs gym kiosks.'}
+              ? 'Sign in to use wallet balance & enable 1-tap checkout at NutriBooth kiosks.'
+              : 'Instant 1-tap checkout enabled at all NutriBooth gym kiosks.'}
           </Text>
         </View>
 
@@ -863,6 +804,7 @@ export default function TrackProfileScreen() {
               <Text style={styles.cardTitle}>Daily Macro Targets</Text>
             </View>
             <TouchableOpacity
+              accessibilityRole="button"
               activeOpacity={0.7}
               onPress={() => {
                 if (isEditingGoals) {
@@ -894,6 +836,7 @@ export default function TrackProfileScreen() {
           {isEditingGoals && (
             <View style={styles.presetRow}>
               <TouchableOpacity
+                accessibilityRole="button"
                 activeOpacity={0.75}
                 onPress={() => handlePresetSelect('hypertrophy')}
                 style={styles.presetBtn}
@@ -901,6 +844,7 @@ export default function TrackProfileScreen() {
                 <Text style={styles.presetText}>Hypertrophy</Text>
               </TouchableOpacity>
               <TouchableOpacity
+                accessibilityRole="button"
                 activeOpacity={0.75}
                 onPress={() => handlePresetSelect('fatloss')}
                 style={styles.presetBtn}
@@ -908,6 +852,7 @@ export default function TrackProfileScreen() {
                 <Text style={styles.presetText}>Fat Loss</Text>
               </TouchableOpacity>
               <TouchableOpacity
+                accessibilityRole="button"
                 activeOpacity={0.75}
                 onPress={() => handlePresetSelect('maintenance')}
                 style={styles.presetBtn}
@@ -924,13 +869,14 @@ export default function TrackProfileScreen() {
               <Text style={styles.goalTileLabel}>Calories</Text>
               {isEditingGoals ? (
                 <TextInput
+                  accessibilityLabel="Daily calories"
                   style={styles.goalInput}
                   value={editCalories}
                   onChangeText={(val) => setEditCalories(val.slice(0, 5))}
                   keyboardType="numeric"
                 />
               ) : (
-                <Text style={styles.goalTileValue}>{effectiveCalories}</Text>
+                <Text style={styles.goalTileValue}>{effectiveCalories || '--'}</Text>
               )}
               <Text style={styles.goalTileUnit}>kcal / day</Text>
             </View>
@@ -940,13 +886,14 @@ export default function TrackProfileScreen() {
               <Text style={styles.goalTileLabel}>Protein</Text>
               {isEditingGoals ? (
                 <TextInput
+                  accessibilityLabel="Protein in grams"
                   style={styles.goalInput}
                   value={editProtein}
                   onChangeText={(val) => setEditProtein(val.slice(0, 4))}
                   keyboardType="numeric"
                 />
               ) : (
-                <Text style={styles.goalTileValue}>{effectiveProtein}</Text>
+                <Text style={styles.goalTileValue}>{effectiveProtein || '--'}</Text>
               )}
               <Text style={styles.goalTileUnit}>grams</Text>
             </View>
@@ -956,13 +903,14 @@ export default function TrackProfileScreen() {
               <Text style={styles.goalTileLabel}>Carbs</Text>
               {isEditingGoals ? (
                 <TextInput
+                  accessibilityLabel="Carbohydrates in grams"
                   style={styles.goalInput}
                   value={editCarbs}
                   onChangeText={(val) => setEditCarbs(val.slice(0, 4))}
                   keyboardType="numeric"
                 />
               ) : (
-                <Text style={styles.goalTileValue}>{effectiveCarbs}</Text>
+                <Text style={styles.goalTileValue}>{effectiveCarbs || '--'}</Text>
               )}
               <Text style={styles.goalTileUnit}>grams</Text>
             </View>
@@ -972,13 +920,14 @@ export default function TrackProfileScreen() {
               <Text style={styles.goalTileLabel}>Fat</Text>
               {isEditingGoals ? (
                 <TextInput
+                  accessibilityLabel="Fat in grams"
                   style={styles.goalInput}
                   value={editFat}
                   onChangeText={(val) => setEditFat(val.slice(0, 4))}
                   keyboardType="numeric"
                 />
               ) : (
-                <Text style={styles.goalTileValue}>{effectiveFat}</Text>
+                <Text style={styles.goalTileValue}>{effectiveFat || '--'}</Text>
               )}
               <Text style={styles.goalTileUnit}>grams</Text>
             </View>
@@ -988,13 +937,14 @@ export default function TrackProfileScreen() {
               <Text style={styles.goalTileLabel}>Water Goal</Text>
               {isEditingGoals ? (
                 <TextInput
+                  accessibilityLabel="Water in millilitres"
                   style={styles.goalInput}
                   value={editWater}
                   onChangeText={(val) => setEditWater(val.slice(0, 5))}
                   keyboardType="numeric"
                 />
               ) : (
-                <Text style={styles.goalTileValue}>{effectiveWater}</Text>
+                <Text style={styles.goalTileValue}>{effectiveWater || '--'}</Text>
               )}
               <Text style={styles.goalTileUnit}>ml / day</Text>
             </View>
@@ -1021,6 +971,7 @@ export default function TrackProfileScreen() {
               <Text style={styles.cardTitle}>Baseline Stats & Preferences</Text>
             </View>
             <TouchableOpacity
+              accessibilityRole="button"
               activeOpacity={0.7}
               onPress={() => {
                 if (isEditingBaseline) {
@@ -1056,6 +1007,7 @@ export default function TrackProfileScreen() {
               {isEditingBaseline ? (
                 <View style={styles.inlineInputRow}>
                   <TextInput
+                    accessibilityLabel="Weight in kilograms"
                     style={styles.baselineInput}
                     value={editWeight}
                     onChangeText={setEditWeight}
@@ -1076,6 +1028,7 @@ export default function TrackProfileScreen() {
               {isEditingBaseline ? (
                 <View style={styles.inlineInputRow}>
                   <TextInput
+                    accessibilityLabel="Height in centimetres"
                     style={styles.baselineInput}
                     value={editHeight}
                     onChangeText={setEditHeight}
@@ -1100,6 +1053,9 @@ export default function TrackProfileScreen() {
                 const isSelected = editSex === opt;
                 return (
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    disabled={!isEditingBaseline}
+                    accessibilityState={{ selected: isSelected }}
                     key={opt}
                     activeOpacity={0.7}
                     onPress={() => isEditingBaseline && setEditSex(opt)}
@@ -1126,6 +1082,9 @@ export default function TrackProfileScreen() {
                 const isSelected = editWorkoutFreq === opt;
                 return (
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    disabled={!isEditingBaseline}
+                    accessibilityState={{ selected: isSelected }}
                     key={opt}
                     activeOpacity={0.7}
                     onPress={() => isEditingBaseline && setEditWorkoutFreq(opt)}
@@ -1152,6 +1111,9 @@ export default function TrackProfileScreen() {
                 const isSelected = editPrimaryGoal === opt;
                 return (
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    disabled={!isEditingBaseline}
+                    accessibilityState={{ selected: isSelected }}
                     key={opt}
                     activeOpacity={0.7}
                     onPress={() => isEditingBaseline && setEditPrimaryGoal(opt)}
@@ -1179,6 +1141,9 @@ export default function TrackProfileScreen() {
                 const isSelected = activeDiet === opt;
                 return (
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    disabled={!isEditingBaseline}
+                    accessibilityState={{ selected: isSelected }}
                     key={opt}
                     activeOpacity={0.7}
                     onPress={() => isEditingBaseline && setEditDietPref(opt)}
@@ -1206,6 +1171,9 @@ export default function TrackProfileScreen() {
               </Text>
             </View>
             <Switch
+              accessibilityRole="switch"
+              accessibilityState={{ checked: isEditingBaseline ? editCalorieRollover : realRollover }}
+              accessibilityLabel="Calorie rollover"
               value={isEditingBaseline ? editCalorieRollover : realRollover}
               onValueChange={async (val) => {
                 const prevVal = editCalorieRollover;
@@ -1242,6 +1210,9 @@ export default function TrackProfileScreen() {
                 const isSelected = editDietitianHistory === opt;
                 return (
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    disabled={!isEditingBaseline}
+                    accessibilityState={{ selected: isSelected }}
                     key={opt}
                     activeOpacity={0.7}
                     onPress={() => isEditingBaseline && setEditDietitianHistory(opt)}
@@ -1275,6 +1246,7 @@ export default function TrackProfileScreen() {
 
         {/* 4. Quick Link to Dedicated Activity Tab */}
         <TouchableOpacity
+          accessibilityRole="button"
           activeOpacity={0.8}
           onPress={() => router.push('/(track)/activity')}
           style={styles.linkCard}
@@ -1295,6 +1267,7 @@ export default function TrackProfileScreen() {
 
         {/* FuelPoints Rewards */}
         <TouchableOpacity
+          accessibilityRole="button"
           activeOpacity={0.8}
           onPress={() => router.push('/rewards')}
           style={styles.linkCard}
@@ -1335,6 +1308,9 @@ export default function TrackProfileScreen() {
               </Text>
             </View>
             <Switch
+              accessibilityRole="switch"
+              accessibilityState={{ checked: orderUpdates }}
+              accessibilityLabel="Order updates"
               value={orderUpdates}
               onValueChange={handleToggleOrderUpdates}
               trackColor={{ false: '#D1D5DB', true: '#2F7D16' }}
@@ -1350,6 +1326,9 @@ export default function TrackProfileScreen() {
               </Text>
             </View>
             <Switch
+              accessibilityRole="switch"
+              accessibilityState={{ checked: mealWaterReminders }}
+              accessibilityLabel="Meal and water reminders"
               value={mealWaterReminders}
               onValueChange={handleToggleMealWaterReminders}
               trackColor={{ false: '#D1D5DB', true: '#2F7D16' }}
@@ -1358,6 +1337,12 @@ export default function TrackProfileScreen() {
           </View>
         </View>
 
+        <View style={[styles.sectionPad, { gap: 12, marginBottom: 16 }]}>
+          <AppButton label="Meal Pass" variant="outline" fullWidth onPress={() => router.push('/membership?mode=passes')} />
+          <AppButton label="Consult a dietitian" variant="outline" fullWidth onPress={() => router.push('/membership?mode=care')} />
+          {!isGuest && <AppButton label="Delete account" variant="outline" fullWidth textStyle={{ color: '#B42318' }}
+            onPress={() => router.push('/membership?mode=delete')} />}
+        </View>
         {/* 5. Auth Action Button */}
         {isGuest ? (
           <View style={styles.sectionPad}>

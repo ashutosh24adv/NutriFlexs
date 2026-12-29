@@ -311,7 +311,10 @@ export async function POST(request: Request) {
 
     // DIETITIAN REGISTRATION (Registers as unverified DIETITIAN pending Admin approval)
     if (normalizedPortal === "dietitian") {
+      if (!providedCode) return NextResponse.json({ success: false, error: "Dietitian invitation required" }, { status: 403 });
       const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+        const invitation = await validateAndConsumeStaffCode({ code: providedCode, requiredRole: Role.DIETITIAN, tx });
+        if (!invitation.valid) throw new Error("Invalid dietitian access code");
         const newUser = await tx.user.create({
           data: {
             name: name.trim(),

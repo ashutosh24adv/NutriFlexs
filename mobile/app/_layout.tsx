@@ -29,7 +29,9 @@ function RootShell() {
     firstSegment === '';
 
   useEffect(() => {
-    registerForPushNotificationsAsync().catch((err) => {
+    if (process.env.EXPO_PUBLIC_LOCAL_QA === '1') {
+      require('../src/services/qaNativeChecks').runNativeChecks();
+    } else registerForPushNotificationsAsync().catch((err) => {
       console.warn('[RootLayout] Push notification registration error:', err);
     });
 

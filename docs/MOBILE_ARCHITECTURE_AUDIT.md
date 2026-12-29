@@ -1,3 +1,5 @@
+> Historical snapshot. For the December 2026 NutriBooth recheck, see QA-FIX-TRACKER.md in the repository root.
+
 # NutriFlexs Android App — Codebase Discovery & Architecture Audit
 
 > **Audit Scope & Rules:** Investigation-only audit of `mobile/`, `packages/shared/`, `app/api/mobile/*`, `lib/`, and `prisma/schema.prisma`. No application code, dependencies, database schemas, or environment configurations were modified.

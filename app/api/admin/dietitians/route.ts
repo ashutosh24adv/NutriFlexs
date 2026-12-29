@@ -60,7 +60,7 @@ export async function PATCH(req: NextRequest) {
   } catch (error: any) {
     console.error("[API Admin Dietitians PATCH] Error:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to update dietitian verification status." },
+      { success: false, error: "Failed to update dietitian verification status." },
       { status: 500 }
     );
   }

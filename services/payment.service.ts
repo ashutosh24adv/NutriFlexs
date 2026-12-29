@@ -1,3 +1,4 @@
+import { recordWalletChange } from "@/lib/wallet-ledger";
 import { prisma } from "@/lib/prisma";
 import { PaymentStatus, OrderStatus } from "@/types/enums";
 import { verifyRazorpaySignature } from "@/lib/razorpay";
@@ -154,6 +155,24 @@ export async function verifyAndCompletePayment(params: {
         throw new AlreadyPaidError();
       }
 
+      if (existingOrder.couponId && existingOrder.payment?.method === "RAZORPAY_DEFERRED_COUPON") {
+        const couponId = existingOrder.couponId;
+        const coupon = await tx.coupon.findUnique({ where: { id: couponId } });
+        if (!coupon) throw new Error("Coupon unavailable during payment reconciliation");
+        const claimed = await tx.coupon.updateMany({
+          where: {
+            id: couponId, isActive: true, usageLimit: coupon.usageLimit,
+            ...(coupon.usageLimit === null ? {} : { usageCount: { lt: coupon.usageLimit } }),
+          },
+          data: { usageCount: { increment: 1 } },
+        });
+        if (!claimed.count) throw new Error("Coupon unavailable during payment reconciliation");
+        await tx.rewardRedemption.updateMany({
+          where: { couponId, userId: existingOrder.userId, status: "ACTIVE" },
+          data: { status: "USED", usedAt: new Date(), orderId },
+        });
+      }
+
       let updatedUser: { id: string; passBalance: number } | null = null;
       if (walletUsed > 0) {
         const walletDebit = await tx.user.updateMany({
@@ -171,6 +190,12 @@ export async function verifyAndCompletePayment(params: {
         if (walletDebit.count === 0) {
           throw new Error("Insufficient wallet balance to complete partial wallet payment");
         }
+        await recordWalletChange(tx, {
+          userId: existingOrder.userId,
+          type: "ORDER_DEBIT",
+          referenceId: existingOrder.id,
+          amount: walletUsed,
+        });
       }
 
       updatedUser = await tx.user.findUnique({

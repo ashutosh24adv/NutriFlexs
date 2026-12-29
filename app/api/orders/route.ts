@@ -69,7 +69,7 @@ export async function GET(request: Request) {
     }
 
     if (!session?.user?.email) {
-      return NextResponse.json({ success: true, orders: [] });
+      return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 });
     }
 
     const user = await prisma.user.findUnique({
@@ -77,13 +77,13 @@ export async function GET(request: Request) {
     });
 
     if (!user) {
-      return NextResponse.json({ success: true, orders: [] });
+      return NextResponse.json({ success: false, error: "Authentication required" }, { status: 401 });
     }
 
     const orders = await getUserOrders(user.id);
     return NextResponse.json({ success: true, orders });
   } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+    return NextResponse.json({ success: false, error: "Unable to process order request" }, { status: 500 });
   }
 }
 
@@ -119,6 +119,6 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, ...result });
   } catch (error: any) {
-    return NextResponse.json({ success: false, error: error.message }, { status: 400 });
+    return NextResponse.json({ success: false, error: "Unable to process order request" }, { status: 400 });
   }
 }

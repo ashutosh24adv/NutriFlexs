@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { customerSession } from "@/lib/customer-session";
 import { prisma } from "@/lib/prisma";
 import {
   bookConsultation,
@@ -34,8 +33,8 @@ async function resolveSessionUser(session: any) {
   });
 }
 
-export async function GET() {
-  const session = await getServerSession(authOptions);
+export async function GET(req: Request) {
+  const session = await customerSession(req);
   if (!session?.user) {
     return NextResponse.json(
       { success: false, error: "Authentication required to view consultations." },
@@ -70,17 +69,17 @@ export async function GET() {
   } catch (error: any) {
     console.error("[API /api/consultations GET] Error:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to load consultations." },
+      { success: false, error: "Failed to load consultations." },
       { status: 500 }
     );
   }
 }
 
 export async function POST(req: NextRequest) {
-  const session = await getServerSession(authOptions);
+  const session = await customerSession(req);
   if (!session?.user) {
     return NextResponse.json(
-      { success: false, error: "Please sign in to your NutriFlexs account to book an appointment." },
+      { success: false, error: "Please sign in to your NutriBooth account to book an appointment." },
       { status: 401 }
     );
   }
@@ -144,7 +143,7 @@ export async function POST(req: NextRequest) {
     const isGatewayUnavailable = msg.includes("not configured");
 
     return NextResponse.json(
-      { success: false, error: msg },
+      { success: false, error: isConflict ? "Slot already reserved" : isGatewayUnavailable ? "Payment unavailable" : "Check your consultation date and slot" },
       { status: isConflict ? 409 : isGatewayUnavailable ? 503 : 400 }
     );
   }

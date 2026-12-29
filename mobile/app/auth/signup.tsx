@@ -62,7 +62,7 @@ export default function SignupScreen() {
 
   // Workout Frequency
   const [workoutFrequency, setWorkoutFrequency] = useState<
-    '0-4 days/wk' | '4-6 days/wk' | '7+ days/wk'
+    '0-3 days/wk' | '4-6 days/wk' | '7+ days/wk'
   >('4-6 days/wk');
 
   // Diet Preference
@@ -158,8 +158,8 @@ export default function SignupScreen() {
       setErrorMessage('Please enter your email or phone number');
       return;
     }
-    if (password.length < 6) {
-      setErrorMessage('Password must be at least 6 characters');
+    if (password.length < 8) {
+      setErrorMessage('Password must be at least 8 characters');
       return;
     }
     if (!dobCheck.valid) {
@@ -239,7 +239,7 @@ export default function SignupScreen() {
         email: user?.email || registerPayload.email,
         phone: user?.phone || registerPayload.phone,
         passBalance: user?.passBalance ?? 0,
-        membershipTier: user?.membershipTier || 'PRO',
+        membershipTier: user?.membershipTier || 'MEMBER',
         homeKiosk: user?.homeKiosk || undefined,
         sex: user?.sex || sex,
         dateOfBirth: user?.dateOfBirth || formattedDob,
@@ -308,6 +308,8 @@ export default function SignupScreen() {
   return (
     <View style={styles.container}>
       <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
         style={styles.container}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -315,6 +317,7 @@ export default function SignupScreen() {
         {/* Navigation Bar */}
         <View style={styles.navBar}>
           <TouchableOpacity
+            accessibilityRole="button"
             style={styles.backButton}
             onPress={() => router.back()}
             activeOpacity={0.7}
@@ -331,7 +334,7 @@ export default function SignupScreen() {
         <View style={styles.header}>
           <View style={styles.brandRow}>
             <View style={styles.brandDot} />
-            <Text style={styles.brandWordmark}>NUTRIFLEXS</Text>
+            <Text style={styles.brandWordmark}>NUTRIBOOTH</Text>
           </View>
           <Text style={styles.title}>Start Your Transformation</Text>
           <Text style={styles.subtitle}>
@@ -343,7 +346,7 @@ export default function SignupScreen() {
         {errorMessage && (
           <View style={styles.errorBanner}>
             <AlertCircle size={18} color="#EF4444" />
-            <Text style={styles.errorText}>{errorMessage}</Text>
+            <Text accessibilityLiveRegion="polite" style={styles.errorText}>{errorMessage}</Text>
           </View>
         )}
 
@@ -358,11 +361,12 @@ export default function SignupScreen() {
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Full Name</Text>
             <View style={styles.inputWrapper}>
-              <User size={18} color="#9CA3AF" style={styles.inputIcon} />
+              <User size={18} color="#606D7B" style={styles.inputIcon} />
               <TextInput
+                accessibilityLabel="Full name"
                 style={styles.input}
                 placeholder="e.g. Rahul Sharma"
-                placeholderTextColor="#9CA3AF"
+                placeholderTextColor="#606D7B"
                 value={name}
                 onChangeText={setName}
                 autoCorrect={false}
@@ -374,11 +378,12 @@ export default function SignupScreen() {
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Email or Phone</Text>
             <View style={styles.inputWrapper}>
-              <Mail size={18} color="#9CA3AF" style={styles.inputIcon} />
+              <Mail size={18} color="#606D7B" style={styles.inputIcon} />
               <TextInput
+                accessibilityLabel="Email or phone number"
                 style={styles.input}
-                placeholder="member@nutriflex.fit or mobile number"
-                placeholderTextColor="#9CA3AF"
+                placeholder="member@example.com or mobile number"
+                placeholderTextColor="#606D7B"
                 value={emailOrPhone}
                 onChangeText={setEmailOrPhone}
                 keyboardType="email-address"
@@ -392,17 +397,20 @@ export default function SignupScreen() {
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Password</Text>
             <View style={styles.inputWrapper}>
-              <Lock size={18} color="#9CA3AF" style={styles.inputIcon} />
+              <Lock size={18} color="#606D7B" style={styles.inputIcon} />
               <TextInput
+                accessibilityLabel="Password"
                 style={[styles.input, { paddingRight: 44 }]}
-                placeholder="Min. 6 characters"
-                placeholderTextColor="#9CA3AF"
+                placeholder="Min. 8 characters"
+                placeholderTextColor="#606D7B"
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
               />
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={showPassword ? "Hide password" : "Show password"}
                 style={styles.eyeButton}
                 onPress={() => setShowPassword(!showPassword)}
                 hitSlop={10}
@@ -432,6 +440,8 @@ export default function SignupScreen() {
                 const isSelected = sex === item;
                 return (
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
                     key={item}
                     style={[styles.segmentBtn, isSelected && styles.segmentBtnActive]}
                     onPress={() => {
@@ -473,6 +483,7 @@ export default function SignupScreen() {
               <View style={styles.dobInputCol}>
                 <Text style={styles.microLabel}>DAY</Text>
                 <TextInput
+                  accessibilityLabel="Birth day"
                   style={styles.dobInput}
                   value={dobDay}
                   onChangeText={(val) => {
@@ -481,12 +492,13 @@ export default function SignupScreen() {
                   }}
                   keyboardType="number-pad"
                   placeholder="DD"
-                  placeholderTextColor="#9CA3AF"
+                  placeholderTextColor="#606D7B"
                 />
               </View>
               <View style={styles.dobInputCol}>
                 <Text style={styles.microLabel}>MONTH</Text>
                 <TextInput
+                  accessibilityLabel="Birth month"
                   style={styles.dobInput}
                   value={dobMonth}
                   onChangeText={(val) => {
@@ -495,12 +507,13 @@ export default function SignupScreen() {
                   }}
                   keyboardType="number-pad"
                   placeholder="MM"
-                  placeholderTextColor="#9CA3AF"
+                  placeholderTextColor="#606D7B"
                 />
               </View>
               <View style={[styles.dobInputCol, { flex: 1.4 }]}>
                 <Text style={styles.microLabel}>YEAR</Text>
                 <TextInput
+                  accessibilityLabel="Birth year"
                   style={styles.dobInput}
                   value={dobYear}
                   onChangeText={(val) => {
@@ -509,7 +522,7 @@ export default function SignupScreen() {
                   }}
                   keyboardType="number-pad"
                   placeholder="YYYY"
-                  placeholderTextColor="#9CA3AF"
+                  placeholderTextColor="#606D7B"
                 />
               </View>
             </View>
@@ -523,6 +536,8 @@ export default function SignupScreen() {
                 <Text style={styles.labelCompact}>Height</Text>
                 <View style={styles.unitToggleContainer}>
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: heightUnit === 'cm' }}
                     style={[
                       styles.unitPill,
                       heightUnit === 'cm' && styles.unitPillActive,
@@ -539,6 +554,8 @@ export default function SignupScreen() {
                     </Text>
                   </TouchableOpacity>
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: heightUnit === 'ft' }}
                     style={[
                       styles.unitPill,
                       heightUnit === 'ft' && styles.unitPillActive,
@@ -560,12 +577,13 @@ export default function SignupScreen() {
               {heightUnit === 'cm' ? (
                 <View style={styles.metricInputWrapper}>
                   <TextInput
+                    accessibilityLabel="Height in centimetres"
                     style={styles.metricInput}
                     value={heightCm}
                     onChangeText={(val) => setHeightCm(val.replace(/\D/g, '').slice(0, 3))}
                     keyboardType="number-pad"
                     placeholder="175"
-                    placeholderTextColor="#9CA3AF"
+                    placeholderTextColor="#606D7B"
                   />
                   <Text style={styles.metricSuffix}>cm</Text>
                 </View>
@@ -573,23 +591,25 @@ export default function SignupScreen() {
                 <View style={styles.ftInRow}>
                   <View style={styles.ftInWrapper}>
                     <TextInput
+                      accessibilityLabel="Height in feet"
                       style={styles.ftInInput}
                       value={heightFt}
                       onChangeText={(val) => setHeightFt(val.replace(/\D/g, '').slice(0, 1))}
                       keyboardType="number-pad"
                       placeholder="5"
-                      placeholderTextColor="#9CA3AF"
+                      placeholderTextColor="#606D7B"
                     />
                     <Text style={styles.ftInSuffix}>ft</Text>
                   </View>
                   <View style={styles.ftInWrapper}>
                     <TextInput
+                      accessibilityLabel="Additional inches"
                       style={styles.ftInInput}
                       value={heightIn}
                       onChangeText={(val) => setHeightIn(val.replace(/\D/g, '').slice(0, 2))}
                       keyboardType="number-pad"
                       placeholder="9"
-                      placeholderTextColor="#9CA3AF"
+                      placeholderTextColor="#606D7B"
                     />
                     <Text style={styles.ftInSuffix}>in</Text>
                   </View>
@@ -603,6 +623,8 @@ export default function SignupScreen() {
                 <Text style={styles.labelCompact}>Weight</Text>
                 <View style={styles.unitToggleContainer}>
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: weightUnit === 'kg' }}
                     style={[
                       styles.unitPill,
                       weightUnit === 'kg' && styles.unitPillActive,
@@ -619,6 +641,8 @@ export default function SignupScreen() {
                     </Text>
                   </TouchableOpacity>
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: weightUnit === 'lbs' }}
                     style={[
                       styles.unitPill,
                       weightUnit === 'lbs' && styles.unitPillActive,
@@ -639,12 +663,13 @@ export default function SignupScreen() {
 
               <View style={styles.metricInputWrapper}>
                 <TextInput
+                  accessibilityLabel="Weight"
                   style={styles.metricInput}
                   value={weightValue}
                   onChangeText={(val) => setWeightValue(val.replace(/[^\d.]/g, '').slice(0, 5))}
                   keyboardType="decimal-pad"
                   placeholder="74"
-                  placeholderTextColor="#9CA3AF"
+                  placeholderTextColor="#606D7B"
                 />
                 <Text style={styles.metricSuffix}>{weightUnit}</Text>
               </View>
@@ -655,10 +680,12 @@ export default function SignupScreen() {
           <View style={styles.inputGroup}>
             <Text style={styles.label}>Workout Frequency</Text>
             <View style={styles.pillGrid}>
-              {(['0-4 days/wk', '4-6 days/wk', '7+ days/wk'] as const).map((freq) => {
+              {(['0-3 days/wk', '4-6 days/wk', '7+ days/wk'] as const).map((freq) => {
                 const isSelected = workoutFrequency === freq;
                 return (
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
                     key={freq}
                     style={[styles.choicePill, isSelected && styles.choicePillActive]}
                     onPress={() => {
@@ -698,6 +725,8 @@ export default function SignupScreen() {
                 const isSelected = dietPreference === diet;
                 return (
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
                     key={diet}
                     style={[styles.dietPill, isSelected && styles.dietPillActive]}
                     onPress={() => {
@@ -737,6 +766,8 @@ export default function SignupScreen() {
                 const isSelected = primaryGoal === goalItem.key;
                 return (
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
                     key={goalItem.key}
                     style={[styles.goalRow, isSelected && styles.goalRowActive]}
                     onPress={() => {
@@ -764,6 +795,9 @@ export default function SignupScreen() {
 
         {/* Submit Primary CTA */}
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityState={{ disabled: loading }}
+          accessibilityLabel="Create account"
           style={[styles.submitButton, loading && styles.submitButtonDisabled]}
           onPress={handleRegister}
           disabled={loading}
@@ -787,6 +821,7 @@ export default function SignupScreen() {
         <View style={styles.footerRow}>
           <Text style={styles.footerText}>Already have an account? </Text>
           <TouchableOpacity
+            accessibilityRole="button"
             onPress={() => {
               triggerHaptic('selection');
               router.push(`/auth/login?redirect=${redirectParam}`);
@@ -855,7 +890,7 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   brandWordmark: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '800',
     letterSpacing: 1.2,
     color: '#2F7D16',
@@ -1002,7 +1037,7 @@ const styles = StyleSheet.create({
     color: '#2F7D16',
   },
   dobHintText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     color: '#DC2626',
   },
@@ -1014,7 +1049,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   microLabel: {
-    fontSize: 9,
+    fontSize: 12,
     fontWeight: '700',
     color: '#6B7280',
     marginBottom: 2,
@@ -1065,7 +1100,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#2F7D16',
   },
   unitPillText: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '600',
     color: '#6B7280',
   },
@@ -1118,7 +1153,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   ftInSuffix: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     color: '#6B7280',
   },
@@ -1226,7 +1261,7 @@ const styles = StyleSheet.create({
     color: '#2F7D16',
   },
   goalDesc: {
-    fontSize: 11,
+    fontSize: 12,
     color: '#6B7280',
     marginTop: 2,
   },

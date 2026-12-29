@@ -262,6 +262,8 @@ export default function OrdersScreen() {
           <View style={styles.titleRow}>
             <Text style={styles.title}>Your Fuel Orders</Text>
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Refresh orders"
               activeOpacity={0.7}
               onPress={() => {
                 setIsLoading(true);
@@ -389,6 +391,7 @@ export default function OrdersScreen() {
                       </View>
 
                       <TouchableOpacity
+                        accessibilityRole="button"
                         activeOpacity={0.88}
                         onPress={() => router.push(`/orders/${order.id}`)}
                         style={styles.trackButton}
@@ -432,6 +435,7 @@ export default function OrdersScreen() {
                   return (
                     <View key={order.id} style={styles.pastCard}>
                       <TouchableOpacity
+                        accessibilityRole="button"
                         activeOpacity={0.85}
                         onPress={() => router.push(`/orders/${order.id}`)}
                       >
@@ -482,6 +486,7 @@ export default function OrdersScreen() {
                           {orderKiosk}
                         </Text>
                         <TouchableOpacity
+                          accessibilityRole="button"
                           activeOpacity={0.8}
                           onPress={(e?: any) => {
                             e?.stopPropagation?.();

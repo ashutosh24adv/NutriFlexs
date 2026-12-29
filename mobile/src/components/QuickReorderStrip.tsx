@@ -113,6 +113,7 @@ export const QuickReorderStrip: React.FC<QuickReorderStripProps> = ({
 
                 {/* 1-Tap Reorder Button */}
                 <TouchableOpacity
+                  accessibilityRole="button"
                   activeOpacity={0.8}
                   onPress={() => onReorder(item)}
                   style={[

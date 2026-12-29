@@ -144,6 +144,8 @@ export default function RewardsHistoryScreen() {
           ListFooterComponent={
             hasMore ? (
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ disabled: loadingMore }}
                 activeOpacity={0.8}
                 disabled={loadingMore}
                 onPress={handleLoadMore}

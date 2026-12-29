@@ -111,6 +111,10 @@ enum MealType {
 }
 
 model User {
+  tokenVersion Int @default(0)
+  isActive Boolean @default(true)
+  walletTransactions WalletTransaction[]
+  passwordResetTokens PasswordResetToken[]
   id               String         @id @default(uuid())
   name             String
   email            String         @unique
@@ -361,6 +365,7 @@ model ProductIngredient {
 }
 
 model Order {
+  walletUsed Float @default(0)
   id                   String        @id @default(uuid())
   orderNumber          String        @unique
   userId               String
@@ -412,8 +417,8 @@ model OrderItem {
 model Payment {
   id                String        @id @default(uuid())
   orderId           String        @unique
-  razorpayOrderId   String?
-  razorpayPaymentId String?
+  razorpayOrderId   String? @unique
+  razorpayPaymentId String? @unique
   razorpaySignature String?
   amount            Float
   status            PaymentStatus @default(PENDING)
@@ -1137,6 +1142,8 @@ model DietitianAvailability {
 }
 
 model Consultation {
+  razorpayOrderId String? @unique
+  razorpayPaymentId String? @unique
   id               String             @id @default(uuid())
   customerId       String
   dietitianId      String
@@ -1425,3 +1432,58 @@ model CartItem {
 
 
 
+
+enum WalletTransactionType {
+  TOPUP
+  ORDER_DEBIT
+  CONSULTATION_DEBIT
+  REFUND
+  ADJUSTMENT
+  REVERSAL
+}
+
+model WalletTransaction {
+  id             String @id @default(uuid())
+  userId         String
+  user           User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type           WalletTransactionType
+  amount         Float
+  balanceBefore  Float
+  balanceAfter   Float
+  referenceType  String
+  referenceId    String?
+  idempotencyKey String @unique
+  description    String?
+  metadata       Json?
+  createdAt      DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([referenceType, referenceId])
+}
+
+model WebhookEvent {
+  id           String @id @default(uuid())
+  eventId      String @unique
+  provider     String @default("RAZORPAY")
+  eventType    String
+  payloadHash  String?
+  status       String @default("PROCESSED")
+  errorMessage String?
+  processedAt  DateTime?
+  createdAt    DateTime @default(now())
+
+  @@index([provider, eventType, createdAt])
+}
+
+model PasswordResetToken {
+  id        String @id @default(uuid())
+  userId    String
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId, usedAt])
+  @@index([expiresAt])
+}

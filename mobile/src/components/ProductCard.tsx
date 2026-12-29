@@ -48,6 +48,7 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
 }) => {
   return (
     <TouchableOpacity
+      accessibilityRole="button"
       activeOpacity={0.92}
       onPress={onPress}
       style={styles.card}
@@ -124,6 +125,8 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
           <View style={styles.straddlingButtonContainer}>
             {quantity === 0 ? (
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={`Add ${name} to cart`}
                 activeOpacity={0.8}
                 onPress={(e?: any) => {
                   e?.stopPropagation?.();
@@ -137,6 +140,8 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
             ) : (
               <View style={styles.stepperContainer}>
                 <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={`Decrease quantity of ${name}`}
                   activeOpacity={0.7}
                   onPress={(e?: any) => {
                     e?.stopPropagation?.();
@@ -151,6 +156,8 @@ export const ProductCard: React.FC<ProductCardProps> = React.memo(({
                 <Text style={styles.stepperValueText}>{quantity}</Text>
 
                 <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={`Increase quantity of ${name}`}
                   activeOpacity={0.7}
                   onPress={(e?: any) => {
                     e?.stopPropagation?.();

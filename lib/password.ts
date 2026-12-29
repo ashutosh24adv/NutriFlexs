@@ -34,13 +34,7 @@ export function verifyPassword(password: string, storedHash: string | null | und
       return timingSafeEqual(keyBuffer, derivedKey);
     }
 
-    // Fallback for legacy plaintext password entries
-    const passwordBuffer = Buffer.from(password);
-    const storedBuffer = Buffer.from(storedHash);
-    if (passwordBuffer.length !== storedBuffer.length) {
-      return false;
-    }
-    return timingSafeEqual(passwordBuffer, storedBuffer);
+    return false;
   } catch {
     return false;
   }

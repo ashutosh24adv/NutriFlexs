@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { customerSession } from "@/lib/customer-session";
 import { prisma } from "@/lib/prisma";
 import { verifyAndActivateSubscription } from "@/services/subscription.service";
 import { z } from "zod";
@@ -13,7 +12,7 @@ const verifySchema = z.object({
 
 export async function POST(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
+    const session = await customerSession(req);
     if (!session?.user?.email) {
       return NextResponse.json(
         { success: false, error: "Authentication required to verify subscription payment" },
@@ -53,7 +52,7 @@ export async function POST(req: Request) {
   } catch (error: any) {
     console.error("POST /api/subscriptions/verify error:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to verify and activate subscription" },
+      { success: false, error: "Failed to verify and activate subscription" },
       { status: 400 }
     );
   }

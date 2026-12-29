@@ -1,3 +1,4 @@
+import { useReducedMotion } from '../hooks/useReducedMotion';
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -39,6 +40,7 @@ function stripBase64DataUri(raw: string): string {
  * - Guarantees payloads stay safely below 800 KB (preventing Vercel HTTP 413 Payload Too Large).
  */
 async function compressMealPhoto(
+  uri: string,
   base64Data: string,
   mimeType: string = 'image/jpeg',
   maxWidth: number = 1024,
@@ -84,7 +86,13 @@ async function compressMealPhoto(
     });
   }
 
-  return { base64: cleanBase64, mimeType: 'image/jpeg' };
+  if (Platform.OS === 'web') return { base64: cleanBase64, mimeType };
+  const { manipulateAsync, SaveFormat } = await import('expo-image-manipulator');
+  const result = await manipulateAsync(uri, [{ resize: { width: maxWidth } }], {
+    compress: quality, format: SaveFormat.JPEG, base64: true,
+  });
+  if (!result.base64) throw new Error('Could not prepare photo');
+  return { base64: result.base64, mimeType: 'image/jpeg' };
 }
 
 export interface ScanItem {
@@ -131,6 +139,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
   onMealLogged,
 }) => {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [isSavingLog, setIsSavingLog] = useState(false);
@@ -203,6 +212,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
 
         if (asset.base64) {
           const compressed = await compressMealPhoto(
+            asset.uri,
             asset.base64,
             asset.mimeType || 'image/jpeg',
             1024,
@@ -255,6 +265,8 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
 
       const res = await apiRequestWithFallback('/api/mobile/scan-meal', {
         method: 'POST',
+        // Allow the server's three 15-second model attempts to finish.
+        timeoutMs: 60000,
         body: {
           imageBase64: cleanBase64,
           mimeType,
@@ -266,7 +278,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
 
       if (json && json.success) {
         const mealTitle = json.mealTitle || json.data?.mealTitle || 'Analyzed Meal';
-        const confidence = (json.confidence || json.data?.confidence || 'HIGH') as 'HIGH' | 'MEDIUM' | 'LOW';
+        const confidence = (json.confidence || json.data?.confidence || 'LOW') as 'HIGH' | 'MEDIUM' | 'LOW';
         const items = json.items || json.data?.items || [];
         const totals = json.totals || json.data?.totals || {
           calories: 0,
@@ -407,7 +419,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
   return (
     <Modal
       visible={visible}
-      animationType="slide"
+      animationType={reducedMotion ? 'none' : 'slide'}
       transparent={false}
       onRequestClose={onClose}
     >
@@ -429,6 +441,8 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
             </View>
           </View>
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Close meal scanner"
             style={styles.closeButton}
             onPress={onClose}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
@@ -469,7 +483,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
               </View>
               <Text style={styles.pickerHeroTitle}>Scan Any Meal or Snack</Text>
               <Text style={styles.pickerHeroSubtitle}>
-                Take a quick snap or select from your gallery. NutriFlex AI identifies
+                Take a quick snap or select from your gallery. NutriBooth AI identifies
                 Indian rotis, dal, sabzi, paneer, chicken breast, and estimates macro totals.
               </Text>
 
@@ -502,6 +516,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
 
                 {/* Retake / Change Button */}
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={styles.retakeFloatingBtn}
                   onPress={() => handlePickImage(true)}
                   activeOpacity={0.85}
@@ -514,7 +529,7 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
                 {isScanning && (
                   <View style={styles.scanningOverlay}>
                     <ActivityIndicator size="large" color="#FFFFFF" />
-                    <Text style={styles.scanningText}>NutriFlex AI analyzing meal...</Text>
+                    <Text style={styles.scanningText}>NutriBooth AI analyzing meal...</Text>
                     <Text style={styles.scanningSubtext}>
                       Detecting dishes, portion sizes & gym fitness macros
                     </Text>
@@ -575,6 +590,8 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
                     const isSelected = portionMultiplier === mult;
                     return (
                       <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isSelected }}
                         key={mult}
                         activeOpacity={0.8}
                         style={[
@@ -633,6 +650,8 @@ export const MealScannerModal: React.FC<MealScannerModalProps> = ({
                     const isSelected = selectedSlot === slot;
                     return (
                       <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isSelected }}
                         key={slot}
                         activeOpacity={0.8}
                         style={[styles.slotCapsule, isSelected && styles.slotCapsuleActive]}
@@ -708,8 +727,8 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   closeButton: {
-    width: 36,
-    height: 36,
+    width: 48,
+    height: 48,
     borderRadius: radii.pill,
     backgroundColor: '#F3F7EE',
     alignItems: 'center',
@@ -894,7 +913,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#DCFCE7',
   },
   confidenceHighText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     color: '#15803D',
   },
@@ -902,7 +921,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF3C7',
   },
   confidenceMediumText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     color: '#B45309',
   },
@@ -910,7 +929,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F3F4F6',
   },
   confidenceLowText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
     color: '#4B5563',
   },
@@ -934,7 +953,7 @@ const styles = StyleSheet.create({
     color: '#111111',
   },
   totalStatLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '500',
     color: '#6B7280',
     marginTop: 2,
@@ -1011,7 +1030,7 @@ const styles = StyleSheet.create({
     color: '#6B7280',
   },
   itemMacros: {
-    fontSize: 11,
+    fontSize: 12,
     color: '#4B5563',
     fontWeight: '500',
   },

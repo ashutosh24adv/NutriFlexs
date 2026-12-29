@@ -47,7 +47,7 @@ export async function POST(
   } catch (error: any) {
     console.error("[API /api/diet-plans/[id]/log-meal] Error:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to log meal to Nutrition Tracker." },
+      { success: false, error: "Failed to log meal to Nutrition Tracker." },
       { status: 400 }
     );
   }

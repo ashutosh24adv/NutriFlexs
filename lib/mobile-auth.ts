@@ -12,10 +12,7 @@ export interface MobileAuthUser {
 
 export const AUTH_SECRET =
   process.env.NEXTAUTH_SECRET ||
-  process.env.AUTH_SECRET ||
-  (process.env.NODE_ENV === "production"
-    ? ""
-    : "nutriflexs_super_secret_auth_key_2026_jwt");
+  process.env.AUTH_SECRET || "";
 
 /**
  * Stamps tokenVersion cleanly into newly minted mobile JWT claims.
@@ -109,20 +106,20 @@ export async function getMobileAuthUser(
             dbUser = await withDbRetry(() =>
               prisma.user.findUnique({
                 where: { id: userId },
-                select: { id: true, name: true, email: true, role: true },
+                select: { id: true, name: true, email: true, role: true, tokenVersion: true, isActive: true },
               })
             );
           }
-          if (!dbUser && userEmail) {
+          if (!userId && userEmail) {
             dbUser = await withDbRetry(() =>
               prisma.user.findUnique({
                 where: { email: userEmail.toLowerCase().trim() },
-                select: { id: true, name: true, email: true, role: true },
+                select: { id: true, name: true, email: true, role: true, tokenVersion: true, isActive: true },
               })
             );
           }
 
-          if (dbUser && !isMobileTokenRevoked(decoded, dbUser as any)) {
+          if (dbUser && !isMobileTokenRevoked(decoded, dbUser)) {
             return {
               id: dbUser.id,
               name: dbUser.name || "Nutri Member",
@@ -148,15 +145,17 @@ export async function getMobileAuthUser(
           secret: AUTH_SECRET,
         });
         if (nextAuthToken?.email) {
+          const subject = nextAuthToken.id || nextAuthToken.sub;
+          const email = nextAuthToken.email.toLowerCase().trim();
           const dbUser = await withDbRetry(() =>
             prisma.user.findUnique({
-              where: {
-                email: (nextAuthToken.email as string).toLowerCase().trim(),
-              },
-              select: { id: true, name: true, email: true, role: true },
+              where: typeof subject === "string" && subject
+                ? { id: subject }
+                : { email },
+              select: { id: true, name: true, email: true, role: true, tokenVersion: true, isActive: true },
             })
           );
-          if (dbUser && !isMobileTokenRevoked(nextAuthToken, dbUser as any)) {
+          if (dbUser && !isMobileTokenRevoked(nextAuthToken, dbUser)) {
             return {
               id: dbUser.id,
               name: dbUser.name || "Nutri Member",

@@ -129,7 +129,7 @@ export default function AICoachPage() {
           id: "welcome-1",
           role: "assistant",
           content:
-            "Hey! I'm your NutriFlexs AI Coach. I can help you understand your nutrition, plan meals, track your progress and stay consistent with your fitness goals. What are we working towards today?",
+            "Sign in to ask the AI Coach about your nutrition, meals and fitness goals.",
           metadata: {
             suggestedActions: [
               "Analyse My Nutrition Today",
@@ -162,7 +162,7 @@ export default function AICoachPage() {
                 id: "welcome-1",
                 role: "assistant",
                 content:
-                  "Hey! I'm your NutriFlexs AI Coach. I can help you understand your nutrition, plan meals, track your progress and stay consistent with your fitness goals. What are we working towards today?",
+                  "Sign in to ask the AI Coach about your nutrition, meals and fitness goals.",
                 metadata: {
                   suggestedActions: [
                     "Analyse My Nutrition Today",
@@ -193,7 +193,11 @@ export default function AICoachPage() {
 
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend || inputMessage).trim();
-    if (!text || loading) return;
+    if (!text || loading || status === "loading") return;
+    if (!isAuthenticated) {
+      window.location.assign("/login?callbackUrl=/ai-coach");
+      return;
+    }
 
     setError(null);
     setInputMessage("");

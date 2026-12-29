@@ -9,6 +9,11 @@ interface RateLimitRecord {
   timestamps: number[];
 }
 
+if (process.env.NODE_ENV === "production" &&
+    (!process.env.UPSTASH_REDIS_REST_URL?.trim() || !process.env.UPSTASH_REDIS_REST_TOKEN?.trim())) {
+  console.warn("[RateLimit] Upstash is unconfigured. Limits apply independently on each server.");
+}
+
 const memoryStore = new Map<string, RateLimitRecord>();
 
 // Clean up expired entries every 5 minutes to prevent memory leaks
@@ -228,16 +233,17 @@ export function getClientIp(
 
   // 1. Prefer trusted edge/platform headers set by Vercel or Cloudflare
   const vercelIp = sanitizeIpCandidate(readHeader(headers, "x-vercel-forwarded-for")?.split(",")[0]);
-  if (vercelIp) return vercelIp;
+  if (process.env.VERCEL === "1" && vercelIp) return vercelIp;
 
   const cfIp = sanitizeIpCandidate(readHeader(headers, "cf-connecting-ip"));
-  if (cfIp) return cfIp;
+  if (process.env.TRUST_CLOUDFLARE === "1" && cfIp) return cfIp;
 
   // 2. Platform-injected request.ip (e.g. NextRequest on trusted runtimes)
   const reqIp = sanitizeIpCandidate((request as { ip?: string }).ip);
   if (reqIp) return reqIp;
 
   // 3. Rightmost IP in x-forwarded-for (appended by the nearest trusted proxy, not client-spoofable)
+  if (process.env.TRUST_PROXY !== "1") return "127.0.0.1";
   const forwarded = readHeader(headers, "x-forwarded-for");
   if (forwarded) {
     const parts = forwarded

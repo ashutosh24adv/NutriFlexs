@@ -73,7 +73,9 @@ export const DailyCheckInCard: React.FC<DailyCheckInCardProps> = React.memo(
             </View>
           ) : (
             <TouchableOpacity
+              accessibilityRole="button"
               activeOpacity={0.85}
+              accessibilityState={{ disabled: checkingIn, busy: checkingIn }}
               disabled={checkingIn}
               onPress={onDailyCheckIn}
               style={[styles.checkInBtn, checkingIn && styles.btnDisabled]}

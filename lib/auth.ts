@@ -1,7 +1,7 @@
 import { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { prisma, withDbRetry } from "@/lib/prisma";
-import { verifyPassword, hashPassword } from "@/lib/password";
+import { verifyPassword } from "@/lib/password";
 import {
   checkDistributedRateLimit,
   checkRateLimit,
@@ -88,7 +88,6 @@ export const authOptions: NextAuthOptions = {
                   OR: [
                     { email: normalizedIdentifier },
                     { email: `${normalizedIdentifier}@nutriflexs.com` },
-                    { name: { equals: rawIdentifier, mode: "insensitive" } },
                   ],
                 },
               })
@@ -148,17 +147,6 @@ export const authOptions: NextAuthOptions = {
           resetRateLimit(rateLimitKey);
         }
 
-        // Seamlessly upgrade legacy plaintext password to scrypt hash if applicable
-        if (!user.passwordHash.startsWith("scrypt:")) {
-          try {
-            await prisma.user.update({
-              where: { id: user.id },
-              data: { passwordHash: hashPassword(credentials.password) },
-            });
-          } catch (err) {
-            console.error("Non-fatal: Failed to upgrade legacy password hash", err);
-          }
-        }
 
         return {
           id: user.id,
@@ -182,63 +170,63 @@ export const authOptions: NextAuthOptions = {
         token.selectedOutletId = (user as any).selectedOutletId;
         token.tokenVersion = stampTokenVersion(user as { tokenVersion?: number | null });
       }
-      if (trigger === "update" && session) {
-        try {
-          const dbUser = token.id
-            ? await prisma.user.findUnique({
-                where: { id: token.id as string },
-                select: {
-                  role: true,
-                  selectedGymId: true,
-                  selectedOutletId: true,
-                },
-              })
-            : null;
+      if (!user) {
+        const dbUser = token.id
+          ? await prisma.user.findUnique({
+              where: { id: token.id as string },
+              select: {
+                tokenVersion: true,
+                isActive: true,
+                role: true,
+                selectedGymId: true,
+                selectedOutletId: true,
+              },
+            }).catch(() => {
+              console.error("Session validation unavailable");
+              return null;
+            })
+          : null;
 
-          if (dbUser) {
-            if (isSessionRevoked(token, dbUser as any)) {
-              (token as any).revoked = true;
-              return token;
+        if (!dbUser || isSessionRevoked(token, dbUser)) {
+          token.revoked = true;
+          return token;
+        }
+        token.role = dbUser.role;
+
+        if (trigger === "update" && session) {
+          if (dbUser.role === "ADMIN") {
+            if (typeof session.selectedOutletId === "string" && session.selectedOutletId.trim()) {
+              const validOutlet = await prisma.outlet.findFirst({
+                where: { id: session.selectedOutletId.trim(), isActive: true },
+                select: { id: true },
+              });
+              if (validOutlet) {
+                token.selectedOutletId = validOutlet.id;
+              }
+            } else if (session.selectedOutletId === null) {
+              token.selectedOutletId = null;
+            } else {
+              token.selectedOutletId = dbUser.selectedOutletId;
             }
 
-            token.role = dbUser.role;
-
-            if (dbUser.role === "ADMIN") {
-              if (typeof session.selectedOutletId === "string" && session.selectedOutletId.trim()) {
-                const validOutlet = await prisma.outlet.findFirst({
-                  where: { id: session.selectedOutletId.trim(), isActive: true },
-                  select: { id: true },
-                });
-                if (validOutlet) {
-                  token.selectedOutletId = validOutlet.id;
-                }
-              } else if (session.selectedOutletId === null) {
-                token.selectedOutletId = null;
-              } else {
-                token.selectedOutletId = dbUser.selectedOutletId;
+            if (typeof session.selectedGymId === "string" && session.selectedGymId.trim()) {
+              const validGym = await prisma.gym.findFirst({
+                where: { id: session.selectedGymId.trim(), isActive: true },
+                select: { id: true },
+              });
+              if (validGym) {
+                token.selectedGymId = validGym.id;
               }
-
-              if (typeof session.selectedGymId === "string" && session.selectedGymId.trim()) {
-                const validGym = await prisma.gym.findFirst({
-                  where: { id: session.selectedGymId.trim(), isActive: true },
-                  select: { id: true },
-                });
-                if (validGym) {
-                  token.selectedGymId = validGym.id;
-                }
-              } else if (session.selectedGymId === null) {
-                token.selectedGymId = null;
-              } else {
-                token.selectedGymId = dbUser.selectedGymId;
-              }
+            } else if (session.selectedGymId === null) {
+              token.selectedGymId = null;
             } else {
-              // Non-admin users cannot override selectedOutletId or selectedGymId via client session update()
-              token.selectedOutletId = dbUser.selectedOutletId;
               token.selectedGymId = dbUser.selectedGymId;
             }
+          } else {
+            // Non-admin users cannot override selectedOutletId or selectedGymId via client session update()
+            token.selectedOutletId = dbUser.selectedOutletId;
+            token.selectedGymId = dbUser.selectedGymId;
           }
-        } catch (err) {
-          console.error("[Auth] Failed to validate session update against DB:", err);
         }
       }
       return token;
@@ -267,8 +255,5 @@ export const authOptions: NextAuthOptions = {
   useSecureCookies: process.env.NODE_ENV === "production",
   secret:
     process.env.NEXTAUTH_SECRET ||
-    process.env.AUTH_SECRET ||
-    (process.env.NODE_ENV === "production"
-      ? undefined
-      : "nutriflexs_super_secret_auth_key_2026_jwt"),
+    process.env.AUTH_SECRET,
 };

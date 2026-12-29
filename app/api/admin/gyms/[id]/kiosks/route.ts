@@ -43,7 +43,7 @@ export async function POST(
   } catch (error: any) {
     console.error("Admin create kiosk error:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to add kiosk to gym" },
+      { success: false, error: "Failed to add kiosk to gym" },
       { status: 500 }
     );
   }

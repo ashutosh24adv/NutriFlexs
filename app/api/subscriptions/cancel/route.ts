@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { customerSession } from "@/lib/customer-session";
 import { prisma } from "@/lib/prisma";
 import { cancelUserSubscription } from "@/services/subscription.service";
 
 export async function POST(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
+    const session = await customerSession(req);
     if (!session?.user?.email) {
       return NextResponse.json(
         { success: false, error: "Authentication required" },
@@ -36,7 +35,7 @@ export async function POST(req: Request) {
   } catch (error: any) {
     console.error("POST /api/subscriptions/cancel error:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to cancel subscription" },
+      { success: false, error: "Failed to cancel subscription" },
       { status: 400 }
     );
   }

@@ -350,7 +350,7 @@ export function calculateDailyTargets(params: {
   } else if (freq.includes('4-6') || freq.includes('5') || freq.includes('active')) {
     activityMultiplier = 1.55;
   } else if (
-    freq.includes('0-4') ||
+    freq.includes('0-3') || freq.includes('0-4') ||
     freq.includes('1-3') ||
     freq.includes('sedentary') ||
     freq.includes('light')

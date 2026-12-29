@@ -154,12 +154,12 @@ export async function sendPasswordResetEmail(params: {
 
   return sendEmail({
     to: params.to,
-    subject: "Reset your NutriFlexs password",
-    text: `You requested a password reset for your NutriFlexs account. Use this link within ${expiresInMinutes} minutes: ${resetUrl}`,
+    subject: "Reset your NutriBooth password",
+    text: `You requested a password reset for your NutriBooth account. Use this link within ${expiresInMinutes} minutes: ${resetUrl}`,
     html: `
       <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; color: #111827;">
         <h2 style="color: #1D4D3E;">NutriFlexs Password Reset</h2>
-        <p>We received a request to reset the password for your NutriFlexs account.</p>
+        <p>We received a request to reset the password for your NutriBooth account.</p>
         <p>
           <a href="${resetUrl}" style="display: inline-block; background: #1D4D3E; color: #ffffff; padding: 12px 20px; border-radius: 8px; text-decoration: none; font-weight: 600;">
             Reset Password

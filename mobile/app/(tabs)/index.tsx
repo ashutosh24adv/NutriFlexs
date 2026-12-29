@@ -51,7 +51,7 @@ interface ActiveOrderSummary {
 export default function UnifiedHomeScreen() {
   const router = useRouter();
   const themeColors = useThemeColors();
-  const { user, isAuthenticated } = useAuthStore();
+  const { user, isAuthenticated, nutritionGoal } = useAuthStore();
   const diary = useDiaryStore();
   const { telemetry, activeCalories, hasPermissions, syncNow } = useHealthSync();
   const [refreshing, setRefreshing] = useState(false);
@@ -111,7 +111,8 @@ export default function UnifiedHomeScreen() {
 
   const firstName = user?.name?.trim().split(/\s+/)[0] || 'Athlete';
   const caloriesEaten = Math.round(diary.todayCalories || 0);
-  const calorieGoal = Math.round(user?.dailyCalorieGoal || 2200);
+  const goal = nutritionGoal || user?.nutritionGoal;
+  const calorieGoal = Math.round(goal?.calorieTarget || goal?.dailyCalorieGoal || user?.dailyCalorieGoal || 0);
   const caloriesRemaining = Math.max(0, calorieGoal - caloriesEaten);
   const calorieRatio = calorieGoal > 0 ? Math.min(1, caloriesEaten / calorieGoal) : 0;
 
@@ -123,11 +124,11 @@ export default function UnifiedHomeScreen() {
   const strokeDashoffset = circumference * (1 - calorieRatio);
 
   const proteinEaten = Math.round(diary.todayProtein || 0);
-  const proteinGoal = Math.round(user?.proteinGoal || 120);
+  const proteinGoal = Math.round(goal?.proteinTarget || goal?.proteinGoal || user?.proteinGoal || 0);
   const carbsEaten = Math.round(diary.todayCarbs || 0);
-  const carbsGoal = Math.round(user?.carbsGoal || 250);
+  const carbsGoal = Math.round(goal?.carbsTarget || goal?.carbohydrateGoal || user?.carbsGoal || 0);
   const fatEaten = Math.round(diary.todayFat || 0);
-  const fatGoal = Math.round(user?.fatGoal || 70);
+  const fatGoal = Math.round(goal?.fatsTarget || goal?.fatGoal || user?.fatGoal || 0);
 
   const steps = hasPermissions ? (telemetry?.steps ?? 0) : null;
   const burnedCalories = hasPermissions ? (activeCalories ?? telemetry?.activeCalories ?? 0) : null;
@@ -165,6 +166,7 @@ export default function UnifiedHomeScreen() {
       {/* Active Order Banner (only when a live order exists) */}
       {activeOrder ? (
         <TouchableOpacity
+          accessibilityRole="button"
           activeOpacity={0.85}
           onPress={() => router.push(`/orders/${activeOrder.id}` as any)}
           style={[
@@ -197,7 +199,7 @@ export default function UnifiedHomeScreen() {
       <View style={styles.heroCard}>
         <View style={styles.heroTopRow}>
           <Text style={styles.heroLabel}>DAILY NUTRITION</Text>
-          <TouchableOpacity onPress={() => router.push('/(tabs)/track' as any)}>
+          <TouchableOpacity accessibilityRole="button" onPress={() => router.push('/(tabs)/track' as any)}>
             <Text style={styles.heroAction}>Open Track →</Text>
           </TouchableOpacity>
         </View>
@@ -230,16 +232,16 @@ export default function UnifiedHomeScreen() {
             </Svg>
             <View style={styles.ringCenter}>
               <Text style={styles.ringValue}>
-                {caloriesRemaining.toLocaleString('en-IN')}
+                {calorieGoal ? caloriesRemaining.toLocaleString('en-IN') : '--'}
               </Text>
-              <Text style={styles.ringUnit}>kcal left</Text>
+              <Text style={styles.ringUnit}>{calorieGoal ? 'kcal left' : 'No goal'}</Text>
             </View>
           </View>
 
           {/* Macros & Eaten Summary */}
           <View style={styles.heroStatsCol}>
             <Text style={styles.eatenSummary}>
-              {caloriesEaten.toLocaleString('en-IN')} / {calorieGoal.toLocaleString('en-IN')} kcal eaten
+              {caloriesEaten.toLocaleString('en-IN')}{calorieGoal ? ' / ' + calorieGoal.toLocaleString('en-IN') : ''} kcal eaten
             </Text>
 
             {macroRows.map((m) => {
@@ -249,7 +251,7 @@ export default function UnifiedHomeScreen() {
                   <View style={styles.heroMacroHeader}>
                     <Text style={styles.heroMacroLabel}>{m.label}</Text>
                     <Text style={styles.heroMacroVal}>
-                      {m.eaten}/{m.goal}g
+                      {m.eaten}{m.goal ? '/' + m.goal : ''}g
                     </Text>
                   </View>
                   <View style={styles.heroMacroTrack}>
@@ -263,9 +265,10 @@ export default function UnifiedHomeScreen() {
 
         {/* Step Count Strip from Health Connect */}
         <TouchableOpacity
+          accessibilityRole="button"
           activeOpacity={0.82}
           onPress={() =>
-            router.push(steps !== null ? ('/(tabs)/active' as any) : '/health-connections')
+            router.push('/(tabs)/active' as any)
           }
           style={styles.stepsStrip}
         >
@@ -299,7 +302,7 @@ export default function UnifiedHomeScreen() {
 
         <ModuleCard
           title="NutriBooth Track"
-          subtitle="Log meals, search 3,000+ foods & AI nutrition coach"
+          subtitle="Log meals, search the food catalog & AI nutrition coach"
           metric={`${caloriesEaten} kcal`}
           icon={<Utensils size={20} color={themeColors.primary} />}
           onPress={() => router.push('/(tabs)/track' as any)}
@@ -316,6 +319,7 @@ export default function UnifiedHomeScreen() {
 
       {/* Rewards Quick Strip */}
       <TouchableOpacity
+        accessibilityRole="button"
         activeOpacity={0.85}
         onPress={() => router.push('/rewards')}
         style={[

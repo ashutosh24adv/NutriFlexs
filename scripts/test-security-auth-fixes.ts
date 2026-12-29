@@ -28,6 +28,7 @@ interface MockState {
   dietPlans: any[];
   orders: Map<string, any>;
   payments: Map<string, any>;
+  walletTransactions: Map<string, any>;
   inventoryItems: any[];
   orderInventoryReservations: any[];
   kitchenInventoryMovements: any[];
@@ -45,6 +46,7 @@ const state: MockState = {
   dietPlans: [],
   orders: new Map(),
   payments: new Map(),
+  walletTransactions: new Map(),
   inventoryItems: [],
   orderInventoryReservations: [],
   kitchenInventoryMovements: [],
@@ -266,7 +268,21 @@ function matchesWhere(item: any, where: any): boolean {
 
 const mockPrisma: any = {
   $transaction: async (fn: any) => fn(mockPrisma),
+  walletTransaction: {
+    create: async ({ data }: any) => {
+      if (state.walletTransactions.has(data.idempotencyKey)) {
+        throw Object.assign(new Error("Duplicate wallet entry"), { code: "P2002" });
+      }
+      state.walletTransactions.set(data.idempotencyKey, data);
+      return data;
+    },
+  },
   user: {
+    findUniqueOrThrow: async ({ where }: any) => {
+      const user = state.users.get(where.id);
+      if (!user) throw new Error("User not found");
+      return { passBalance: user.passBalance };
+    },
     findUnique: async ({ where }: any) => findUser(where),
     findFirst: async ({ where }: any) => {
       for (const u of state.users.values()) {
@@ -499,6 +515,12 @@ registerMock("next-auth", {
 registerMock("next-auth/providers/credentials", {
   __esModule: true,
   default: (cfg: any) => cfg,
+});
+
+const refundRequests: string[] = [];
+registerMock("@/lib/razorpay", {
+  fetchRazorpayPayment: async () => ({ status: "captured", amount: 18000, amount_refunded: 0 }),
+  refundRazorpayPayment: async (id: string) => { refundRequests.push(id); },
 });
 
 registerMock("@/lib/cache", {
@@ -987,6 +1009,7 @@ async function run() {
     );
     assert.equal(pendingCancelRes.status, 200);
     assert.equal(state.users.get("user-cust-1").passBalance, 500);
+    assert.equal(state.walletTransactions.size, 0);
 
     // Paid WALLET order (250): cancelling refunds 250 and marks REFUNDED
     state.orders.set("ord-paid-wallet", {
@@ -1015,6 +1038,24 @@ async function run() {
       { params: { id: "ord-paid-wallet" } }
     );
     assert.equal(walletCancelRes.status, 200);
+    assert.deepEqual(state.walletTransactions.get("REFUND:ord-paid-wallet"), {
+      userId: "user-cust-1",
+      type: "REFUND",
+      referenceType: "ORDER",
+      referenceId: "ord-paid-wallet",
+      amount: 250,
+      balanceBefore: 500,
+      balanceAfter: 750,
+      idempotencyKey: "REFUND:ord-paid-wallet",
+    });
+    await orderStatusRoute.PATCH(
+      makeReq("http://localhost/api/orders/ord-paid-wallet/status", "PATCH", {
+        status: "CANCELLED",
+        reason: "Kitchen closed",
+      }),
+      { params: { id: "ord-paid-wallet" } }
+    );
+    assert.equal(state.walletTransactions.size, 1, "Cancellation replay must not post another refund");
     assert.equal(state.users.get("user-cust-1").passBalance, 750);
     assert.equal(state.orders.get("ord-paid-wallet").paymentStatus, "REFUNDED");
     assert.equal(state.payments.get("ord-paid-wallet").status, "REFUNDED");
@@ -1042,6 +1083,7 @@ async function run() {
     });
     state.payments.set("ord-paid-partial", {
       id: "pay-2",
+      razorpayPaymentId: "pay_fixture",
       orderId: "ord-paid-partial",
       amount: 180,
       status: "PAID",
@@ -1057,8 +1099,14 @@ async function run() {
     );
     assert.equal(partialCancelRes.status, 200);
     assert.equal(state.users.get("user-cust-1").passBalance, 870);
-    assert.equal(state.orders.get("ord-paid-partial").paymentStatus, "REFUNDED");
-    assert.equal(state.payments.get("ord-paid-partial").status, "REFUNDED");
+    assert.equal(state.walletTransactions.size, 2);
+    const refund = state.walletTransactions.get("REFUND:ord-paid-partial");
+    assert.equal(refund.amount, 120);
+    assert.equal(refund.balanceBefore, 750);
+    assert.equal(refund.balanceAfter, 870);
+    assert.deepEqual(refundRequests, ["pay_fixture"]);
+    assert.equal(state.orders.get("ord-paid-partial").paymentStatus, "PAID");
+    assert.equal(state.payments.get("ord-paid-partial").status, "PAID");
   });
 
   // Verify direct dietitianService export works too

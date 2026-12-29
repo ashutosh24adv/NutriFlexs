@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { prisma, withDbRetry } from "@/lib/prisma";
 import { hashPassword } from "@/lib/password";
 import { isEmailTransportConfigured, sendPasswordResetEmail } from "@/lib/email";
@@ -15,221 +15,61 @@ export interface PasswordResetTokenStore {
   consumeTokenAtomically(params: {
     tokenHash: string;
     now: Date;
+    passwordHash?: string;
   }): Promise<
     | { status: "consumed"; userId: string }
     | { status: "invalid" | "used" | "expired" }
   >;
 }
 
-interface StoredResetToken {
-  hashedToken: string;
-  userId: string;
-  expiresAt: number; // epoch ms
-  used: boolean;
+// Serialize issuance and consumption for the same account across server instances.
+async function lockAccount(tx: Prisma.TransactionClient, userId: string) {
+  await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
 }
 
-// In-memory single-use token vault (fallback when PasswordResetToken table is not yet migrated)
-const tokenStore = new Map<string, StoredResetToken>();
-let warnedInMemoryFallback = false;
-
-// Periodic cleanup of expired tokens every 5 minutes
-if (typeof setInterval !== "undefined") {
-  setInterval(() => {
-    const now = Date.now();
-    for (const [key, record] of tokenStore.entries()) {
-      if (record.expiresAt < now || record.used) {
-        tokenStore.delete(key);
-      }
-    }
-  }, 5 * 60 * 1000).unref?.();
-}
-
-function warnMemoryFallbackOnce(reason: string): void {
-  if (!warnedInMemoryFallback) {
-    warnedInMemoryFallback = true;
-    console.warn(
-      `[PasswordReset] ${reason} Falling back to in-memory token store (not shared across multiple server instances).`
-    );
-  }
-}
-
-const memoryTokenStore: PasswordResetTokenStore = {
-  async createAndInvalidatePrior({ userId, tokenHash, expiresAt }) {
-    // Invalidate all prior active reset tokens for this user
-    for (const [existingHash, record] of tokenStore.entries()) {
-      if (record.userId === userId && !record.used) {
-        record.used = true;
-        tokenStore.delete(existingHash);
-      }
-    }
-
-    tokenStore.set(tokenHash, {
-      hashedToken: tokenHash,
-      userId,
-      expiresAt: expiresAt.getTime(),
-      used: false,
+const persistentStore: PasswordResetTokenStore = {
+  async createAndInvalidatePrior(params) {
+    await prisma.$transaction(async (tx) => {
+      await lockAccount(tx, params.userId);
+      await tx.passwordResetToken.updateMany({
+        where: { userId: params.userId, usedAt: null },
+        data: { usedAt: new Date() },
+      });
+      await tx.passwordResetToken.create({ data: params });
     });
   },
 
-  async consumeTokenAtomically({ tokenHash, now }) {
-    // Synchronous check-and-mark before any await prevents concurrent double-use
-    const stored = tokenStore.get(tokenHash);
-    if (!stored) {
-      return { status: "invalid" };
-    }
+  async consumeTokenAtomically({ tokenHash, now, passwordHash }) {
+    return prisma.$transaction(async (tx) => {
+      const token = await tx.passwordResetToken.findUnique({ where: { tokenHash } });
+      if (!token) return { status: "invalid" as const };
+      if (token.usedAt) return { status: "used" as const };
+      if (token.expiresAt <= now) return { status: "expired" as const };
 
-    if (stored.used) {
-      return { status: "used" };
-    }
-
-    if (now.getTime() > stored.expiresAt) {
-      tokenStore.delete(tokenHash);
-      return { status: "expired" };
-    }
-
-    // Atomically mark used and invalidate all other active tokens for this user
-    stored.used = true;
-    for (const [otherHash, record] of tokenStore.entries()) {
-      if (record.userId === stored.userId && otherHash !== tokenHash) {
-        record.used = true;
-        tokenStore.delete(otherHash);
+      await lockAccount(tx, token.userId);
+      const claim = await tx.passwordResetToken.updateMany({
+        where: { tokenHash, usedAt: null, expiresAt: { gt: new Date() } },
+        data: { usedAt: now },
+      });
+      if (!claim.count) return { status: "invalid" as const };
+      if (passwordHash) {
+        await tx.user.update({
+          where: { id: token.userId },
+          data: { passwordHash, tokenVersion: { increment: 1 } },
+        });
       }
-    }
-
-    return { status: "consumed", userId: stored.userId };
+      return { status: "consumed" as const, userId: token.userId };
+    });
   },
 };
 
-function isMissingModelOrTableError(error: unknown): boolean {
-  const code = (error as { code?: string })?.code;
-  if (code === "P2021" || code === "P2022") return true;
-  const message = error instanceof Error ? error.message : String(error);
-  return (
-    message.includes("does not exist") ||
-    message.includes("passwordResetToken") ||
-    message.includes("PasswordResetToken")
-  );
-}
-
-function getPrismaTokenDelegate(): any | null {
-  const delegate = (prisma as any)?.passwordResetToken;
-  if (
-    delegate &&
-    typeof delegate.updateMany === "function" &&
-    typeof delegate.create === "function" &&
-    typeof delegate.findUnique === "function"
-  ) {
-    return delegate;
-  }
-  return null;
-}
-
-const persistentOrFallbackStore: PasswordResetTokenStore = {
-  async createAndInvalidatePrior(params) {
-    const delegate = getPrismaTokenDelegate();
-    if (!delegate) {
-      warnMemoryFallbackOnce("PasswordResetToken model is not yet migrated in Prisma schema.");
-      return memoryTokenStore.createAndInvalidatePrior(params);
-    }
-
-    try {
-      const now = new Date();
-      await withDbRetry(() =>
-        prisma.$transaction(async (tx: any) => {
-          await tx.passwordResetToken.updateMany({
-            where: { userId: params.userId, usedAt: null },
-            data: { usedAt: now },
-          });
-          await tx.passwordResetToken.create({
-            data: {
-              userId: params.userId,
-              tokenHash: params.tokenHash,
-              expiresAt: params.expiresAt,
-            },
-          });
-        })
-      );
-    } catch (error) {
-      if (isMissingModelOrTableError(error)) {
-        warnMemoryFallbackOnce("PasswordResetToken DB table is not migrated yet.");
-        return memoryTokenStore.createAndInvalidatePrior(params);
-      }
-      throw error;
-    }
-  },
-
-  async consumeTokenAtomically(params) {
-    const delegate = getPrismaTokenDelegate();
-    if (!delegate) {
-      warnMemoryFallbackOnce("PasswordResetToken model is not yet migrated in Prisma schema.");
-      return memoryTokenStore.consumeTokenAtomically(params);
-    }
-
-    try {
-      return await withDbRetry(() =>
-        prisma.$transaction(async (tx: any) => {
-          // Atomic conditional update: only one concurrent caller can transition usedAt from null -> now
-          const claimed = await tx.passwordResetToken.updateMany({
-            where: {
-              tokenHash: params.tokenHash,
-              usedAt: null,
-              expiresAt: { gt: params.now },
-            },
-            data: { usedAt: params.now },
-          });
-
-          if (claimed.count === 1) {
-            const row = await tx.passwordResetToken.findUnique({
-              where: { tokenHash: params.tokenHash },
-              select: { userId: true },
-            });
-            if (!row) {
-              return { status: "invalid" as const };
-            }
-            // Invalidate any other prior active tokens for this user
-            await tx.passwordResetToken.updateMany({
-              where: {
-                userId: row.userId,
-                usedAt: null,
-              },
-              data: { usedAt: params.now },
-            });
-            return { status: "consumed" as const, userId: row.userId as string };
-          }
-
-          const existing = await tx.passwordResetToken.findUnique({
-            where: { tokenHash: params.tokenHash },
-            select: { usedAt: true, expiresAt: true },
-          });
-          if (!existing) {
-            return { status: "invalid" as const };
-          }
-          if (existing.usedAt) {
-            return { status: "used" as const };
-          }
-          if (new Date(existing.expiresAt).getTime() <= params.now.getTime()) {
-            return { status: "expired" as const };
-          }
-          return { status: "invalid" as const };
-        })
-      );
-    } catch (error) {
-      if (isMissingModelOrTableError(error)) {
-        warnMemoryFallbackOnce("PasswordResetToken DB table is not migrated yet.");
-        return memoryTokenStore.consumeTokenAtomically(params);
-      }
-      throw error;
-    }
-  },
-};
-
-let activeTokenStore: PasswordResetTokenStore = persistentOrFallbackStore;
+let activeTokenStore: PasswordResetTokenStore = persistentStore;
 
 /**
  * Allows plugging a custom persistent PasswordResetTokenStore (e.g. in tests).
  */
 export function setPasswordResetTokenStore(store?: PasswordResetTokenStore): void {
-  activeTokenStore = store ?? persistentOrFallbackStore;
+  activeTokenStore = store ?? persistentStore;
 }
 
 function hashResetToken(rawToken: string): string {
@@ -324,7 +164,10 @@ export async function verifyAndResetPassword({
 
   const trimmedToken = token.trim();
   const hashedCandidate = hashResetToken(trimmedToken);
-  const consumption = await activeTokenStore.consumeTokenAtomically({
+  const passwordHash = hashPassword(newPassword);
+  const store = activeTokenStore;
+  const consumption = await store.consumeTokenAtomically({
+    ...(store === persistentStore ? { passwordHash } : {}),
     tokenHash: hashedCandidate,
     now: new Date(),
   });
@@ -357,24 +200,12 @@ export async function verifyAndResetPassword({
     };
   }
 
-  const targetUserId = consumption.userId;
-
-  // Hash new password using scrypt
-  const hashedPassword = hashPassword(newPassword);
-
-  // Check if User.tokenVersion exists in the generated Prisma schema so unmigrated DBs don't crash
-  const scalarEnum = (Prisma as any)?.UserScalarFieldEnum as Record<string, string> | undefined;
-  const supportsTokenVersion = Boolean(scalarEnum && "tokenVersion" in scalarEnum);
-
-  await withDbRetry(() =>
-    prisma.user.update({
-      where: { id: targetUserId },
-      data: {
-        passwordHash: hashedPassword,
-        ...(supportsTokenVersion ? { tokenVersion: { increment: 1 } } : {}),
-      } as any,
-    })
-  );
-
+  // Custom token stores handle only token consumption.
+  if (store !== persistentStore) {
+    await prisma.user.update({
+      where: { id: consumption.userId },
+      data: { passwordHash, tokenVersion: { increment: 1 } },
+    });
+  }
   return { success: true };
 }

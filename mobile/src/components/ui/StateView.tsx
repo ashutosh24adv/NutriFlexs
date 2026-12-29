@@ -42,7 +42,7 @@ export const StateView: React.FC<StateViewProps> = React.memo(
             ))}
         </View>
         <Text style={styles.title}>{title}</Text>
-        <Text style={styles.desc}>{description}</Text>
+        <Text accessibilityLiveRegion={isError ? "assertive" : "polite"} style={styles.desc}>{description}</Text>
         {actionLabel && onAction ? (
           <AppButton
             label={actionLabel}

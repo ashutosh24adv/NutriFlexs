@@ -98,7 +98,7 @@ function normalizeProduct(raw: any, baseUrl: string = API_BASE_URL): MenuItem {
             ? ing
             : ing?.ingredient?.name || ing?.name || ''
         )
-        .filter(Boolean)
+        .filter((name: string) => name && !/\b(bottle|packaging|container)\b/i.test(name))
     : [];
   const rawDietGoals = Array.isArray(raw.dietGoals)
     ? raw.dietGoals
@@ -134,14 +134,17 @@ function normalizeProduct(raw: any, baseUrl: string = API_BASE_URL): MenuItem {
 async function fetchFromCandidates(
   path: string,
   headers: Record<string, string> = {},
-  timeoutMs = 7000
+  timeoutMs = 12000
 ): Promise<{ data: any; baseUrl: string } | null> {
-  const urls = getCandidateApiUrls(path);
+  const candidates = getCandidateApiUrls(path);
+  const retry = path === '/api/products' || path === '/api/categories';
+  const urls = retry ? [...candidates, ...candidates] : candidates;
   const bases = getCandidateApiUrls('');
 
   for (let i = 0; i < urls.length; i++) {
     const url = urls[i];
-    const baseUrl = bases[i] || API_BASE_URL;
+    if (i === candidates.length) await new Promise(resolve => setTimeout(resolve, 500));
+    const baseUrl = bases[i % candidates.length] || API_BASE_URL;
     if (!url) continue;
 
     try {
@@ -475,10 +478,11 @@ export default function OrderHomeScreen() {
           <View style={styles.searchInputWrapper}>
             <Search size={18} color="#6B7280" style={styles.searchIcon} />
             <TextInput
+              accessibilityLabel="Search menu"
               value={searchQuery}
               onChangeText={setSearchQuery}
               placeholder="Search shakes, bowls, cold-pressed..."
-              placeholderTextColor="#9CA3AF"
+              placeholderTextColor="#606D7B"
               style={styles.searchInput}
               clearButtonMode="while-editing"
             />
@@ -497,6 +501,9 @@ export default function OrderHomeScreen() {
               VEG
             </Text>
             <Switch
+              accessibilityRole="switch"
+              accessibilityState={{ checked: pureVegOnly }}
+              accessibilityLabel="Vegetarian only"
               value={pureVegOnly}
               onValueChange={setPureVegOnly}
               trackColor={{ false: '#D1D5DB', true: '#2F7D16' }}
@@ -516,6 +523,8 @@ export default function OrderHomeScreen() {
             const isSelected = selectedFilter === chip;
             return (
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ selected: isSelected }}
                 key={chip}
                 activeOpacity={0.75}
                 onPress={() => setSelectedFilter(chip)}
@@ -574,7 +583,7 @@ export default function OrderHomeScreen() {
                 <Sparkles size={15} color={colors.primary} />
                 <Text style={styles.recSectionTitle}>{recContextLabel}</Text>
               </View>
-              <Text style={styles.recSectionSub}>Personalized Fuel</Text>
+              <Text style={styles.recSectionSub}>{isAuthenticated && !user?.isGuest ? 'Personalized Fuel' : 'Menu highlights'}</Text>
             </View>
 
             <ScrollView
@@ -593,6 +602,7 @@ export default function OrderHomeScreen() {
                     style={styles.recCard}
                   >
                     <TouchableOpacity
+                      accessibilityRole="button"
                       activeOpacity={0.85}
                       onPress={() => setDetailItem(item)}
                       style={styles.recTopRow}
@@ -622,6 +632,8 @@ export default function OrderHomeScreen() {
 
                       {qty === 0 ? (
                         <TouchableOpacity
+                          accessibilityRole="button"
+                          accessibilityLabel={`Add ${item.name} to cart`}
                           activeOpacity={0.8}
                           onPress={() => handleIncrement(item.id)}
                           style={styles.recAddBtn}
@@ -631,6 +643,8 @@ export default function OrderHomeScreen() {
                       ) : (
                         <View style={styles.recStepper}>
                           <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel={`Decrease quantity of ${item.name}`}
                             onPress={() => handleDecrement(item.id)}
                             style={styles.recStepperBtn}
                           >
@@ -638,6 +652,8 @@ export default function OrderHomeScreen() {
                           </TouchableOpacity>
                           <Text style={styles.recStepperText}>{qty}</Text>
                           <TouchableOpacity
+                            accessibilityRole="button"
+                            accessibilityLabel={`Increase quantity of ${item.name}`}
                             onPress={() => handleIncrement(item.id)}
                             style={styles.recStepperBtn}
                           >
@@ -755,6 +771,7 @@ export default function OrderHomeScreen() {
       >
         <View style={styles.modalOverlay}>
           <TouchableOpacity
+            accessible={false}
             style={styles.modalBackdrop}
             activeOpacity={1}
             onPress={() => setDetailItem(null)}
@@ -763,6 +780,8 @@ export default function OrderHomeScreen() {
             <View style={styles.modalSheet}>
               <View style={styles.modalHandle} />
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Close product details"
                 onPress={() => setDetailItem(null)}
                 style={styles.modalCloseBtn}
                 activeOpacity={0.75}
@@ -880,6 +899,7 @@ export default function OrderHomeScreen() {
 
                 {(cartQuantities[detailItem.id] || 0) === 0 ? (
                   <TouchableOpacity
+                    accessibilityRole="button"
                     activeOpacity={0.85}
                     onPress={() => handleIncrement(detailItem.id)}
                     style={styles.modalAddBtn}
@@ -892,6 +912,8 @@ export default function OrderHomeScreen() {
                   <View style={styles.modalInCartActions}>
                     <View style={styles.modalStepper}>
                       <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityLabel={`Decrease quantity of ${detailItem.name}`}
                         onPress={() => handleDecrement(detailItem.id)}
                         style={styles.modalStepperBtn}
                       >
@@ -901,6 +923,8 @@ export default function OrderHomeScreen() {
                         {cartQuantities[detailItem.id]}
                       </Text>
                       <TouchableOpacity
+                        accessibilityRole="button"
+                        accessibilityLabel={`Increase quantity of ${detailItem.name}`}
                         onPress={() => handleIncrement(detailItem.id)}
                         style={styles.modalStepperBtn}
                       >
@@ -908,6 +932,7 @@ export default function OrderHomeScreen() {
                       </TouchableOpacity>
                     </View>
                     <TouchableOpacity
+                      accessibilityRole="button"
                       activeOpacity={0.85}
                       onPress={() => {
                         setDetailItem(null);
@@ -1208,8 +1233,8 @@ const styles = StyleSheet.create({
     top: 14,
     right: 16,
     zIndex: 10,
-    width: 32,
-    height: 32,
+    width: 48,
+    height: 48,
     borderRadius: 16,
     backgroundColor: '#F3F4F6',
     alignItems: 'center',

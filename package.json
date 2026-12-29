@@ -8,10 +8,13 @@
   ],
   "scripts": {
     "dev": "next dev",
+    "prebuild": "node scripts/check-release-schema.js",
+    "prebuild:ci": "node scripts/check-release-schema.js",
     "build": "prisma generate && next build",
     "build:ci": "next build",
     "start": "next start",
     "lint": "next lint",
+    "check:services": "node scripts/check-service-config.js",
     "db:generate": "prisma generate",
     "db:push": "prisma db push",
     "db:deploy": "prisma migrate deploy",

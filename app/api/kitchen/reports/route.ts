@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
   } catch (error: any) {
     console.error("Error fetching kitchen reports:", error);
     return NextResponse.json(
-      { success: false, error: error.message || "Failed to load kitchen reports." },
+      { success: false, error: "Failed to load kitchen reports." },
       { status: 500 }
     );
   }

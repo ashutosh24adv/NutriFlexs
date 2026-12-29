@@ -19,6 +19,9 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = React.memo(
     return (
       <View style={styles.header}>
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          hitSlop={6}
           activeOpacity={0.75}
           onPress={onBack || (() => router.back())}
           style={styles.backBtn}
@@ -29,7 +32,7 @@ export const ScreenHeader: React.FC<ScreenHeaderProps> = React.memo(
         <View style={styles.center}>
           <View style={styles.titleRow}>
             {icon ? <View style={styles.iconWrap}>{icon}</View> : null}
-            <Text style={styles.title} numberOfLines={1}>
+            <Text accessibilityRole="header" style={styles.title} numberOfLines={1}>
               {title}
             </Text>
           </View>

@@ -126,7 +126,7 @@ export const EarnPointsSection: React.FC<EarnPointsSectionProps> = React.memo(
                 >
                   <IconComp
                     size={16}
-                    color={isDone ? '#24630F' : isPending ? '#9CA3AF' : '#4B5563'}
+                    color={isDone ? '#24630F' : isPending ? '#606D7B' : '#4B5563'}
                   />
                 </View>
 

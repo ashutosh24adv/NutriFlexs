@@ -2,73 +2,73 @@
 
 /**
  * NutriBooth Mobile Design System - Color Palette
- * Forest green (#174A33), Fresh green (#A6D86E), Background (#F6F9F3),
- * Surface (#FFFFFF), Primary text (#18251E), Secondary text (#718272),
- * Rewards gold (#D4A43B), with full Light & Dark mode compatibility.
+ * Brand green (#2F7D16), Primary deep (#246211), Fresh green (#A6D86E),
+ * Canvas (#FCFDFC), Surface (#FFFFFF), Primary text (#18251E),
+ * Secondary text (#526653), Rewards gold (#866213), with Light & Dark mode compatibility.
  */
 export const colors = {
   // Core Brand Palette
-  primary: '#174A33',
-  primaryDeep: '#103625',
+  primary: '#2F7D16',
+  primaryDeep: '#246211',
   primaryFresh: '#A6D86E',
-  brandGreen: '#174A33',
-  brandGreenDark: '#103625',
+  brandGreen: '#2F7D16',
+  brandGreenDark: '#246211',
   brandGreenFresh: '#A6D86E',
-  brandGreenLight: '#E8F3DE',
-  brandGreenSoft: '#EFF5EA',
-  rewardsGold: '#D4A43B',
+  brandGreenLight: '#EAF4E3',
+  brandGreenSoft: '#F3F6F3',
+  rewardsGold: '#866213',
   rewardsGoldBg: '#FDF6E4',
 
   // Surfaces & Backgrounds
-  canvas: '#F6F9F3',
-  background: '#F6F9F3',
+  canvas: '#FCFDFC',
+  background: '#FCFDFC',
   surface: '#FFFFFF',
-  surfaceMuted: '#EFF5EA',
-  border: '#E1E8DC',
-  borderSubtle: '#E1E8DC',
+  surfaceMuted: '#F5F6F5',
+  border: '#E5E7E2',
+  borderSubtle: '#ECEEE9',
   borderDark: '#C8D3C2',
 
   // Semantic Accent Colors
-  amber: '#D4A43B',
+  amber: '#866213',
   coral: '#EA580C',
   green: '#2F7D16',
 
   // Macro Palette
   macros: {
-    protein: '#174A33',
-    carbs: '#D4A43B',
+    protein: '#2F7D16',
+    carbs: '#866213',
     fat: '#EA580C',
-    calories: '#103625',
+    calories: '#246211',
   },
 
   // Typography / Neutral Colors
   text: {
     primary: '#18251E',
-    secondary: '#718272',
-    muted: '#718272',
+    secondary: '#526653',
+    muted: '#526653',
     inverse: '#FFFFFF',
-    brand: '#174A33',
+    brand: '#2F7D16',
   },
 
   // Functional Status
   status: {
-    success: '#174A33',
-    successBg: '#E8F3DE',
-    warning: '#B45309',
+    success: '#2F7D16',
+    successBg: '#EAF4E3',
+    warning: '#98420A',
     warningBg: '#FEF3C7',
-    error: '#DC2626',
+    error: '#BB1E29',
     errorBg: '#FEF2F2',
-    info: '#0284C7',
+    info: '#036191',
     infoBg: '#E0F2FE',
   },
 
   // Food Indicators
-  veg: '#174A33',
+  veg: '#2F7D16',
   nonVeg: '#EA580C',
 
   // Interactive
   overlay: 'rgba(24, 37, 30, 0.45)',
-  ripple: 'rgba(23, 74, 51, 0.12)',
+  ripple: 'rgba(47, 125, 22, 0.12)',
 } as const;
 
 export const darkColors = {
@@ -79,7 +79,7 @@ export const darkColors = {
   brandGreenDark: '#174A33',
   brandGreenLight: '#1D3529',
   brandGreenSoft: '#16281F',
-  rewardsGold: '#D4A43B',
+  rewardsGold: '#F5C865',
   rewardsGoldBg: '#2B2312',
 
   canvas: '#0F1813',
@@ -92,7 +92,7 @@ export const darkColors = {
 
   macros: {
     protein: '#A6D86E',
-    carbs: '#D4A43B',
+    carbs: '#F5C865',
     fat: '#FB923C',
     calories: '#A6D86E',
   },
@@ -125,13 +125,10 @@ export type ThemeColors = typeof colors | typeof darkColors;
 export type Colors = typeof colors;
 export type MacroKey = keyof typeof colors.macros;
 
-export function getThemeColors(scheme: 'light' | 'dark' | null | undefined): ThemeColors {
-  return scheme === 'dark' ? darkColors : colors;
+export function getThemeColors(_scheme?: 'light' | 'dark' | null | undefined): ThemeColors {
+  return colors;
 }
 
 export function useThemeColors(): ThemeColors {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const rn = require('react-native') as { useColorScheme?: () => 'light' | 'dark' | null | undefined };
-  const scheme = typeof rn.useColorScheme === 'function' ? rn.useColorScheme() : 'light';
-  return getThemeColors(scheme);
+  return colors;
 }

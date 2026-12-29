@@ -124,7 +124,7 @@ export const KioskPickerModal: React.FC<KioskPickerModalProps> = ({
     }
 
     setIsLoading(false);
-    setLoadError('Unable to load partner kiosks from NutriFlexs servers.');
+    setLoadError('Unable to load partner kiosks from NutriBooth servers.');
   }, []);
 
   useEffect(() => {
@@ -145,6 +145,7 @@ export const KioskPickerModal: React.FC<KioskPickerModalProps> = ({
       <View style={styles.overlay}>
         {/* Backdrop dismiss */}
         <TouchableOpacity
+          accessible={false}
           style={styles.backdrop}
           activeOpacity={1}
           onPress={onClose}
@@ -164,6 +165,8 @@ export const KioskPickerModal: React.FC<KioskPickerModalProps> = ({
               </Text>
             </View>
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Close kiosk picker"
               onPress={onClose}
               style={styles.closeButton}
               activeOpacity={0.7}
@@ -175,7 +178,7 @@ export const KioskPickerModal: React.FC<KioskPickerModalProps> = ({
           {loadError && kiosks.length > 0 && (
             <View style={styles.offlineBanner}>
               <Text style={styles.offlineBannerText}>{loadError}</Text>
-              <TouchableOpacity onPress={fetchGyms} activeOpacity={0.75}>
+              <TouchableOpacity accessibilityRole="button" onPress={fetchGyms} activeOpacity={0.75}>
                 <Text style={styles.retryLink}>Retry</Text>
               </TouchableOpacity>
             </View>
@@ -221,6 +224,8 @@ export const KioskPickerModal: React.FC<KioskPickerModalProps> = ({
 
                 return (
                   <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
                     key={kiosk.id}
                     activeOpacity={0.8}
                     onPress={() => {
@@ -270,7 +275,7 @@ export const KioskPickerModal: React.FC<KioskPickerModalProps> = ({
                         </View>
 
                         {kiosk.gymName && kiosk.gymName !== kiosk.name ? (
-                          <Text style={styles.gymSubText} numberOfLines={1}>
+                          <Text style={styles.gymSubText}>
                             {kiosk.gymName}
                             {kiosk.city ? ` • ${kiosk.city}` : ''}
                           </Text>
@@ -449,7 +454,7 @@ const styles = StyleSheet.create({
     color: colors.brandGreen,
   },
   gymSubText: {
-    fontSize: 11,
+    fontSize: 12,
     color: colors.text.secondary,
     marginTop: 1,
   },
@@ -460,7 +465,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.xs,
   },
   popularBadgeText: {
-    fontSize: 9,
+    fontSize: 12,
     fontWeight: typography.weights.bold,
     color: colors.brandGreen,
   },

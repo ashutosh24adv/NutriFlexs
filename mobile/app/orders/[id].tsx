@@ -556,8 +556,9 @@ export default function OrderTrackerScreen() {
   return (
     <View style={styles.container}>
       {/* Top Header */}
-      <View style={[styles.header, { paddingTop: Math.max(insets.top + 8, 12) }]}>
+      <View style={styles.header}>
         <TouchableOpacity
+          accessibilityRole="button"
           activeOpacity={0.7}
           onPress={() => router.replace('/(order)/orders')}
           style={styles.backButton}
@@ -711,7 +712,7 @@ export default function OrderTrackerScreen() {
               </View>
 
               <View style={styles.pinSection}>
-                <Text style={styles.pinNumber}>#{displayPin}</Text>
+                <Text accessibilityLabel={`Pickup PIN ${String(displayPin).split("").join(" ")}`} style={styles.pinNumber}>#{displayPin}</Text>
                 <Text style={styles.pinInstruction}>
                   Show this PIN or scan QR code at pickup counter
                 </Text>
@@ -878,7 +879,7 @@ export default function OrderTrackerScreen() {
                         activeStep >= 3 ? styles.stepDotDone : styles.stepDotPending,
                       ]}
                     >
-                      <Check size={14} color={activeStep >= 3 ? '#FFFFFF' : '#9CA3AF'} />
+                      <Check size={14} color={activeStep >= 3 ? '#FFFFFF' : '#606D7B'} />
                     </View>
                   </View>
                   <View style={styles.stepContent}>
@@ -934,6 +935,7 @@ export default function OrderTrackerScreen() {
               </View>
 
               <TouchableOpacity
+                accessibilityRole="button"
                 activeOpacity={0.8}
                 onPress={() => router.push('/(tabs)/track')}
                 style={styles.diaryLinkBtn}
@@ -946,6 +948,8 @@ export default function OrderTrackerScreen() {
 
             {statusUpper === 'ORDER_PLACED' && order && (
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ disabled: isCancelling }}
                 activeOpacity={0.85}
                 onPress={handleCancelOrder}
                 disabled={isCancelling}
@@ -968,6 +972,7 @@ export default function OrderTrackerScreen() {
       {/* Bottom Sticky Action */}
       <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
         <TouchableOpacity
+          accessibilityRole="button"
           activeOpacity={0.85}
           onPress={() => router.replace('/(order)')}
           style={styles.doneButton}
@@ -997,7 +1002,7 @@ const styles = StyleSheet.create({
   },
   confirmTrackSub: {
     fontSize: 12,
-    color: '#718272',
+    color: '#526653',
   },
   portionRow: {
     flexDirection: 'row',
@@ -1036,6 +1041,7 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   header: {
+    paddingTop: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -1340,7 +1346,7 @@ const styles = StyleSheet.create({
   },
   stepSub: {
     fontSize: 11,
-    color: '#9CA3AF',
+    color: '#606D7B',
     marginTop: 2,
   },
   orderSummaryCard: {

@@ -1,3 +1,4 @@
+import { recordWalletChange } from "@/lib/wallet-ledger";
 import crypto from "crypto";
 import {
   prisma,
@@ -226,7 +227,9 @@ export async function getAvailableSlots(dietitianId: string, targetDate: Date) {
       };
 
       const slotStr = `${formatTime(slotStartH, slotStartM)} - ${formatTime(slotEndH, slotEndM)}`;
-      if (!bookedSlots.has(slotStr)) {
+      const start = new Date(targetDate);
+      start.setHours(slotStartH, slotStartM, 0, 0);
+      if (start.getTime() > Date.now() && !bookedSlots.has(slotStr)) {
         slots.push(slotStr);
       }
 
@@ -275,6 +278,10 @@ export async function bookConsultation(data: {
   healthNotes?: string;
   paymentMethod?: ConsultationPaymentMethod;
 }) {
+  if (!Number.isFinite(data.scheduledDate.getTime()) ||
+      !(await getAvailableSlots(data.dietitianId, data.scheduledDate)).includes(data.timeSlot)) {
+    throw new Error("This appointment slot is unavailable.");
+  }
   const startOfDay = new Date(data.scheduledDate);
   startOfDay.setHours(0, 0, 0, 0);
   const endOfDay = new Date(data.scheduledDate);
@@ -413,6 +420,13 @@ export async function bookConsultation(data: {
           },
         });
 
+        await recordWalletChange(tx, {
+          userId: data.customerId,
+          type: "CONSULTATION_DEBIT",
+          referenceId: consultation.id,
+          amount: fee,
+        });
+
         await tx.consultationMessage.create({
           data: {
             consultationId: consultation.id,
@@ -490,6 +504,11 @@ export async function bookConsultation(data: {
       },
     });
 
+    await prisma.consultation.update({
+      where: { id: txOutcome.consultation.id },
+      data: { razorpayOrderId: rzpOrder.id },
+    });
+
     return {
       consultation: txOutcome.consultation,
       paymentMethod: "RAZORPAY" as const,
@@ -557,6 +576,10 @@ export async function verifyConsultationPayment(params: {
 
   if (consultation.customerId !== customerId) {
     throw new Error("Forbidden: You do not own this consultation.");
+  }
+
+  if (consultation.razorpayOrderId !== razorpayOrderId) {
+    throw new Error("Forbidden: Payment order does not match this consultation.");
   }
 
   // Idempotent return if already confirmed & paid
@@ -658,6 +681,8 @@ export async function verifyConsultationPayment(params: {
           paymentStatus: PaymentStatus.PENDING,
         },
         data: {
+          razorpayOrderId,
+          razorpayPaymentId,
           status: ConsultationStatus.CONFIRMED,
           paymentStatus: PaymentStatus.PAID,
           meetingLink: consultation.meetingLink || meetingDetails.meetingLink,

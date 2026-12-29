@@ -10,6 +10,7 @@ import {
   TextStyle,
   View,
 } from 'react-native';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { colors } from '../../theme/colors';
 import { radii } from '../../theme/radii';
 
@@ -44,11 +45,12 @@ export const AppButton: React.FC<AppButtonProps> = React.memo(
     textStyle,
     fullWidth = false,
   }) => {
+    const reduced = useReducedMotion();
     const scale = useRef(new Animated.Value(1)).current;
     const isDisabled = disabled || loading;
 
     const handlePressIn = () => {
-      if (isDisabled) return;
+      if (isDisabled || reduced) return;
       Animated.spring(scale, {
         toValue: 0.97,
         useNativeDriver: true,
@@ -58,6 +60,7 @@ export const AppButton: React.FC<AppButtonProps> = React.memo(
     };
 
     const handlePressOut = () => {
+      if (reduced) return scale.setValue(1);
       Animated.spring(scale, {
         toValue: 1,
         useNativeDriver: true,
@@ -77,6 +80,9 @@ export const AppButton: React.FC<AppButtonProps> = React.memo(
         ]}
       >
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityState={{ busy: loading, disabled: isDisabled }}
+          accessibilityLabel={label}
           activeOpacity={0.88}
           disabled={isDisabled}
           onPress={onPress}
@@ -124,12 +130,12 @@ const styles = StyleSheet.create({
   size_sm: {
     paddingHorizontal: 14,
     paddingVertical: 8,
-    minHeight: 36,
+    minHeight: 48,
   },
   size_md: {
     paddingHorizontal: 18,
     paddingVertical: 12,
-    minHeight: 44,
+    minHeight: 48,
   },
   size_lg: {
     paddingHorizontal: 22,
@@ -168,6 +174,8 @@ const styles = StyleSheet.create({
     marginLeft: 6,
   },
   labelBase: {
+    textAlign: 'center',
+    flexShrink: 1,
     fontWeight: '700',
   },
   labelSize_sm: {

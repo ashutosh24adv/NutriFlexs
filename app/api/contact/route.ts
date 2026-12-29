@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma, withDbRetry } from "@/lib/prisma";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { checkDistributedRateLimit, getClientIp } from "@/lib/rate-limit";
 import { safeErrorResponse } from "@/lib/api-security";
 
 export const dynamic = "force-dynamic";
@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
   const clientIp = getClientIp(req);
 
   // 1. Rate limiting: Max 5 submissions per IP per 10 minutes
-  const rateLimit = checkRateLimit({
+  const rateLimit = await checkDistributedRateLimit({
     key: `contact:${clientIp}`,
     maxRequests: 5,
     windowMs: 10 * 60 * 1000,

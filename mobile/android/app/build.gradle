@@ -66,7 +66,37 @@ react {
 /**
  * Set this to true in release builds to optimize the app using [R8](https://developer.android.com/topic/performance/app-optimization/enable-app-optimization).
  */
-def enableMinifyInReleaseBuilds = (findProperty('android.enableMinifyInReleaseBuilds') ?: false).toBoolean()
+def enableMinifyInReleaseBuilds = (findProperty('android.enableMinifyInReleaseBuilds') ?: true).toBoolean()
+
+// Supply these through the build environment, keeping the upload key outside the repository.
+def uploadStorePath = providers.environmentVariable('NUTRIFLEXS_UPLOAD_STORE_FILE').orNull
+def uploadStorePassword = providers.environmentVariable('NUTRIFLEXS_UPLOAD_STORE_PASSWORD').orNull
+def uploadKeyAlias = providers.environmentVariable('NUTRIFLEXS_UPLOAD_KEY_ALIAS').orNull
+def uploadKeyPassword = providers.environmentVariable('NUTRIFLEXS_UPLOAD_KEY_PASSWORD').orNull
+def uploadStore = uploadStorePath ? file(uploadStorePath) : null
+
+def verifyUploadKey = tasks.register('verifyUploadKey') {
+    doLast {
+        if (System.getenv('EXPO_PUBLIC_LOCAL_QA') == '1') {
+            throw new GradleException('Local QA flags are forbidden in release builds.')
+        }
+        if (!uploadStore?.isFile() || !uploadStorePassword || !uploadKeyAlias || !uploadKeyPassword) {
+            throw new GradleException('Release signing requires NUTRIFLEXS_UPLOAD_STORE_FILE, NUTRIFLEXS_UPLOAD_STORE_PASSWORD, NUTRIFLEXS_UPLOAD_KEY_ALIAS and NUTRIFLEXS_UPLOAD_KEY_PASSWORD.')
+        }
+        def keyStore = java.security.KeyStore.getInstance(uploadStore, uploadStorePassword.toCharArray())
+        def certificate = keyStore.getCertificate(uploadKeyAlias)
+        if (!keyStore.isKeyEntry(uploadKeyAlias) || !certificate) {
+            throw new GradleException('The upload keystore is missing the configured signing key.')
+        }
+        if (certificate.subjectX500Principal.name =~ /(?i)(^|,)CN=Android Debug(,|$)/) {
+            throw new GradleException('Android debug certificates cannot sign release builds.')
+        }
+    }
+}
+
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+    dependsOn verifyUploadKey
+}
 
 /**
  * The preferred build flavor of JavaScriptCore (JSC)
@@ -98,6 +128,12 @@ android {
         buildConfigField "String", "REACT_NATIVE_RELEASE_LEVEL", "\"${findProperty('reactNativeReleaseLevel') ?: 'stable'}\""
     }
     signingConfigs {
+        release {
+            storeFile uploadStore
+            storePassword uploadStorePassword
+            keyAlias uploadKeyAlias
+            keyPassword uploadKeyPassword
+        }
         debug {
             storeFile file('debug.keystore')
             storePassword 'android'
@@ -110,15 +146,19 @@ android {
             signingConfig signingConfigs.debug
         }
         release {
-            // Caution! In production, you need to generate your own keystore file.
-            // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
-            def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
+            signingConfig signingConfigs.release
+            def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'true'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             def enablePngCrunchInRelease = findProperty('android.enablePngCrunchInReleaseBuilds') ?: 'true'
             crunchPngs enablePngCrunchInRelease.toBoolean()
+        }
+        qa {
+            initWith release
+            applicationIdSuffix ".qa"
+            matchingFallbacks = ['release']
+            signingConfig signingConfigs.debug
         }
     }
     packagingOptions {
@@ -129,6 +169,14 @@ android {
     }
     androidResources {
         ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~'
+    }
+}
+
+tasks.matching { it.name == 'preQaBuild' }.configureEach {
+    doFirst {
+        if (System.getenv('EXPO_PUBLIC_LOCAL_QA') != '1') {
+            throw new GradleException('QA builds require EXPO_PUBLIC_LOCAL_QA=1 and adb reverse tcp:3000 tcp:3000')
+        }
     }
 }
 

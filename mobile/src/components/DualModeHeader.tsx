@@ -281,6 +281,7 @@ export const DualModeHeader: React.FC<DualModeHeaderProps> = ({
         {/* Top Row: Live Pickup Kiosk selector pill on the left + circular avatar initials on the right */}
         <View style={styles.topRow}>
           <TouchableOpacity
+            accessibilityRole="button"
             activeOpacity={0.75}
             onPress={handleKioskPress}
             style={styles.kioskPill}
@@ -293,6 +294,8 @@ export const DualModeHeader: React.FC<DualModeHeaderProps> = ({
           </TouchableOpacity>
 
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Open profile"
             activeOpacity={0.8}
             onPress={handleAvatarPress}
             style={styles.avatarButton}
@@ -326,6 +329,8 @@ export const DualModeHeader: React.FC<DualModeHeaderProps> = ({
 
           {/* Order Food Pill */}
           <TouchableOpacity
+            accessibilityRole="tab"
+            accessibilityState={{ selected: activeTab === 'order' }}
             activeOpacity={0.85}
             onPress={() => handleTabChange('order')}
             style={styles.tabPill}
@@ -358,6 +363,8 @@ export const DualModeHeader: React.FC<DualModeHeaderProps> = ({
 
           {/* Track Health Pill */}
           <TouchableOpacity
+            accessibilityRole="tab"
+            accessibilityState={{ selected: activeTab === 'track' }}
             activeOpacity={0.85}
             onPress={() => handleTabChange('track')}
             style={styles.tabPill}

@@ -295,6 +295,7 @@ declare module 'react-native' {
 
   export const AccessibilityInfo: {
     isReduceMotionEnabled: () => Promise<boolean>;
+    addEventListener: (type: 'reduceMotionChanged', listener: (enabled: boolean) => void) => { remove: () => void };
   };
 
   export const AppState: {

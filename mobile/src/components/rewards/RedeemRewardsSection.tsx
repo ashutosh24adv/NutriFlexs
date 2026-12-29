@@ -52,6 +52,8 @@ export const RedeemRewardsSection: React.FC<RedeemRewardsSectionProps> = React.m
 
               return (
                 <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: !canRedeem }}
                   key={item.id}
                   activeOpacity={canRedeem ? 0.85 : 1}
                   disabled={!canRedeem || redeeming}
@@ -139,6 +141,8 @@ export const RedeemRewardsSection: React.FC<RedeemRewardsSectionProps> = React.m
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>Confirm Redemption</Text>
                 <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Close redemption"
                   onPress={() => !redeeming && setSelectedReward(null)}
                   hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 >
@@ -181,6 +185,8 @@ export const RedeemRewardsSection: React.FC<RedeemRewardsSectionProps> = React.m
 
                   <View style={styles.modalActions}>
                     <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: redeeming }}
                       style={styles.cancelBtn}
                       disabled={redeeming}
                       onPress={() => setSelectedReward(null)}
@@ -189,6 +195,8 @@ export const RedeemRewardsSection: React.FC<RedeemRewardsSectionProps> = React.m
                     </TouchableOpacity>
 
                     <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: redeeming }}
                       style={styles.confirmBtn}
                       disabled={redeeming}
                       onPress={handleConfirm}

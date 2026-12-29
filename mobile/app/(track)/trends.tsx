@@ -121,7 +121,7 @@ export default function TrackTrendsScreen() {
           const dateStr = t.date || t.dateStr || '';
           let dayName = t.day || t.dayName;
           if (!dayName && dateStr) {
-            const d = new Date(dateStr);
+            const d = new Date(dateStr.length === 10 ? dateStr + 'T12:00:00' : dateStr);
             if (!isNaN(d.getTime())) {
               dayName = d.toLocaleDateString('en-US', { weekday: 'short' });
             }
@@ -204,7 +204,7 @@ export default function TrackTrendsScreen() {
   const effectiveTodayProtein = todayMeals.length > 0 ? todayProtein : (todayBar?.protein || 0);
 
   const hasLoggedData = todayMeals.length > 0 || weekData.some((d) => d.calories > 0);
-  const nutritionScore = calculateNutritionScore(targetCalories, targetProtein);
+  const nutritionScore = calculateNutritionScore(targetCalories, targetProtein, effectiveTodayCalories, effectiveTodayProtein);
 
   // Dynamic macro adherence percentages (zero-safe when targets aren't configured)
   const proteinPct =
@@ -213,7 +213,7 @@ export default function TrackTrendsScreen() {
     targetCalories > 0 ? Math.min(100, Math.round((effectiveTodayCalories / targetCalories) * 100)) : 0;
   const balancePct =
     hasLoggedData && (targetProtein > 0 || targetCalories > 0)
-      ? Math.min(100, Math.max(10, Math.round(proteinPct * 0.6 + caloriePct * 0.4)))
+      ? Math.min(100, Math.max(0, Math.round(proteinPct * 0.6 + caloriePct * 0.4)))
       : 0;
 
   // Real hit rate calculation across 7 days (requires positive logged intake & positive target)
@@ -258,8 +258,8 @@ export default function TrackTrendsScreen() {
         {/* Status Toast/Message */}
         {statusMessage && (
           <View style={styles.toastBanner}>
-            <Text style={styles.toastText}>{statusMessage}</Text>
-            <TouchableOpacity onPress={() => setStatusMessage(null)}>
+            <Text accessibilityLiveRegion="polite" style={styles.toastText}>{statusMessage}</Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Dismiss message" onPress={() => setStatusMessage(null)}>
               <Text style={styles.toastDismiss}>✕</Text>
             </TouchableOpacity>
           </View>
@@ -293,12 +293,14 @@ export default function TrackTrendsScreen() {
                   <View style={styles.awardCircle}>
                     <Ionicons name="ribbon" size={20} color="#2F7D16" />
                   </View>
-                  <View>
+                  <View style={{ flex: 1 }}>
                     <Text style={styles.scoreHeroTitle}>Nutrition Score</Text>
                     <Text style={styles.scoreSubtext}>
                       {nutritionScore !== null
                         ? `Adherence based on today's logged meals`
-                        : 'Log your first meal to unlock score'}
+                        : !targetCalories || !targetProtein
+                          ? 'Set calorie and protein goals to see your score'
+                          : 'Log a meal today to see your score'}
                     </Text>
                   </View>
                 </View>
@@ -443,7 +445,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FCFDFC', // Off-white canvas
   },
   scrollContent: {
-    paddingBottom: 80,
+    paddingBottom: 120,
   },
   header: {
     paddingHorizontal: spacing.lg,
@@ -522,7 +524,7 @@ const styles = StyleSheet.create({
     color: '#111111',
   },
   scoreSubtext: {
-    fontSize: 11,
+    fontSize: 12,
     color: '#6B7280',
     fontFamily: typography.fontFamilies.medium,
   },
@@ -538,7 +540,7 @@ const styles = StyleSheet.create({
   scoreOutOf: {
     fontSize: 13,
     fontFamily: typography.fontFamilies.bold,
-    color: '#9CA3AF',
+    color: '#606D7B',
     marginLeft: 2,
   },
   breakdownRow: {
@@ -551,7 +553,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   breakdownLabel: {
-    fontSize: 11,
+    fontSize: 12,
     fontFamily: typography.fontFamilies.medium,
     color: '#6B7280',
     marginBottom: 2,
@@ -593,7 +595,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   statCardTitle: {
-    fontSize: 11,
+    fontSize: 12,
     fontFamily: typography.fontFamilies.medium,
     color: '#6B7280',
   },
@@ -604,13 +606,15 @@ const styles = StyleSheet.create({
     marginVertical: 2,
   },
   statSubtext: {
-    fontSize: 10,
+    fontSize: 12,
     fontFamily: typography.fontFamilies.regular,
-    color: '#9CA3AF',
+    color: '#606D7B',
   },
   ctaContainer: {
     paddingHorizontal: spacing.lg,
     marginVertical: spacing.md,
+    flexShrink: 0,
+    minHeight: 56,
   },
   logMealCtaButton: {
     flexDirection: 'row',

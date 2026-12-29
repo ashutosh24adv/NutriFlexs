@@ -34,6 +34,7 @@ export const FuelPointsBadge: React.FC<FuelPointsBadgeProps> = React.memo(
 
     return (
       <TouchableOpacity
+        accessibilityRole="button"
         activeOpacity={0.8}
         onPress={handlePress}
         accessibilityLabel={`FuelPoints balance ${label}. Open Rewards.`}

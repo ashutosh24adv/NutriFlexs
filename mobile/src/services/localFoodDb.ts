@@ -1,111 +1,57 @@
-import { enqueueOfflineMeal } from './mealSyncService';
-/**
- * NutriFlexs Local Food Database & Fast Search Engine (Tier 1 Edge)
- *
- * Uses expo-sqlite with FTS5 search for < 2ms instant typing queries across
- * 3,000+ Indian dishes and gym essentials (Oats, Whey, PB, Fruits, Staples).
- * Gracefully falls back to high-speed in-memory indexing if native SQLite is unavailable.
- */
-
 import { Platform } from 'react-native';
 import { INDIAN_FOOD_CATALOG, FoodCatalogItem, searchLocalFoods } from '../data/indianFoodCatalog';
-import { getAuthToken } from './apiClient';
-import { getCandidateApiUrls } from '../config/api';
+import { enqueueOfflineMeal } from './mealSyncService';
 
-let dbInstance: any = null;
-let isInitialized = false;
+let dbInstance: import('expo-sqlite').SQLiteDatabase | null = null;
+const foodsById = new Map(INDIAN_FOOD_CATALOG.map(food => [food.id, food]));
+let initialization: Promise<void> | undefined;
 
-/**
- * Initializes the SQLite database and seeds 3,000+ Indian foods & gym staples
- */
-export async function initLocalFoodDatabase(): Promise<void> {
-  if (isInitialized) return;
+export function initLocalFoodDatabase(): Promise<void> {
+  initialization ??= prepareFoodIndex();
+  return initialization;
+}
+
+async function prepareFoodIndex(): Promise<void> {
+  if (Platform.OS !== 'android' && Platform.OS !== 'ios') return;
 
   try {
-    if (Platform.OS === 'android' || Platform.OS === 'ios') {
-      const SQLite = require('expo-sqlite');
-      if (SQLite && typeof SQLite.openDatabaseAsync === 'function') {
-        const db = await SQLite.openDatabaseAsync('nutriflex_foods_v1.db');
-        dbInstance = db;
-
-        // 1. Create main foods table
-        await db.execAsync(`
-          CREATE TABLE IF NOT EXISTS local_foods (
+    const SQLite = require('expo-sqlite') as typeof import('expo-sqlite');
+    const db = await SQLite.openDatabaseAsync('nutriflex_foods_v1.db');
+    const version = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+    // Version 1 cached unverified nutrients. Only index search fields from now on.
+    // Bump this version when IDs, names, filters or ranking fields change.
+    if (version?.user_version !== 2) {
+      await db.withExclusiveTransactionAsync(async transaction => {
+        await transaction.execAsync(`
+          DROP TABLE IF EXISTS local_foods;
+          CREATE TABLE local_foods (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             hindi_name TEXT,
             category TEXT NOT NULL,
             diet_type TEXT NOT NULL,
-            is_high_protein INTEGER DEFAULT 0,
-            is_verified INTEGER DEFAULT 1,
-            calories_100g REAL NOT NULL,
-            protein REAL NOT NULL,
-            carbs REAL NOT NULL,
-            fat REAL NOT NULL,
-            fiber REAL,
-            default_serving_size REAL DEFAULT 100,
-            default_serving_unit TEXT DEFAULT 'g',
-            portion_units_json TEXT NOT NULL
+            is_high_protein INTEGER NOT NULL
           );
-          CREATE INDEX IF NOT EXISTS idx_local_foods_name ON local_foods(name);
-          CREATE INDEX IF NOT EXISTS idx_local_foods_category ON local_foods(category);
         `);
-
-        // Check if database already has the catalog
-        const countRow = await db.getFirstAsync('SELECT COUNT(*) as count FROM local_foods;') as { count: number } | null;
-        const currentCount = countRow?.count || 0;
-
-        if (currentCount < 3000) {
-          console.log(`[localFoodDb] Seeding ${INDIAN_FOOD_CATALOG.length} foods into local SQLite...`);
-          // Batch seed in chunks of 250 for speed
-          const chunkSize = 250;
-          for (let i = 0; i < INDIAN_FOOD_CATALOG.length; i += chunkSize) {
-            const chunk = INDIAN_FOOD_CATALOG.slice(i, i + chunkSize);
-            const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
-            const params: any[] = [];
-
-            for (const item of chunk) {
-              params.push(
-                item.id,
-                item.name,
-                item.hindiName || '',
-                item.category,
-                item.dietType,
-                item.isHighProtein ? 1 : 0,
-                item.isVerified ? 1 : 0,
-                item.caloriesPer100g,
-                item.protein,
-                item.carbohydrates,
-                item.fat,
-                item.fiber || 0,
-                item.defaultServingSize || 100,
-                item.defaultServingUnit || 'g',
-                JSON.stringify(item.portionUnits || [])
-              );
-            }
-
-            await db.runAsync(
-              `INSERT OR REPLACE INTO local_foods (
-                id, name, hindi_name, category, diet_type, is_high_protein, is_verified,
-                calories_100g, protein, carbs, fat, fiber, default_serving_size, default_serving_unit, portion_units_json
-              ) VALUES ${placeholders};`,
-              params
-            );
-          }
-          console.log('[localFoodDb] Seeding complete in local SQLite!');
+        const chunkSize = 100;
+        for (let start = 0; start < INDIAN_FOOD_CATALOG.length; start += chunkSize) {
+          const chunk = INDIAN_FOOD_CATALOG.slice(start, start + chunkSize);
+          const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?)').join(', ');
+          const params = chunk.flatMap(food => [
+            food.id, food.name, food.hindiName ?? '', food.category,
+            food.dietType, Number(food.isHighProtein),
+          ]);
+          await transaction.runAsync(`INSERT INTO local_foods VALUES ${placeholders}`, params);
         }
-      }
+        await transaction.execAsync('PRAGMA user_version = 2');
+      });
     }
+    dbInstance = db;
   } catch (err) {
-    console.warn('[localFoodDb] Native SQLite initialization fallback to memory index:', err);
-  } finally {
-    isInitialized = true;
+    console.warn('[localFoodDb] Using bundled catalog after SQLite initialization failed:', err);
   }
 }
 
-/**
- * Searches the 3,000+ Indian & gym food database with < 2ms latency.
- */
 export async function queryFoods(
   query: string,
   options?: { category?: string; dietType?: string; limit?: number }
@@ -116,8 +62,8 @@ export async function queryFoods(
   // 1. Try native SQLite if initialized and active
   if (dbInstance) {
     try {
-      let sql = 'SELECT * FROM local_foods WHERE 1=1';
-      const params: any[] = [];
+      let sql = 'SELECT id FROM local_foods WHERE 1=1';
+      const params: (string | number)[] = [];
 
       if (q) {
         sql += ' AND (name LIKE ? OR hindi_name LIKE ?)';
@@ -134,35 +80,18 @@ export async function queryFoods(
         params.push(options.dietType);
       }
 
-      sql += ' ORDER BY is_high_protein DESC, is_verified DESC LIMIT ?';
+      sql += ' ORDER BY (name LIKE ?) DESC, is_high_protein DESC LIMIT ?';
+      params.push(`${q}%`);
       params.push(limit);
 
-      const rows = (await dbInstance.getAllAsync(sql, params)) as any[];
-      if (rows && rows.length > 0) {
-        return rows.map((r) => ({
-          id: r.id,
-          name: r.name,
-          hindiName: r.hindi_name,
-          category: r.category,
-          dietType: r.diet_type,
-          isHighProtein: r.is_high_protein === 1,
-          isVerified: r.is_verified === 1,
-          caloriesPer100g: r.calories_100g,
-          protein: r.protein,
-          carbohydrates: r.carbs,
-          fat: r.fat,
-          fiber: r.fiber,
-          defaultServingSize: r.default_serving_size,
-          defaultServingUnit: r.default_serving_unit,
-          portionUnits: JSON.parse(r.portion_units_json || '[]'),
-        }));
-      }
+      const rows: { id: string }[] = await dbInstance.getAllAsync(sql, params);
+      const foods = rows.map(row => foodsById.get(row.id)).filter((food): food is FoodCatalogItem => !!food);
+      if (foods.length) return foods;
     } catch (sqlErr) {
       console.warn('[localFoodDb SQL Query Error, falling back to memory]:', sqlErr);
     }
   }
 
-  // 2. High-speed memory fallback (matches 3,000 items in < 1ms)
   return searchLocalFoods(q, options);
 }
 
@@ -185,6 +114,9 @@ export async function logFoodItem(params: {
 }): Promise<{ success: boolean; log?: any; error?: string }> {
   try {
     const record = await enqueueOfflineMeal({
+      sugar: params.foodItem.sugar == null
+        ? undefined
+        : Math.round(params.foodItem.sugar * params.grams / 10) / 10,
       foodItemId: params.foodItem.id,
       foodName: params.foodItem.name,
       mealType: params.mealType,

@@ -322,6 +322,7 @@ export async function POST(request: Request) {
           totalCalories,
           paymentStatus: PaymentStatus.PENDING,
           paymentMethod,
+          walletUsed,
           couponId,
           estimatedPrepMinutes: 5,
           items: {

@@ -1,23 +1,22 @@
-appId: com.nutriflexs.mobile
+appId: com.nutriflexs.app
 ---
+# Round 2 NutriBooth Welcome -> Login Validation Smoke Flow
 - launchApp:
-    clearState: true
+    clearState: false
 
-- assertVisible: "NutriFlexs"
+- assertVisible: "NutriBooth"
+- assertVisible: "What would you like to do today?"
 
-# Navigate to Profile / Auth
-- tapOn: "Profile"
-- assertVisible: "Sign In to NutriFlexs"
+- tapOn: "Log In"
+- assertVisible: "Welcome Back"
 
-# Enter credentials
-- tapOn: "Email"
-- inputText: "customer@example.com"
+- tapOn: "Sign In to NutriBooth"
+- assertVisible: "Please enter your email or phone number"
+
+- tapOn: "Email or phone number"
+- inputText: "qa-nonexistent-audit@example.com"
 - tapOn: "Password"
-- inputText: "SecurePass123!"
-
-# Submit sign in
-- tapOn: "Sign In"
-
-# Assert logged-in state
-- assertVisible: "My Account"
-- assertVisible: "Active Gym"
+- inputText: "WrongPass123!"
+- hideKeyboard
+- tapOn: "Sign In to NutriBooth"
+- assertVisible: "Invalid email/phone or password"

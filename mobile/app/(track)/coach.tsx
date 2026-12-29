@@ -119,9 +119,14 @@ const STARTER_PROMPTS = [
 ];
 
 function renderFormattedCoachText(text: string, isUser: boolean) {
-  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  if (isUser) return <Text style={styles.userBubbleText}>{text}</Text>;
+  const parts = text
+    .replace(/^[ \t]*[*-]\s+/gm, '\u2022 ')
+    .replace(/\b(BUILD_MUSCLE|WEIGHT_LOSS|WEIGHT_GAIN|WEIGHT_MAINTENANCE|LOSE_WEIGHT|GAIN_WEIGHT|MAINTAIN_WEIGHT)\b/g,
+      goal => goal.toLowerCase().replace(/_/g, ' '))
+    .split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g);
   return (
-    <Text style={isUser ? styles.userBubbleText : styles.assistantBubbleText}>
+    <Text style={styles.assistantBubbleText}>
       {parts.map((part, idx) => {
         if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
           return (
@@ -129,6 +134,9 @@ function renderFormattedCoachText(text: string, isUser: boolean) {
               {part.slice(2, -2)}
             </Text>
           );
+        }
+        if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+          return <Text key={idx} style={{ fontStyle: 'italic' }}>{part.slice(1, -1)}</Text>;
         }
         return <Text key={idx}>{part}</Text>;
       })}
@@ -376,6 +384,10 @@ export default function TrackCoachScreen() {
   const handleSendChat = async (overrideMessage?: string, isRetry = false) => {
     const trimmed = (overrideMessage ?? chatInput).trim();
     if (!trimmed || isSendingChat) return;
+    if (!isAuthenticated || user?.isGuest) {
+      router.push('/auth/login');
+      return;
+    }
 
     const optimisticUserMsg: CoachChatMessage = {
       id: `user_${Date.now()}`,
@@ -479,7 +491,7 @@ export default function TrackCoachScreen() {
     }
   };
 
-  const { user, nutritionGoal } = useAuthStore();
+  const { user, nutritionGoal, isAuthenticated } = useAuthStore();
   const { targets, telemetry } = useHealthSync();
   const {
     todayMeals,
@@ -646,8 +658,8 @@ export default function TrackCoachScreen() {
         {/* Toast Banner */}
         {toastMessage && (
           <View style={styles.toastBanner}>
-            <Text style={styles.toastText}>{toastMessage}</Text>
-            <TouchableOpacity onPress={() => setToastMessage(null)}>
+            <Text accessibilityLiveRegion="polite" style={styles.toastText}>{toastMessage}</Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Dismiss message" onPress={() => setToastMessage(null)}>
               <Text style={styles.toastDismiss}>✕</Text>
             </TouchableOpacity>
           </View>
@@ -665,7 +677,7 @@ export default function TrackCoachScreen() {
                 <Text style={styles.contextualSub}>
                   {isAuthedChat
                     ? 'Personalized to your live diary, targets & kiosk menu'
-                    : 'Ask nutrition, workout & kiosk meal questions'}
+                    : 'Sign in to ask about nutrition, workouts and meals'}
                 </Text>
               </View>
             </View>
@@ -687,7 +699,7 @@ export default function TrackCoachScreen() {
               {chatMessages.length === 0 ? (
                 <View style={styles.chatEmptyBox}>
                   <Text style={styles.chatEmptyText}>
-                    Ask me about hitting your {targetProtein > 0 ? `${targetProtein}g` : 'daily'} protein goal, pre-workout snacks, or Cult.fit kiosk picks.
+                    Ask me about hitting your {targetProtein > 0 ? `${targetProtein}g` : 'daily'} protein goal, pre-workout snacks, or nearby kiosk picks.
                   </Text>
                 </View>
               ) : (
@@ -716,6 +728,7 @@ export default function TrackCoachScreen() {
                           <View style={styles.chatProductChips}>
                             {msg.metadata!.recommendedProducts!.slice(0, 3).map((prod) => (
                               <TouchableOpacity
+                                accessibilityRole="button"
                                 key={prod.id}
                                 activeOpacity={0.8}
                                 onPress={() => router.push('/(order)')}
@@ -749,9 +762,11 @@ export default function TrackCoachScreen() {
 
           {chatSendError && (
             <View style={styles.chatErrorBanner}>
-              <Text style={styles.chatErrorText}>{chatSendError}</Text>
+              <Text accessibilityLiveRegion="polite" style={styles.chatErrorText}>{chatSendError}</Text>
               {lastFailedPrompt ? (
                 <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: isSendingChat }}
                   onPress={() => handleSendChat(lastFailedPrompt, true)}
                   disabled={isSendingChat}
                   style={styles.chatRetryPill}
@@ -760,6 +775,8 @@ export default function TrackCoachScreen() {
                 </TouchableOpacity>
               ) : null}
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss error"
                 onPress={() => {
                   setChatSendError(null);
                   setLastFailedPrompt(null);
@@ -778,6 +795,8 @@ export default function TrackCoachScreen() {
           >
             {latestAssistantActions.slice(0, 4).map((prompt) => (
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ disabled: isSendingChat }}
                 key={prompt}
                 activeOpacity={0.75}
                 disabled={isSendingChat}
@@ -797,15 +816,19 @@ export default function TrackCoachScreen() {
             }}
           >
             <TextInput
+              accessibilityLabel="Message coach"
               style={styles.composerInput}
               value={chatInput}
               onChangeText={(val) => setChatInput(val.slice(0, 2000))}
               placeholder="Ask your NutriBooth Coach..."
-              placeholderTextColor="#9CA3AF"
+              placeholderTextColor="#606D7B"
               returnKeyType="send"
               onSubmitEditing={() => handleSendChat()}
             />
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !chatInput.trim() || isSendingChat }}
+              accessibilityLabel="Send message"
               activeOpacity={0.85}
               disabled={!chatInput.trim() || isSendingChat}
               onPress={() => handleSendChat()}
@@ -855,6 +878,8 @@ export default function TrackCoachScreen() {
               const isSelected = selectedHurdles.includes(hurdle);
               return (
                 <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
                   key={hurdle}
                   activeOpacity={0.75}
                   onPress={() => handleToggleHurdle(hurdle)}
@@ -880,6 +905,8 @@ export default function TrackCoachScreen() {
               const isSelected = selectedFocus.includes(focus);
               return (
                 <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
                   key={focus}
                   activeOpacity={0.75}
                   onPress={() => handleToggleFocus(focus)}
@@ -1061,6 +1088,7 @@ export default function TrackCoachScreen() {
           {/* Quick Water Log Buttons */}
           <View style={styles.waterButtonsRow}>
             <TouchableOpacity
+              accessibilityRole="button"
               activeOpacity={0.7}
               onPress={() => handleAddWater(250)}
               style={styles.waterLogBtn}
@@ -1070,6 +1098,7 @@ export default function TrackCoachScreen() {
             </TouchableOpacity>
 
             <TouchableOpacity
+              accessibilityRole="button"
               activeOpacity={0.7}
               onPress={() => handleAddWater(500)}
               style={styles.waterLogBtn}
@@ -1119,6 +1148,8 @@ export default function TrackCoachScreen() {
             const isExpanded = activeFaq === index;
             return (
               <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityState={{ expanded: isExpanded }}
                 key={faq.question}
                 activeOpacity={0.75}
                 onPress={() => setActiveFaq(isExpanded ? null : index)}
@@ -1274,7 +1305,7 @@ const styles = StyleSheet.create({
   readinessStatLabel: {
     fontSize: 10,
     fontFamily: typography.fontFamilies.medium,
-    color: '#9CA3AF',
+    color: '#606D7B',
   },
   readinessStatValue: {
     fontSize: 11,
@@ -1351,7 +1382,7 @@ const styles = StyleSheet.create({
   timestampText: {
     fontSize: 10,
     fontFamily: typography.fontFamilies.medium,
-    color: '#9CA3AF',
+    color: '#606D7B',
   },
   insightTitle: {
     fontSize: typography.sizes.sm,
